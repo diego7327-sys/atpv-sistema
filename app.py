@@ -279,6 +279,9 @@ ALTER TABLE IF EXISTS agenda ADD COLUMN IF NOT EXISTS pesq_freq TEXT DEFAULT '';
 ALTER TABLE IF EXISTS agenda ADD COLUMN IF NOT EXISTS pesq_proxima TEXT DEFAULT '';
 ALTER TABLE IF EXISTS agenda ADD COLUMN IF NOT EXISTS pesq_ultima TEXT DEFAULT '';
 ALTER TABLE IF EXISTS agenda ADD COLUMN IF NOT EXISTS pesq_resultado TEXT DEFAULT '';
+ALTER TABLE IF EXISTS agenda ADD COLUMN IF NOT EXISTS assinatura_token TEXT DEFAULT '';
+ALTER TABLE IF EXISTS agenda ADD COLUMN IF NOT EXISTS assinatura_url TEXT DEFAULT '';
+ALTER TABLE IF EXISTS agenda ADD COLUMN IF NOT EXISTS assinatura_status TEXT DEFAULT '';
 """
 
 def _ler_blob(cur, chave):
@@ -1467,6 +1470,16 @@ def api_assinatura():
 
     # Guarda o link no atendimento, quando informado — assim dá para
     # reabrir depois sem gastar outro documento do plano.
+    # procuração de Recursos de Multa / Suspensão de CNH: guarda o link no processo
+    ag = data.get("agenda_id")
+    if ag and sign_url:
+        try:
+            with db(commit=True) as cur:
+                cur.execute("UPDATE agenda SET assinatura_token=%s, assinatura_url=%s, assinatura_status=%s WHERE id=%s",
+                            (doc_token, sign_url, resp.get("status", "pending") or "pending", int(ag)))
+        except Exception:
+            pass
+
     aid = data.get("atendimento_id")
     if aid and sign_url:
         try:
@@ -1493,6 +1506,12 @@ def api_assinatura_status(doc_token):
     resp, erro = _zapsign("/docs/%s/" % doc_token)
     if erro:
         return jsonify({"erro": erro}), 502
+    try:
+        with db(commit=True) as cur:
+            cur.execute("UPDATE agenda SET assinatura_status=%s WHERE assinatura_token=%s AND assinatura_token<>''",
+                        (resp.get("status", "") or "", doc_token))
+    except Exception:
+        pass
     return jsonify({
         "ok": True,
         "status": resp.get("status", ""),
@@ -2092,6 +2111,7 @@ CAMPOS_AG = """id, os, tipo, cliente_nome, cliente_tel, processo, protocolo, res
                data_protocolo, data_vencimento, orgao, aits, cli_sexo, cli_rg, cli_rg_org, cli_cnh, cli_cnh_uf,
                cli_cep, cli_end, cli_num, cli_compl, cli_bairro, cli_cidade, cli_email,
                pesq_auto, pesq_freq, pesq_proxima, pesq_ultima, pesq_resultado,
+               assinatura_token, assinatura_url, assinatura_status,
                (SELECT o.numero FROM ordens_servico o WHERE o.id = agenda.os_id AND o.excluida_em IS NULL) AS os_numero"""
 
 def _ag_saida(r):
@@ -2123,7 +2143,8 @@ def _ag_dados(d):
             **_ag_extra(d)}, None
 
 AG_EXTRA_TXT = ("orgao", "cli_sexo", "cli_rg", "cli_rg_org", "cli_cnh", "cli_cnh_uf", "cli_cep", "cli_end",
-                "cli_num", "cli_compl", "cli_bairro", "cli_cidade", "cli_email")
+                "cli_num", "cli_compl", "cli_bairro", "cli_cidade", "cli_email",
+                "assinatura_token", "assinatura_url", "assinatura_status")
 AG_EXTRA = AG_EXTRA_TXT + ("data_protocolo", "data_vencimento", "aits", "pesq_auto", "pesq_freq", "pesq_proxima")
 PESQ_FREQ = {"diaria": 1, "semanal": 7, "quinzenal": 15, "mensal": 30}
 

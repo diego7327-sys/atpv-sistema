@@ -813,7 +813,11 @@ tr:hover td{background:var(--surf2)}
             <div class="fg"><label>Bairro</label><input id="agp_bairro" placeholder="Bairro"></div>
           </div>
           <div class="fg"><label>Cidade / UF</label><input id="agp_cidade" placeholder="Cidade/UF"></div>
-          <button type="button" class="btn-sec" style="width:100%;padding:9px;margin-top:4px;border-color:rgba(108,155,255,.6)" onclick="agProcuracao()">📄 Gerar procuração em PDF</button>
+          <div style="display:flex;gap:8px;margin-top:4px;flex-wrap:wrap">
+            <button type="button" class="btn-sec" style="flex:1;min-width:150px;padding:9px;border-color:rgba(108,155,255,.6)" onclick="agProcuracao()">📄 Gerar procuração em PDF</button>
+            <button type="button" class="btn-sec" style="flex:1;min-width:150px;padding:9px;border-color:rgba(0,212,170,.55);color:var(--acc)" id="ag-btn-assin" onclick="agAssinar()">✍ Enviar para assinatura (link)</button>
+          </div>
+          <div id="ag-assin-box"></div>
         </fieldset>
         <fieldset class="ag-fs" style="border-color:rgba(255,165,2,.45)"><legend>🔎 Pesquisa automática</legend>
           <label style="display:flex;gap:8px;align-items:center;text-transform:none;font-size:13px;color:var(--txt);margin:6px 0"><input type="checkbox" id="ag_pesq" style="width:18px;height:18px;accent-color:var(--acc)" onchange="agPesqUI()"> Agendar pesquisa automática do andamento deste processo</label>
@@ -1578,6 +1582,7 @@ function ehProcurador(){
 
 // Quem efetivamente assina: o procurador, quando houver; senão o proprietário.
 function quemAssina(){
+  if(ASSIN_CTX) return ASSIN_CTX.quem;
   if(ehProcurador()){
     return {proc:true, nome:g('p_nome'), cpf:g('p_cpf'), cel:g('p_cel'), email:g('p_email'),
             rg:g('p_rg'), rg_org:g('p_rg_org'), rotulo:'procurador'};
@@ -1848,6 +1853,7 @@ function gerarPDF(){
 var ASSIN_TOKEN='', ASSIN_POS=null, PDF_LAYOUT=null;
 
 function enviarAssinatura(){
+  ASSIN_CTX=null;
   if(!g('v_nome')){ showAlert('Preencha o nome do vendedor antes de enviar para assinatura.','warn'); ftab('vendedor'); return; }
   var A=quemAssina();
   if(A.proc && !A.nome){ showAlert('Preencha o nome do procurador — é ele quem vai assinar.','warn'); ftab('vendedor'); return; }
@@ -1899,7 +1905,7 @@ function avaliarNivel(){
   // A ZapSign não tem campo de CNPJ, então ela pede o CPF de quem assinar.
   var pj = cpf.length===14;
   var r=regras[n]||regras.whatsapp, faltas=[];
-  var deQuem = _A.proc ? ' do procurador' : ' do vendedor';
+  var deQuem = ASSIN_CTX ? ' do cliente' : (_A.proc ? ' do procurador' : ' do vendedor');
   if(r.fone  && cel.length<10) faltas.push('Celular'+deQuem);
   if(r.email && !email)        faltas.push('E-mail'+deQuem);
   if(r.cpf   && !pj && cpf.length!==11) faltas.push('CPF'+deQuem+' (11 dígitos)');
@@ -1909,7 +1915,7 @@ function avaliarNivel(){
   if(faltas.length){
     box.style.borderColor='rgba(255,71,87,.4)';
     box.innerHTML='<b style="color:var(--red)">Faltam dados para este nível:</b><br>'+faltas.join('<br>')+
-      '<br><br><span style="color:var(--mut)">Preencha na aba Vendedor ou escolha outro nível.</span>';
+      '<br><br><span style="color:var(--mut)">'+(ASSIN_CTX?'Preencha nos dados do cliente (CPF, WhatsApp, e-mail) ou escolha outro nível.':'Preencha na aba Vendedor ou escolha outro nível.')+'</span>';
     btn.disabled=true; btn.style.opacity=.4;
   } else {
     box.style.borderColor='var(--bord)';
@@ -1931,6 +1937,7 @@ function confirmarEnvio(){
   var nivel=document.getElementById('niv-escolha').value;
   try{ localStorage.setItem('nivel_assin_v2', nivel); localStorage.removeItem('nivel_assin'); }catch(e){}
   fecharNivel();
+  if(ASSIN_CTX){ agDispararAssin(nivel); return; }
   dispararAssinatura(nivel);
 }
 
@@ -1989,7 +1996,8 @@ function copiarLinkAssin(){
 function abrirWhatsAssin(){
   var fone=document.getElementById('assin-wa').getAttribute('data-fone')||'';
   var url=document.getElementById('assin-url').value;
-  var msg='Olá! Segue o link para assinar a procuração do ATPV-e:\n\n'+url;
+  var msg=ASSIN_CTX?('Olá! Segue o link para assinar a procuração do seu processo ('+(ASSIN_CTX.tipo||'recurso de trânsito')+'):\n\n'+url)
+                  :('Olá! Segue o link para assinar a procuração do ATPV-e:\n\n'+url);
   window.open('https://wa.me/'+fone+'?text='+encodeURIComponent(msg),'_blank');
 }
 
@@ -2004,6 +2012,7 @@ function conferirAssin(){
     if(sg) html+=' — signatário: <b style="color:var(--txt)">'+sg+'</b>';
     if(d.signed_file) html+='<br><a href="'+d.signed_file+'" target="_blank" style="color:var(--acc)">⬇ Baixar PDF assinado</a>';
     box.innerHTML=html;
+    if(ASSIN_CTX && AG.assin && AG.assin.token===ASSIN_TOKEN){ AG.assin.status=d.status||AG.assin.status; agAssinBox(); }
   }).catch(function(){ box.textContent='Falha ao consultar o status.'; });
 }
 
@@ -3379,7 +3388,7 @@ function agG(id){ return document.getElementById(id); }
 function agAutoQuem(){ agG('ag_quem').value = agG('ag_resp').value.trim() ? 'resp' : 'cli'; }
 function agLimparForm(){
   ['ag_id','ag_os','ag_cli','ag_tel','ag_proc','ag_protoc','ag_resp','ag_fresp','ag_obs','ag_data','ag_cpf','ag_placa','ag_valor','ag_entrada','ag_vinc','ag_dprot','ag_dvenc','ag_orgao','ag_ait_novo','ag_pesq_prox'].concat(AGP_CAMPOS.map(function(k){ return 'agp_'+k; })).forEach(function(i){ agG(i).value=''; });
-  AG.aits=[]; agAitDesenha(); agG('ag_pesq').checked=false; agG('ag_pesq_freq').value='semanal'; agG('ag-pesq-res').innerHTML=''; agPesqUI();
+  AG.aits=[]; agAitDesenha(); AG.assin={}; agAssinBox(); agG('ag_pesq').checked=false; agG('ag_pesq_freq').value='semanal'; agG('ag-pesq-res').innerHTML=''; agPesqUI();
   agOsBox(null);
   agG('ag_quem').value='cli'; agG('ag-imp').innerHTML=''; agG('ag-aviso').innerHTML='';
   agG('ag-salvar').textContent='Salvar processo'; agG('ag-salvar').disabled=false; agG('ag-cancelar').style.display='none';
@@ -3399,6 +3408,7 @@ function agSalvar(){
     acao:agG('ag_acao').value, data:data, obs:agG('ag_obs').value, cliente_cpf:agG('ag_cpf').value, placa:agG('ag_placa').value};
   agAitAdd(true);
   agExtraDados(dados);
+  var as=AG.assin||{}; dados.assinatura_token=as.token||''; dados.assinatura_url=as.url||''; dados.assinatura_status=as.status||'';
   if(semOS){ dados.valor_servico=agG('ag_valor').value; dados.os_vincular=agG('ag_vinc').value; }
   agApi('/api/agenda'+(id?'/'+id:''), id?'PUT':'POST', dados).then(function(r){
     var n=r&&r.os_numero;
@@ -3438,11 +3448,15 @@ function agVencTag(d){
 }
 // ── procuração do cliente (modelo: instrumento particular — processos administrativos de trânsito) ──
 function agProcuracao(){
+  var r=agMontarProcuracao(); if(!r) return;
+  r.doc.save(r.arquivo); showAlert('✓ Procuração gerada.','ok');
+}
+function agMontarProcuracao(){
   var nome=agG('ag_cli').value.trim().toUpperCase(), cpf=agG('ag_cpf').value.trim();
   var falta=[]; if(!nome) falta.push('cliente'); if(!cpf) falta.push('CPF'); if(!agG('agp_end').value.trim()) falta.push('endereço'); if(!agG('agp_cidade').value.trim()) falta.push('cidade'); if(!agG('agp_sexo').value) falta.push('sexo (brasileira/brasileiro)');
-  if(falta.length){ showAlert('Para a procuração falta: '+falta.join(', ')+'.','warn'); return; }
+  if(falta.length){ showAlert('Para a procuração falta: '+falta.join(', ')+'.','warn'); return null; }
   var cfg=CFG_REC||{};
-  if(!(cfg.rec_outorgado||'').trim()){ showAlert('Preencha os dados do OUTORGADO em Configurações → "Procuração de recursos" (uma vez só).','warn'); return; }
+  if(!(cfg.rec_outorgado||'').trim()){ showAlert('Preencha os dados do OUTORGADO em Configurações → "Procuração de recursos" (uma vez só).','warn'); return null; }
   var F=agG('agp_sexo').value!=='M', a=function(fem,masc){ return F?fem:masc; };
   var rg=agG('agp_rg').value.trim(), org=agG('agp_rg_org').value.trim(), cnh=agG('agp_cnh').value.trim(), cuf=agG('agp_cnh_uf').value.trim();
   var q='**'+nome+'**, '+a('brasileira','brasileiro');
@@ -3518,11 +3532,52 @@ function agProcuracao(){
   var ys=Math.max(y+22,236);
   doc.setDrawColor(150,150,150); doc.setLineWidth(0.3); doc.rect(W-ML-62,ys-24,62,34); doc.setFont('times','italic'); doc.setFontSize(8.5); doc.setTextColor(120,120,120); doc.text('Reconhecimento de firma',W-ML-31,ys-20,{align:'center'});
   doc.setDrawColor(60,60,60); doc.line(ML+8,ys,ML+90,ys);
+  // marca invisível para a ZapSign posicionar a assinatura do cliente sobre a linha
+  doc.setFont('helvetica','normal'); doc.setFontSize(8); doc.setTextColor(255,255,255);
+  var anc='<<signer1>>'; doc.text(anc, ML+8+((82-doc.getTextWidth(anc))/2), ys-2.5);
+  var pos={page:0, relative_position_left:+(((ML+8)/W)*100).toFixed(2), relative_position_bottom:+(((297-ys)/297)*100).toFixed(2),
+           relative_size_x:+(((82*0.62)/W)*100).toFixed(2), relative_size_y:9.42};
   doc.setFont('times','bold'); doc.setFontSize(10); doc.setTextColor.apply(doc,NAVY); doc.text(nome,ML+49,ys+5,{align:'center',maxWidth:96});
   doc.setFont('times','normal'); doc.setFontSize(8.5); doc.setTextColor(110,110,110); doc.text(a('Outorgante','Outorgante')+' · CPF '+cpf,ML+49,ys+9.5,{align:'center'});
   var arq='Procuracao_'+nome.split(' ').slice(0,2).join('_')+'_para_Diego_Caetano_Silva.pdf';
-  doc.save(arq.normalize('NFD').replace(/[̀-ͯ]/g,''));
-  showAlert('✓ Procuração gerada.','ok');
+  return {doc:doc, arquivo:arq.normalize('NFD').replace(/[\u0300-\u036f]/g,''), nome:nome, cpf:cpf, pos:pos};
+}
+// ── link de assinatura (ZapSign), igual ao do ATPV ──
+var ASSIN_CTX=null;
+function agAssinQuem(){ return {proc:false, nome:agG('ag_cli').value.trim().toUpperCase(), cpf:agG('ag_cpf').value.trim(), cel:agG('ag_tel').value.trim(), email:agG('agp_email').value.trim(), rotulo:'cliente'}; }
+function agAssinar(){
+  if(!agMontarProcuracao()) return;
+  if(AG.assin && AG.assin.url && !confirm('Este processo já tem um link de assinatura.\n\nGerar um NOVO link (gasta outro documento na ZapSign)?\n\nCancelar = só ver o link que já existe.')){ agAssinVer(); return; }
+  ASSIN_CTX={quem:agAssinQuem(), tipo:agG('ag_tipo').value};
+  abrirNivel(ASSIN_CTX.quem.nome);
+}
+function agDispararAssin(nivel){
+  var r=agMontarProcuracao(); if(!r){ ASSIN_CTX=null; return; }
+  var Q=agAssinQuem(), btn=agG('ag-btn-assin'), t0=btn.textContent; btn.disabled=true; btn.textContent='Enviando...';
+  var fim=function(){ btn.disabled=false; btn.textContent=t0; };
+  fetch('/api/assinatura',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
+      pdf_base64:r.doc.output('datauristring').split(',')[1], nome:Q.nome, email:Q.email, telefone:Q.cel, cpf:Q.cpf, nivel:nivel,
+      titulo:'Procuração — '+agG('ag_tipo').value+' — '+Q.nome, agenda_id:agG('ag_id').value||null, posicao_assinatura:r.pos})})
+  .then(function(x){ return x.json(); }).then(function(d){
+    fim();
+    if(d.erro){ showAlert(d.erro,'err'); return; }
+    if(!d.sign_url){ showAlert('A ZapSign não devolveu o link de assinatura.','err'); return; }
+    AG.assin={token:d.doc_token||'', url:d.sign_url, status:d.status||'pending'}; agAssinBox();
+    abrirModalAssin(d.sign_url, Q.nome, Q.cel, d.doc_token);
+    showAlert('✓ Link de assinatura criado! '+(d.nivel_rotulo||'')+(agG('ag_id').value?'':' — salve o processo para guardar o link.'),'ok');
+  }).catch(function(){ fim(); showAlert('Falha de conexão ao enviar para assinatura.','err'); });
+}
+function agAssinVer(){
+  if(!(AG.assin&&AG.assin.url)) return;
+  ASSIN_CTX={quem:agAssinQuem(), tipo:agG('ag_tipo').value};
+  abrirModalAssin(AG.assin.url, ASSIN_CTX.quem.nome, ASSIN_CTX.quem.cel, AG.assin.token);
+}
+function agAssinBox(){
+  var b=agG('ag-assin-box'); if(!b) return; var a=AG.assin||{};
+  if(!a.url){ b.innerHTML=''; return; }
+  var st={pending:'⏳ Aguardando assinatura', signed:'✅ Assinado', refused:'❌ Recusado', expired:'⌛ Expirado', deleted:'Removido na ZapSign'}[a.status]||'⏳ Aguardando assinatura';
+  b.innerHTML='<div style="margin-top:8px;padding:8px 10px;border:1px solid rgba(0,212,170,.4);border-radius:8px;font-size:12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">'+
+    '<span>✍ Link de assinatura: <b>'+st+'</b></span><button type="button" class="ag-bt" onclick="agAssinVer()">🔗 Copiar / WhatsApp / conferir</button></div>';
 }
 function agCortesia(){ var v=agG('ag_valor'); v.value='CORTESIA'; v.style.boxShadow=''; agG('ag_entrada').value=''; showAlert('✓ Marcado como cortesia (sem cobrança). Agora é só salvar.','ok'); }
 function agOsBox(n){
@@ -3573,6 +3628,7 @@ function agEditar(id){
   agG('ag_dprot').value=r.data_protocolo||''; agG('ag_dvenc').value=r.data_vencimento||''; agG('ag_orgao').value=r.orgao||'';
   AGP_CAMPOS.forEach(function(k){ agG('agp_'+k).value=r['cli_'+k]||''; });
   AG.aits=(r.aits||[]).slice(); agAitDesenha();
+  AG.assin={token:r.assinatura_token||'', url:r.assinatura_url||'', status:r.assinatura_status||''}; agAssinBox();
   agG('ag_pesq').checked=!!r.pesq_auto; agG('ag_pesq_freq').value=r.pesq_freq||'semanal'; agG('ag_pesq_prox').value=r.pesq_proxima||'';
   agG('ag-pesq-res').innerHTML=r.pesq_ultima?('Última pesquisa: <b>'+agEsc(r.pesq_ultima)+'</b>'+(r.pesq_resultado?' — '+agEsc(r.pesq_resultado):'')):(r.pesq_auto?'Ainda não pesquisado.':'');
   agPesqUI();
@@ -3679,7 +3735,7 @@ function agLinhas(l, comData){
           '<br><span class="ag-small">Prot.</span> '+(r.protocolo?'<span style="font-family:var(--mono);font-size:12px;color:var(--acc)">'+agEsc(r.protocolo)+'</span>':'<a href="#" style="color:var(--warn);font-size:11px" onclick="agProtocolo('+r.id+');return false">+ informar</a>')+
           (r.data_protocolo?' <span class="ag-small">em '+agBr(r.data_protocolo)+'</span>':'')+
           ((r.aits||[]).length?'<br><span class="ag-small">AIT</span> <span style="font-family:var(--mono);font-size:11px">'+agEsc(r.aits.join(', '))+'</span>':'')+
-          agVencTag(r.data_vencimento)+(r.pesq_auto?' <span class="ag-small" title="Pesquisa automática agendada">🔎</span>':'')+'</td>'+
+          agVencTag(r.data_vencimento)+(r.assinatura_url?' <span class="ag-small" title="Procuração enviada para assinatura">✍'+(r.assinatura_status==='signed'?'✅':'⏳')+'</span>':'')+(r.pesq_auto?' <span class="ag-small" title="Pesquisa automática agendada">🔎</span>':'')+'</td>'+
         '<td>'+agEsc(r.acao)+(r.obs?'<br><span class="ag-small">'+agEsc(r.obs.split('\n')[0].slice(0,70))+'</span>':'')+
           (r.feito?'<br><span class="ag-small" style="color:var(--acc)">✓ '+agEsc(r.feito_por||'')+' '+agEsc(r.feito_em||'')+'</span>':'')+'</td>'+
         '<td style="min-width:200px">'+(r.feito?'':agBotoesWA(r))+

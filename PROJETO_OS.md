@@ -64,6 +64,7 @@ Sistema web do escritório **Diego Despachante / Caetano Despachante Ltda** (An�
 - Lista mostra "OS 40xxx" e "💰 Receber" em cada processo.
 - Campos (28/11): nº e **data do protocolo**, **data que vence** (aviso ⏰ na lista: vermelho vencido, laranja até 5 dias), **órgão autuador**, **autos de infração (AIT)** — vários, colar separados por vírgula, observação grande.
 - **Dados para a procuração** (sexo, RG/órgão, CNH/UF, CEP com busca, endereço, nº, complemento, bairro, cidade, e-mail) e botão **📄 Gerar procuração em PDF** no modelo "Instrumento particular de mandato – processos administrativos de trânsito" (texto muda para suspensão/cassação ou multa, feminino/masculino, lista os AITs). Os dados completam o cadastro do cliente da OS.
+- Botão **✍ Enviar para assinatura (link)**: mesmo fluxo do ATPV (ZapSign, escolha do nível, copiar link / WhatsApp / conferir status). O link fica guardado no processo (`assinatura_token/url/status`) e a lista mostra ✍⏳ / ✍✅.
 - Qualificação do OUTORGADO da procuração fica em **Configurações → Procuração de recursos** (`rec_outorgado`, `rec_outorgado_end`; `**negrito**`).
 - **Pesquisa automática**: marcar no processo + frequência (dia útil/semana/15 dias/mês) + próxima data. Para o robô: `GET /api/agenda/pesquisa/fila` (o que pesquisar hoje) e `POST /api/agenda/<id>/pesquisa {resultado}` (grava o resultado e agenda a próxima). O robô ainda não foi instalado.
 
