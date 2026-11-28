@@ -1915,7 +1915,7 @@ function avaliarNivel(){
   if(faltas.length){
     box.style.borderColor='rgba(255,71,87,.4)';
     box.innerHTML='<b style="color:var(--red)">Faltam dados para este nível:</b><br>'+faltas.join('<br>')+
-      '<br><br><span style="color:var(--mut)">'+(ASSIN_CTX?'Preencha nos dados do cliente (CPF, WhatsApp, e-mail) ou escolha outro nível.':'Preencha na aba Vendedor ou escolha outro nível.')+'</span>';
+      '<br><br><span style="color:var(--mut)">'+(ASSIN_CTX?(ASSIN_CTX.disparar?'Complete o cadastro do cliente na OS (CPF, celular, e-mail) ou escolha outro nível.':'Preencha nos dados do cliente (CPF, WhatsApp, e-mail) ou escolha outro nível.'):'Preencha na aba Vendedor ou escolha outro nível.')+'</span>';
     btn.disabled=true; btn.style.opacity=.4;
   } else {
     box.style.borderColor='var(--bord)';
@@ -1937,7 +1937,7 @@ function confirmarEnvio(){
   var nivel=document.getElementById('niv-escolha').value;
   try{ localStorage.setItem('nivel_assin_v2', nivel); localStorage.removeItem('nivel_assin'); }catch(e){}
   fecharNivel();
-  if(ASSIN_CTX){ agDispararAssin(nivel); return; }
+  if(ASSIN_CTX){ (ASSIN_CTX.disparar||agDispararAssin)(nivel); return; }
   dispararAssinatura(nivel);
 }
 
@@ -1996,7 +1996,7 @@ function copiarLinkAssin(){
 function abrirWhatsAssin(){
   var fone=document.getElementById('assin-wa').getAttribute('data-fone')||'';
   var url=document.getElementById('assin-url').value;
-  var msg=ASSIN_CTX?('Olá! Segue o link para assinar a procuração do seu processo ('+(ASSIN_CTX.tipo||'recurso de trânsito')+'):\n\n'+url)
+  var msg=ASSIN_CTX?((ASSIN_CTX.msg||('Olá! Segue o link para assinar a procuração do seu processo ('+(ASSIN_CTX.tipo||'recurso de trânsito')+'):'))+'\n\n'+url)
                   :('Olá! Segue o link para assinar a procuração do ATPV-e:\n\n'+url);
   window.open('https://wa.me/'+fone+'?text='+encodeURIComponent(msg),'_blank');
 }
@@ -2012,7 +2012,8 @@ function conferirAssin(){
     if(sg) html+=' — signatário: <b style="color:var(--txt)">'+sg+'</b>';
     if(d.signed_file) html+='<br><a href="'+d.signed_file+'" target="_blank" style="color:var(--acc)">⬇ Baixar PDF assinado</a>';
     box.innerHTML=html;
-    if(ASSIN_CTX && AG.assin && AG.assin.token===ASSIN_TOKEN){ AG.assin.status=d.status||AG.assin.status; agAssinBox(); }
+    if(ASSIN_CTX && ASSIN_CTX.aoConferir) ASSIN_CTX.aoConferir(d.status||'');
+    else if(ASSIN_CTX && AG.assin && AG.assin.token===ASSIN_TOKEN){ AG.assin.status=d.status||AG.assin.status; agAssinBox(); }
   }).catch(function(){ box.textContent='Falha ao consultar o status.'; });
 }
 

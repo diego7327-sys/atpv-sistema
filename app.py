@@ -1470,6 +1470,16 @@ def api_assinatura():
 
     # Guarda o link no atendimento, quando informado — assim dá para
     # reabrir depois sem gastar outro documento do plano.
+    # requerimento gerado numa OS: guarda o link na OS
+    if data.get("os_numero") and sign_url and app.config.get('OS_ASSIN_REG'):
+        try:
+            with db(commit=True) as cur:
+                app.config['OS_ASSIN_REG'](cur, data.get("os_numero"), data.get("documento") or data.get("titulo") or "",
+                                           doc_token, sign_url, resp.get("status", "pending") or "pending",
+                                           signers[0].get("name", nome), nivel)
+        except Exception:
+            pass
+
     # procuração de Recursos de Multa / Suspensão de CNH: guarda o link no processo
     ag = data.get("agenda_id")
     if ag and sign_url:
@@ -1510,6 +1520,9 @@ def api_assinatura_status(doc_token):
         with db(commit=True) as cur:
             cur.execute("UPDATE agenda SET assinatura_status=%s WHERE assinatura_token=%s AND assinatura_token<>''",
                         (resp.get("status", "") or "", doc_token))
+            cur.execute("SELECT to_regclass('public.os_assinaturas') AS t")
+            if cur.fetchone()['t']:
+                cur.execute("UPDATE os_assinaturas SET status=%s WHERE token=%s AND token<>''", (resp.get("status", "") or "", doc_token))
     except Exception:
         pass
     return jsonify({

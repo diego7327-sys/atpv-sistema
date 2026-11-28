@@ -2050,8 +2050,8 @@ function osAbaReq(){
     (falta.length||faltaV.length?'<div class="alert" style="display:block;margin:0 0 12px;background:rgba(255,165,2,.1);border:1px solid rgba(255,165,2,.4);color:var(--warn)">⚠ Falta no cadastro: <b>'+falta.concat(faltaV).join(', ')+'</b>. O DETRAN recusa requerimento incompleto — <a href="#" onclick="OS.aba=\'cadastro\';osRender();return false" style="color:var(--acc2)">completar no Cadastro →</a></div>':'')+
     '<div class="rq-grid">'+OS_REQS.map(function(m){
       return '<button type="button" class="rq-card" onclick="osReqAbrir(\''+m.id+'\')"><b>'+osEsc(m.nome)+'</b><span>'+osEsc(m.sub)+'</span></button>'; }).join('')+'</div>'+
-    '<p class="os-small" style="margin-top:10px">Todos saem com o carimbo do despachante e a sua assinatura (a mesma da procuração ATPV, em Configurações). A linha de assinatura do cliente já vai marcada para a assinatura pelo WhatsApp.</p></div>';
-  osE('os-aba-corpo').innerHTML=h;
+    '<p class="os-small" style="margin-top:10px">Todos saem com o carimbo do despachante e a sua assinatura (a mesma da procuração ATPV, em Configurações). Em cada documento tem <b>✍ Enviar para assinatura (link)</b>: o cliente assina pelo celular (ZapSign), igual à procuração do ATPV.</p></div><div id="os-req-assin"></div>';
+  osE('os-aba-corpo').innerHTML=h; osReqAssinLista();
 }
 function osReqFalta(d,vei){
   var c=d.cliente||{}, v=d.veiculo||{}, f=[];
@@ -2071,7 +2071,7 @@ function osReqAbrir(id){
   h+='<div class="g2"><div class="fg"><label>Data do documento</label><input type="date" id="rq-data" value="'+osHoje()+'"></div>'+
      '<div class="fg"><label>&nbsp;</label><label class="os-chk" style="margin:8px 0 0"><input type="checkbox" id="rq-carimbo" checked> Com carimbo e assinatura do despachante</label></div></div>'+
      '<div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap">'+
-       '<button class="btn-sec" disabled title="Na próxima etapa: copiar o link e mandar pelo WhatsApp, igual à procuração ATPV" style="opacity:.55">📲 Link p/ cliente assinar (em breve)</button>'+
+       '<button class="btn-sec" style="border-color:rgba(0,212,170,.55);color:var(--acc)" onclick="osReqGerar(\''+id+'\',\'assinar\')">✍ Enviar para assinatura (link)</button>'+
        '<button class="btn-sec" onclick="osReqGerar(\''+id+'\',\'abrir\')">🖨 Abrir para imprimir</button>'+
        '<button class="btn-main" onclick="osReqGerar(\''+id+'\',\'baixar\')">⬇ Baixar PDF</button></div>';
   osModal(m.nome+' — OS Nº '+OS.atual.os.numero, h);
@@ -2104,9 +2104,49 @@ function osReqGerar(id, modo){
   var D=osReqDados(); D.carimbo=osE('rq-carimbo').checked;
   var S=rqNovo(); OS_REQ_PDF[id](S,D,C);
   var arq=(id.toUpperCase()+'_'+(D.placa||D.nome.split(' ')[0]||'OS')+'_OS'+OS.atual.os.numero+'.pdf').replace(/\s+/g,'_');
+  if(modo==='assinar'){
+    if(typeof abrirNivel!=='function'){ osMsg('Assinatura indisponível nesta tela.','err'); return; }
+    if(!D.nome){ osMsg('Cliente sem nome no cadastro.','err'); return; }
+    var n=OS.atual.os.numero;
+    ASSIN_CTX={quem:osReqQuem(), tipo:m.nome, msg:'Olá! Segue o link para assinar o documento ('+m.nome+') da sua OS nº '+n+':',
+      disparar:function(nivel){ osReqDispararAssin(nivel,S,m,n); }};
+    osFechar(); abrirNivel(D.nome); return;
+  }
   if(modo==='abrir'){ var w=window.open(S.doc.output('bloburl'),'_blank'); if(!w) S.doc.save(arq); } else S.doc.save(arq);
   osApi('/api/os/'+OS.atual.os.numero+'/ocorrencias','POST',{tipo:'outras',descricao:'Documento gerado: '+m.nome.toUpperCase()}).catch(function(){});
   osFechar(); osMsg('✓ '+m.nome+' gerado.');
+}
+
+function osReqQuem(){ var D=osReqDados(); return {proc:false, nome:D.nome, cpf:D.doc, cel:D.cel||D.fone, email:D.email, rotulo:'cliente'}; }
+function osReqDispararAssin(nivel,S,m,n){
+  var Q=osReqQuem(); osMsg('Enviando para a ZapSign...');
+  fetch('/api/assinatura',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
+      pdf_base64:S.doc.output('datauristring').split(',')[1], nome:Q.nome, email:Q.email, telefone:Q.cel, cpf:Q.cpf, nivel:nivel,
+      titulo:m.nome+' — OS '+n+' — '+Q.nome, documento:m.nome, os_numero:n, posicao_assinatura:S.assinPos||null})})
+  .then(function(x){ return x.json(); }).then(function(d){
+    if(d.erro){ osMsg(d.erro,'err'); return; }
+    if(!d.sign_url){ osMsg('A ZapSign não devolveu o link de assinatura.','err'); return; }
+    abrirModalAssin(d.sign_url, Q.nome, Q.cel, d.doc_token);
+    osMsg('✓ Link de assinatura criado: '+m.nome);
+    if(OS.atual && OS.atual.os.numero===n && OS.aba==='req') osReqAssinLista();
+  }).catch(function(){ osMsg('Falha de conexão ao enviar para assinatura.','err'); });
+}
+var OS_ASSIN_ST={pending:'⏳ Aguardando', signed:'✅ Assinado', refused:'❌ Recusado', expired:'⌛ Expirado', deleted:'Removido'};
+function osReqAssinLista(){
+  var box=osE('os-req-assin'); if(!box) return; var n=OS.atual.os.numero;
+  osApi('/api/os/'+n+'/assinaturas').then(function(j){
+    var l=j.itens||[]; OS.assinLista=l;
+    if(!l.length){ box.innerHTML=''; return; }
+    box.innerHTML='<div class="os-box" style="margin-top:12px"><h4>✍ Links de assinatura enviados</h4><table class="os-t"><thead><tr><th>Documento</th><th>Enviado</th><th>Situação</th><th></th></tr></thead><tbody>'+
+      l.map(function(a,i){ return '<tr><td>'+osEsc(a.documento)+'</td><td>'+osEsc(a.criado)+(a.user_nome?' · '+osEsc(a.user_nome):'')+'</td><td>'+(OS_ASSIN_ST[a.status]||osEsc(a.status||''))+'</td>'+
+        '<td style="text-align:right"><button class="os-b" onclick="osReqAssinVer('+i+')">🔗 Copiar / WhatsApp / conferir</button></td></tr>'; }).join('')+'</tbody></table></div>';
+  }).catch(function(){ box.innerHTML=''; });
+}
+function osReqAssinVer(i){
+  var a=(OS.assinLista||[])[i]; if(!a) return; var Q=osReqQuem();
+  ASSIN_CTX={quem:Q, tipo:a.documento, msg:'Olá! Segue o link para assinar o documento ('+a.documento+') da sua OS nº '+OS.atual.os.numero+':',
+    aoConferir:function(st){ a.status=st; setTimeout(osReqAssinLista,300); }};
+  abrirModalAssin(a.url, Q.nome, Q.cel, a.token);
 }
 
 // ── NOTA FISCAL (NFS-e) DO HONORÁRIO ──
@@ -2536,6 +2576,8 @@ function rqFim(S,D,nome,sub,atesto){ var d=S.doc, cbW=70, cbH=26, temCb=D.carimb
   var ax1=temCb?S.ML+2:S.W/2-48, ax2=temCb?S.ML+92:S.W/2+48, ly=y0+17;
   d.setFont('helvetica','normal'); d.setFontSize(8); d.setTextColor(255,255,255);              // marca invisível p/ assinatura pelo WhatsApp
   var anc='<<signer1>>'; d.text(anc,(ax1+ax2)/2-d.getTextWidth(anc)/2,ly-2.5);
+  var PH=S.H||297; S.assinPos={page:d.internal.getCurrentPageInfo().pageNumber-1, relative_position_left:+((ax1/S.W)*100).toFixed(2),
+    relative_position_bottom:+(((PH-ly)/PH)*100).toFixed(2), relative_size_x:+((((ax2-ax1)*0.62)/S.W)*100).toFixed(2), relative_size_y:9.42};
   d.setDrawColor(RQ_NAVY[0],RQ_NAVY[1],RQ_NAVY[2]); d.setLineWidth(0.35); d.line(ax1,ly,ax2,ly);
   d.setFont('times','bold'); rqCor(d,RQ_NAVY); d.setFontSize(10); var nm=nome||'Assinatura';
   while(d.getTextWidth(nm)>ax2-ax1 && d.getFontSize()>7) d.setFontSize(d.getFontSize()-0.3);

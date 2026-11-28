@@ -35,6 +35,7 @@ Sistema web do escritório **Diego Despachante / Caetano Despachante Ltda** (An�
 - Nova OS com veículo, cliente e responsável na mesma tela (blocos coloridos), tipo de processo, taxas/débitos/despesas, desconto, acréscimo, honorário, total e adiantado.
 - Orçamento que vira OS (mesmas cores da OS; tipo de processo no bloco Serviços).
 - Documento da OS no modelo BitDesp (A4), aba Requerimentos (6 modelos em PDF com carimbo e assinatura), pendências com atalhos.
+- Requerimentos da OS (6 modelos): cada um tem **✍ Enviar para assinatura (link)** — mesmo fluxo ZapSign do ATPV (nível, copiar link, WhatsApp, conferir). Os links ficam na tabela `os_assinaturas` e aparecem na aba Requerimentos com a situação (⏳/✅).
 - Botão Voltar para a tela de origem (cliente, veículos, financeiro, ATPV, recursos).
 - Painel: OS abertas hoje/ontem/mês e por quem; relatório por funcionário (OS e orçamentos por dia/mês, aprovadas, concluídas, canceladas, faturamento, honorários, lucro — PDF e Excel).
 - Relatório do cliente/garagem com placa, marca/modelo e chassi (PDF deitado e Excel), filtros e "☑ Escolher OS" para excluir OS.
@@ -75,7 +76,6 @@ Sistema web do escritório **Diego Despachante / Caetano Despachante Ltda** (An�
 3. **Subir para a produção** (só quando o Diego mandar): conferir `openpyxl` no `requirements.txt`, backup do banco antes, migrações rodam sozinhas (tabela `migracoes`).
 4. Testar o importador de extrato com arquivos reais do banco e das maquininhas.
 5. Instalar o robô da pesquisa automática (consome a fila de pesquisa).
-6. Por último: link de assinatura dos requerimentos pelo WhatsApp.
 
 ## 6. Observações técnicas
 

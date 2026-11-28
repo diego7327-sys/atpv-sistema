@@ -292,6 +292,14 @@ CREATE TABLE IF NOT EXISTS os_ajustes (
     lancamento_id BIGINT REFERENCES lancamentos(id) ON DELETE SET NULL,
     obs TEXT DEFAULT '', user_nome TEXT DEFAULT '', criado TIMESTAMPTZ DEFAULT NOW());
 CREATE INDEX IF NOT EXISTS os_ajustes_os_idx ON os_ajustes (os_id);
+
+-- links de assinatura (ZapSign) dos requerimentos/declarações/procuração gerados na OS
+CREATE TABLE IF NOT EXISTS os_assinaturas (
+    id BIGSERIAL PRIMARY KEY,
+    os_id BIGINT REFERENCES ordens_servico(id) ON DELETE CASCADE,
+    documento TEXT DEFAULT '', token TEXT DEFAULT '', url TEXT DEFAULT '', status TEXT DEFAULT 'pending',
+    signatario TEXT DEFAULT '', nivel TEXT DEFAULT '', user_nome TEXT DEFAULT '', criado TIMESTAMPTZ DEFAULT NOW());
+CREATE INDEX IF NOT EXISTS os_assin_os_idx ON os_assinaturas (os_id, id);
 """
 
 # Cadastros iniciais — tirados das telas do BitDesp (levantamento de 13/11/2026)
@@ -3292,6 +3300,33 @@ def registrar(app, db, login_required):
         return numero
 
     app.config['OS_DE_AGENDA'] = os_de_agenda
+
+    def os_assin_registrar(cur, numero, documento, token, url, status, signatario, nivel):
+        """Guarda na OS o link de assinatura de um requerimento (chamado pelo /api/assinatura)."""
+        o = _os_por_numero(cur, int(numero))
+        if not o:
+            return
+        cur.execute("""INSERT INTO os_assinaturas (os_id, documento, token, url, status, signatario, nivel, user_nome)
+                       VALUES (%s,%s,%s,%s,%s,%s,%s,%s)""",
+                    (o['id'], (documento or '')[:200], token, url, status or 'pending', signatario, nivel, _eu()))
+        _ocorrencia(cur, o['id'], 'outras', 'Link de assinatura enviado: ' + (documento or 'documento').upper())
+
+    app.config['OS_ASSIN_REG'] = os_assin_registrar
+
+    @app.route('/api/os/<int:numero>/assinaturas', methods=['GET'])
+    @login_required
+    def os_assinaturas_lista(numero):
+        with db() as cur:
+            o = _os_por_numero(cur, numero, True)
+            if not o:
+                return jsonify({"erro": "OS não encontrada"}), 404
+            cur.execute("SELECT * FROM os_assinaturas WHERE os_id = %s ORDER BY id DESC", (o['id'],))
+            out = []
+            for r in cur.fetchall():
+                r = dict(r)
+                r['criado'] = r['criado'].strftime('%d/%m/%Y %H:%M') if r.get('criado') else ''
+                out.append(r)
+        return jsonify({"itens": out})
 
 
     # ── NOTA FISCAL (NFS-e) DO HONORÁRIO ──────────────────────
