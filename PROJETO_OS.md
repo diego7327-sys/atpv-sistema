@@ -1,6 +1,6 @@
 # SISTEMA ATPV E AJUSTES — Documento do projeto
 
-Atualizado em 28/11/2026 (tarde). Este arquivo guarda tudo que foi decidido e feito para não se perder entre conversas.
+Atualizado em 30/11/2026. Este arquivo guarda tudo que foi decidido e feito para não se perder entre conversas.
 
 ## 1. O que é
 
