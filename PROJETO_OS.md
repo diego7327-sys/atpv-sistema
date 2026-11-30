@@ -81,7 +81,7 @@ Sistema web do escritório **Diego Despachante / Caetano Despachante Ltda** (An�
 
 1. **Etapa 3:** tirar "Recursos (antigo)" do menu, mantendo os dados da tabela `processos`.
 2. Validar tudo com o Diego no uso real.
-3. Na produção: preencher Configurações → Procuração de recursos (OUTORGADO). Próximas subidas: conferir `openpyxl` e `boto3` no `requirements.txt`, cópia de segurança no Neon antes, migrações rodam sozinhas (tabela `migracoes`).
+3. ~~Preencher Configurações → Procuração de recursos (OUTORGADO) na produção~~ (feito 30/11). Próximas subidas: conferir `openpyxl` e `boto3` no `requirements.txt`, cópia de segurança no Neon antes, migrações rodam sozinhas (tabela `migracoes`).
 4. Testar o importador de extrato com arquivos reais do banco e das maquininhas.
 5. Instalar o robô da pesquisa automática (consome a fila de pesquisa).
 
