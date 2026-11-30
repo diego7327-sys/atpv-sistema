@@ -71,15 +71,21 @@ Sistema web do escritório **Diego Despachante / Caetano Despachante Ltda** (An�
 - Qualificação do OUTORGADO da procuração fica em **Configurações → Procuração de recursos** (`rec_outorgado`, `rec_outorgado_end`; `**negrito**`).
 - **Pesquisa automática**: marcar no processo + frequência (dia útil/semana/15 dias/mês) + próxima data. Para o robô: `GET /api/agenda/pesquisa/fila` (o que pesquisar hoje) e `POST /api/agenda/<id>/pesquisa {resultado}` (grava o resultado e agenda a próxima). O robô ainda não foi instalado.
 
-## 5. Pendências (em ordem)
+## 5. Produção
+
+- **30/11/2026: subiu para a produção** (main = 9c45183). Antes: ensaio com cópia do banco (nenhum dado antigo mudou) e cópia de segurança no Neon (projeto atpv-sistema → branch `backup-antes-subida-2026-11-30`, sem apagar automático). Conferido no ar: histórico do ATPV (1186) e agenda (83) preservados, clientes antigos sincronizados nas OS, R2 conectado.
+- Banco: Neon (conta GitHub do Diego), projeto `atpv-sistema`, branch `production`.
+- Voltar atrás, se precisar: Render → Deploys → Rollback no deploy anterior (o banco novo continua compatível, só tem tabelas/colunas a mais).
+
+## 6. Pendências (em ordem)
 
 1. **Etapa 3:** tirar "Recursos (antigo)" do menu, mantendo os dados da tabela `processos`.
-2. Validar tudo com o Diego na prévia / ambiente de teste.
-3. **Subir para a produção** (só quando o Diego mandar): conferir `openpyxl` e `boto3` no `requirements.txt`, backup do banco antes, migrações rodam sozinhas (tabela `migracoes`). Depois da subida: Financeiro → Cadastros → "☁ Armazenamento" deve mostrar "✅ Cloudflare R2 conectado"; clicar em "Levar arquivos do banco para o R2".
+2. Validar tudo com o Diego no uso real.
+3. ~~Subir para a produção~~ (feito em 30/11). Conferir depois (só quando o Diego mandar): conferir `openpyxl` e `boto3` no `requirements.txt`, backup do banco antes, migrações rodam sozinhas (tabela `migracoes`). Depois da subida: Financeiro → Cadastros → "☁ Armazenamento" deve mostrar "✅ Cloudflare R2 conectado"; clicar em "Levar arquivos do banco para o R2".
 4. Testar o importador de extrato com arquivos reais do banco e das maquininhas.
 5. Instalar o robô da pesquisa automática (consome a fila de pesquisa).
 
-## 6. Observações técnicas
+## 7. Observações técnicas
 
 - Migrações controladas pela tabela `migracoes` (ex.: `os_fiscal_v3`, `os_fiscal_v4`, `os_func_v1`, `os_num_40000`).
 - Ganchos entre módulos em `app.config`: `OS_DE_ATPV`, `OS_ATPV_VALOR`, `OS_ATPV_APAGADO`, `OS_DE_AGENDA`.
