@@ -17,6 +17,7 @@ from datetime import datetime, date, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from functools import wraps
 import re
+import armazenamento as ARM
 import json
 
 from flask import request, jsonify, session
@@ -310,6 +311,12 @@ CREATE TABLE IF NOT EXISTS cliente_documentos (
     validade DATE, obs TEXT DEFAULT '', os_numero INT,
     user_nome TEXT DEFAULT '', criado TIMESTAMPTZ DEFAULT NOW());
 CREATE INDEX IF NOT EXISTS cli_docs_cli_idx ON cliente_documentos (cliente_id, id);
+ALTER TABLE cliente_documentos ADD COLUMN IF NOT EXISTS excluido_em TIMESTAMPTZ;
+ALTER TABLE cliente_documentos ADD COLUMN IF NOT EXISTS excluido_por TEXT DEFAULT '';
+-- arquivo no banco (storage='db', em dados) ou no Cloudflare R2 (storage='r2', em chave); nunca é apagado de verdade
+ALTER TABLE arquivos ADD COLUMN IF NOT EXISTS storage TEXT DEFAULT 'db';
+ALTER TABLE arquivos ADD COLUMN IF NOT EXISTS chave TEXT DEFAULT '';
+ALTER TABLE arquivos ADD COLUMN IF NOT EXISTS excluido_em TIMESTAMPTZ;
 """
 
 # Cadastros iniciais — tirados das telas do BitDesp (levantamento de 13/11/2026)
@@ -1767,14 +1774,15 @@ def registrar(app, db, login_required):
     CLI_DOC_TIPOS = ("CNH", "RG", "CPF", "COMPROVANTE DE ENDEREÇO", "CONTRATO SOCIAL", "CARTÃO CNPJ",
                      "PROCURAÇÃO ASSINADA", "DOCUMENTO DO REPRESENTANTE", "OUTROS")
 
-    def _cli_docs(cur, ids):
+    def _cli_docs(cur, ids, lixeira=False):
         if not ids:
             return []
         cur.execute("""SELECT d.id, d.cliente_id, d.tipo, d.nome, d.arquivo_id, d.validade, d.obs, d.os_numero, d.user_nome, d.criado,
                               a.mime, a.tamanho, c.nome AS cliente_nome
                          FROM cliente_documentos d LEFT JOIN arquivos a ON a.id = d.arquivo_id
                          LEFT JOIN clientes c ON c.id = d.cliente_id
-                        WHERE d.cliente_id = ANY(%s) ORDER BY d.cliente_id, d.tipo, d.id DESC""", (list(ids),))
+                        WHERE d.cliente_id = ANY(%s) AND (d.excluido_em IS """ + ("NOT NULL" if lixeira else "NULL") + """)
+                        ORDER BY d.cliente_id, d.tipo, d.id DESC""", (list(ids),))
         hoje = _hoje()
         out = []
         for x in cur.fetchall():
@@ -1785,11 +1793,24 @@ def registrar(app, db, login_required):
             out.append(x)
         return out
 
+    @app.route('/api/clientes-documentos/<int:did>/restaurar', methods=['POST'])
+    @equipe
+    def cli_docs_restaurar(did):
+        if not _admin():
+            return jsonify({"erro": "Só o administrador restaura da lixeira."}), 403
+        with db(commit=True) as cur:
+            cur.execute("UPDATE cliente_documentos SET excluido_em = NULL, excluido_por = '' WHERE id = %s RETURNING arquivo_id", (did,))
+            r = cur.fetchone()
+            if r and r['arquivo_id']:
+                cur.execute("UPDATE arquivos SET excluido_em = NULL WHERE id = %s", (r['arquivo_id'],))
+        return jsonify({"ok": True})
+
     @app.route('/api/clientes/<int:cid>/documentos', methods=['GET'])
     @equipe
     def cli_docs_lista(cid):
         with db() as cur:
-            return jsonify({"itens": _cli_docs(cur, [cid]), "tipos": CLI_DOC_TIPOS})
+            lix = _cli_docs(cur, [cid], True) if _admin() else []
+            return jsonify({"itens": _cli_docs(cur, [cid]), "lixeira": lix, "tipos": CLI_DOC_TIPOS})
 
     @app.route('/api/clientes/<int:cid>/documentos', methods=['POST'])
     @equipe
@@ -1849,9 +1870,8 @@ def registrar(app, db, login_required):
                 return jsonify({"erro": "Documento não encontrado"}), 404
             if not pm['admin'] and (x['user_nome'] or '') != _eu():
                 return jsonify({"erro": "Só o administrador ou quem enviou pode apagar o documento."}), 403
-            cur.execute("DELETE FROM cliente_documentos WHERE id = %s", (did,))
-            if x['arquivo_id']:
-                cur.execute("DELETE FROM arquivos WHERE id = %s", (x['arquivo_id'],))
+            cur.execute("UPDATE cliente_documentos SET excluido_em = NOW(), excluido_por = %s WHERE id = %s", (_eu(), did))
+            _arquivo_esconder(cur, x['arquivo_id'])
         return jsonify({"ok": True})
 
     @app.route('/api/clientes-documentos/<int:did>/arquivo', methods=['GET'])
@@ -1859,14 +1879,18 @@ def registrar(app, db, login_required):
     def cli_docs_arquivo(did):
         from flask import Response
         with db() as cur:
-            cur.execute("""SELECT d.nome AS dnome, d.tipo, a.nome, a.mime, a.dados FROM cliente_documentos d
+            cur.execute("""SELECT d.nome AS dnome, d.tipo, a.nome, a.mime, a.dados, a.storage, a.chave FROM cliente_documentos d
                              JOIN arquivos a ON a.id = d.arquivo_id WHERE d.id = %s""", (did,))
             a = cur.fetchone()
         if not a:
             return jsonify({"erro": "Arquivo não encontrado"}), 404
         nome = re.sub(r'[^A-Za-z0-9._ -]', '_', a['nome'] or 'documento')
         disp = 'attachment' if request.args.get('baixar') else 'inline'
-        return Response(bytes(a['dados']), mimetype=a['mime'], headers={"Content-Disposition": '%s; filename="%s"' % (disp, nome)})
+        try:
+            conteudo = _arquivo_bytes(a)
+        except Exception as e:
+            return jsonify({"erro": "Não consegui abrir o documento agora (armazenamento): %s" % str(e)[:150]}), 502
+        return Response(conteudo, mimetype=a['mime'], headers={"Content-Disposition": '%s; filename="%s"' % (disp, nome)})
 
     def _ajustes_os(cur, oid):
         cur.execute("""SELECT a.*, c.nome AS conta, f.nome AS arquivo_nome FROM os_ajustes a LEFT JOIN contas c ON c.id = a.conta_id
@@ -2384,10 +2408,74 @@ def registrar(app, db, login_required):
             raise ValueError("Arquivo do comprovante inválido.")
         if len(dados) > ARQ_MAX:
             raise ValueError("Comprovante muito grande (máx. 6 MB).")
+        nome = (arq.get("nome") or "comprovante")[:120]
+        if ARM.r2_ativo():
+            chave = ARM.chave_nova(nome, 'os%s' % oid if oid else 'docs')
+            try:
+                ARM.r2_gravar(chave, dados, mime)
+                cur.execute("""INSERT INTO arquivos (nome, mime, tamanho, dados, os_id, user_nome, storage, chave)
+                               VALUES (%s,%s,%s,NULL,%s,%s,'r2',%s) RETURNING id""",
+                            (nome, mime, len(dados), oid, _eu(), chave))
+                return cur.fetchone()['id']
+            except Exception as e:      # R2 fora do ar: não perde o arquivo, guarda no banco
+                app.logger.warning("R2 indisponível, arquivo vai para o banco: %s", e)
         cur.execute("""INSERT INTO arquivos (nome, mime, tamanho, dados, os_id, user_nome)
                        VALUES (%s,%s,%s,%s,%s,%s) RETURNING id""",
-                    ((arq.get("nome") or "comprovante")[:120], mime, len(dados), dados, oid, _eu()))
+                    (nome, mime, len(dados), dados, oid, _eu()))
         return cur.fetchone()['id']
+
+    def _arquivo_bytes(a):
+        """Conteúdo do arquivo, venha do banco ou do R2."""
+        if (a.get('storage') or 'db') == 'r2':
+            return ARM.r2_ler(a['chave'])
+        return bytes(a['dados'] or b'')
+
+    def _arquivo_esconder(cur, aid):
+        """Nunca apaga arquivo: só marca como excluído (o R2 tem trava contra exclusão)."""
+        if aid:
+            cur.execute("UPDATE arquivos SET excluido_em = COALESCE(excluido_em, NOW()) WHERE id = %s", (aid,))
+
+    @app.route("/api/arquivos/armazenamento", methods=["GET"])
+    @equipe
+    def arquivos_armazenamento():
+        if not _admin():
+            return jsonify({"erro": "Só o administrador."}), 403
+        with db() as cur:
+            cur.execute("""SELECT COALESCE(storage,'db') AS st, COUNT(*) AS n, COALESCE(SUM(tamanho),0) AS b,
+                                  COUNT(*) FILTER (WHERE COALESCE(storage,'db')='db' AND dados IS NOT NULL) AS pend
+                             FROM arquivos GROUP BY 1""")
+            t = {r['st']: r for r in cur.fetchall()}
+        g = lambda st, k: int((t.get(st) or {}).get(k) or 0)
+        return jsonify({"r2": ARM.r2_ativo(), "banco_qtd": g('db', 'n'), "banco_mb": round(g('db', 'b') / 1048576, 1),
+                        "r2_qtd": g('r2', 'n'), "r2_mb": round(g('r2', 'b') / 1048576, 1), "pendentes": g('db', 'pend')})
+
+    @app.route("/api/arquivos/mover-r2", methods=["POST"])
+    @equipe
+    def arquivos_mover_r2():
+        """Leva para o R2 os arquivos que ainda estão no banco (25 por vez; a tela repete até acabar)."""
+        if not _admin():
+            return jsonify({"erro": "Só o administrador."}), 403
+        if not ARM.r2_ativo():
+            return jsonify({"erro": "O R2 ainda não está configurado no Render (R2_ACCOUNT_ID, R2_ACCESS_KEY, R2_SECRET_KEY, R2_BUCKET)."}), 400
+        movidos, erros = 0, []
+        with db(commit=True) as cur:
+            cur.execute("""SELECT id, nome, mime, dados, os_id FROM arquivos
+                           WHERE COALESCE(storage,'db') = 'db' AND dados IS NOT NULL ORDER BY id LIMIT 25""")
+            for a in cur.fetchall():
+                chave = ARM.chave_nova(a['nome'], 'os%s' % a['os_id'] if a['os_id'] else 'docs')
+                try:
+                    dados = bytes(a['dados'])
+                    ARM.r2_gravar(chave, dados, a['mime'])
+                    if ARM.r2_ler(chave) != dados:          # confere antes de liberar o banco
+                        raise RuntimeError('conferência falhou')
+                    cur.execute("UPDATE arquivos SET storage='r2', chave=%s, dados=NULL WHERE id=%s", (chave, a['id']))
+                    movidos += 1
+                except Exception as e:
+                    erros.append('%s: %s' % (a['id'], str(e)[:120]))
+                    break
+            cur.execute("SELECT COUNT(*) AS n FROM arquivos WHERE COALESCE(storage,'db')='db' AND dados IS NOT NULL")
+            falta = cur.fetchone()['n']
+        return jsonify({"ok": not erros, "movidos": movidos, "faltam": falta, "erros": erros})
 
     @app.route("/api/arquivos/<int:aid>", methods=["GET"])
     @equipe
@@ -2397,12 +2485,16 @@ def registrar(app, db, login_required):
             pm = _perms(cur)
             if not (pm['ver_lucro'] or pm['dar_baixa']):
                 return jsonify({"erro": "Sem permissão para ver comprovantes."}), 403
-            cur.execute("SELECT nome, mime, dados FROM arquivos WHERE id = %s", (aid,))
+            cur.execute("SELECT nome, mime, dados, storage, chave FROM arquivos WHERE id = %s", (aid,))
             a = cur.fetchone()
         if not a:
             return jsonify({"erro": "Arquivo não encontrado"}), 404
         nome = re.sub(r'[^A-Za-z0-9._ -]', '_', a['nome'] or 'comprovante')
-        return Response(bytes(a['dados']), mimetype=a['mime'],
+        try:
+            conteudo = _arquivo_bytes(a)
+        except Exception as e:
+            return jsonify({"erro": "Não consegui abrir o arquivo agora (armazenamento): %s" % str(e)[:150]}), 502
+        return Response(conteudo, mimetype=a['mime'],
                         headers={"Content-Disposition": 'inline; filename="%s"' % nome})
 
     # ── pagamento do repasse (sai do caixa, com comprovante) ───
@@ -2549,8 +2641,7 @@ def registrar(app, db, login_required):
             if r:
                 if r['lancamento_id']:
                     cur.execute("DELETE FROM lancamentos WHERE id=%s", (r['lancamento_id'],))
-                if r['arquivo_id']:
-                    cur.execute("DELETE FROM arquivos WHERE id=%s", (r['arquivo_id'],))
+                _arquivo_esconder(cur, r['arquivo_id'])
                 _ocorrencia(cur, o['id'], 'outras', 'Pagamento de repasse excluído: R$ %s' % _br(r['valor']))
             _toca(cur, o['id'])
         return jsonify({"ok": True})

@@ -464,6 +464,9 @@ input[type=date].os-dt,.fg input[type=date]{color-scheme:dark}
         <div id="osf-nfcrit"></div>
         <div style="text-align:right"><button class="os-b pri" onclick="osNfCritSalvar()">Salvar critério</button></div>
       </div>
+      <div class="os-box os-adm" style="display:none"><h4>☁ Armazenamento dos documentos e comprovantes</h4>
+        <div id="osf-arm" class="os-small">Carregando...</div>
+      </div>
       <div class="os-box os-adm" style="display:none"><h4>📊 Regime dos honorários no relatório do contador</h4>
         <p class="os-small" style="margin-bottom:8px">Em que mês o honorário entra. Confirme com o contador qual é o da empresa. Recebimentos e repasses sempre pela data do pagamento; NFS-e sempre pela data de emissão.</p>
         <div id="osf-regime"></div>
@@ -2714,6 +2717,24 @@ function osAbaDocs(){
   if(!d.documentos.length) h+='<tr><td colspan="3" class="os-vazio">Nenhum documento.</td></tr>';
   osE('os-aba-corpo').innerHTML=h+'</tbody></table></div>';
 }
+function osArmStatus(){
+  var b=osE('osf-arm'); if(!b) return;
+  osApi('/api/arquivos/armazenamento').then(function(a){
+    var h=a.r2?'<div style="color:var(--acc);font-weight:700;margin-bottom:6px">✅ Cloudflare R2 conectado — arquivos novos vão para o R2 (bucket privado, com trava contra exclusão).</div>'
+             :'<div style="color:var(--warn);font-weight:700;margin-bottom:6px">⚠ R2 não configurado — os arquivos ficam no banco do sistema. Coloque R2_ACCOUNT_ID, R2_ACCESS_KEY, R2_SECRET_KEY e R2_BUCKET no Render.</div>';
+    h+='No R2: <b>'+a.r2_qtd+'</b> arquivo(s), '+String(a.r2_mb).replace('.',',')+' MB · No banco: <b>'+a.banco_qtd+'</b> arquivo(s), '+String(a.banco_mb).replace('.',',')+' MB.';
+    if(a.r2 && a.pendentes>0) h+='<div style="margin-top:8px"><button class="os-b pri" id="osf-arm-btn" onclick="osArmMover()">☁ Levar '+a.pendentes+' arquivo(s) do banco para o R2</button> <span class="os-small">cada arquivo é conferido no R2 antes de sair do banco</span></div>';
+    b.innerHTML=h;
+  }).catch(function(e){ b.textContent=e.message; });
+}
+function osArmMover(){
+  var btn=osE('osf-arm-btn'), tot=0; btn.disabled=true;
+  (function lote(){ osApi('/api/arquivos/mover-r2','POST',{}).then(function(r){
+      tot+=r.movidos; btn.textContent='Movendo... '+tot+' feito(s), faltam '+r.faltam;
+      if(r.erros&&r.erros.length){ osMsg('Parou num arquivo com erro: '+r.erros[0]+'. Os já movidos estão seguros; tente de novo depois.','err'); osArmStatus(); return; }
+      if(r.faltam>0 && r.movidos>0) lote(); else { osMsg('✓ '+tot+' arquivo(s) levados para o R2.'); osArmStatus(); }
+    }).catch(function(e){ osErr(e); osArmStatus(); }); })();
+}
 // ── documentos do CLIENTE (ficam no cadastro; valem para todas as OS) ──
 var OS_CLI_DOC_TIPOS=['CNH','RG','CPF','COMPROVANTE DE ENDEREÇO','CONTRATO SOCIAL','CARTÃO CNPJ','PROCURAÇÃO ASSINADA','DOCUMENTO DO REPRESENTANTE','OUTROS'];
 function osCliDocsHtml(quem, lista, osNum, ro){
@@ -2741,6 +2762,12 @@ function osCliDocsHtml(quem, lista, osNum, ro){
     '<div class="fg" style="flex:0 0 auto"><button class="os-b pri" id="ocd-btn" style="white-space:nowrap" onclick="osCliDocAdd('+(osNum||'null')+')">⬆ Salvar no cadastro</button></div></div></div>';
   return h+'</div>';
 }
+function osCliDocLixeira(l){
+  if(!l.length) return '';
+  return '<details style="margin-top:8px"><summary class="os-small" style="cursor:pointer">🗑 Lixeira de documentos ('+l.length+') — só o administrador vê; o arquivo continua guardado</summary><div class="table-wrap"><table><tbody>'+
+    l.map(function(x){ return '<tr><td><b>'+osEsc(x.tipo)+'</b> '+osEsc(x.nome)+'</td><td class="os-small">enviado '+osEsc(x.criado)+'</td><td style="text-align:right;white-space:nowrap"><button class="os-b" onclick="osCliDocVer('+x.id+')">👁 Ver</button> <button class="os-b" onclick="osCliDocRestaurar('+x.id+')">↺ Restaurar</button></td></tr>'; }).join('')+'</tbody></table></div></details>';
+}
+function osCliDocRestaurar(id){ osApi('/api/clientes-documentos/'+id+'/restaurar','POST',{}).then(function(){ osMsg('Documento restaurado.'); osCliDocRecarregar(); }).catch(osErr); }
 function osCliDocAdd(osNum){
   var cid=osE('ocd-quem').value, inp=osE('ocd-arq');
   if(!inp.files||!inp.files.length){ osMsg('Escolha o arquivo (PDF ou foto).','err'); return; }
@@ -2756,7 +2783,7 @@ function osCliDocRecarregar(){
 }
 function osCliDocVer(id){ window.open('/api/clientes-documentos/'+id+'/arquivo','_blank'); }
 function osCliDocBaixar(id){ window.open('/api/clientes-documentos/'+id+'/arquivo?baixar=1','_blank'); }
-function osCliDocDel(id){ if(!confirm('Apagar este documento do cadastro do cliente?\n\nEle some de todas as OS deste cliente.')) return;
+function osCliDocDel(id){ if(!confirm('Tirar este documento do cadastro do cliente?\n\nEle some das OS deste cliente, mas o arquivo continua guardado (o administrador pode restaurar pela lixeira, na ficha do cliente).')) return;
   osApi('/api/clientes-documentos/'+id,'DELETE').then(function(){ osMsg('Documento apagado.'); osCliDocRecarregar(); }).catch(osErr); }
 function osDocAdd(){ osApi('/api/os/'+OS.atual.os.numero+'/documentos','POST',{nome:osE('osd-nome').value,url:osE('osd-url').value}).then(function(){ osRecarregar('documentos'); }).catch(osErr); }
 function osDocDel(id){ if(!confirm('Remover este documento da OS?')) return; osApi('/api/os/'+OS.atual.os.numero+'/documentos/'+id,'DELETE').then(function(){ osRecarregar('documentos'); }).catch(osErr); }
@@ -2978,7 +3005,8 @@ function osCliFicha(id){
     if(!r.os.length) h+='<tr><td colspan="5" class="os-vazio">Sem OS.</td></tr>';
     osE('os-cli-ficha').innerHTML=h+'</tbody></table></div></div>';
     osE('os-cli-ficha').scrollIntoView({behavior:'smooth'});
-    osApi('/api/clientes/'+id+'/documentos').then(function(j){ var b=osE('ocd-ficha'); if(b) b.innerHTML=osCliDocsHtml([{id:id, nome:r.cliente.nome, rot:'Cliente'}], j.itens||[], null, false); }).catch(function(){ var b=osE('ocd-ficha'); if(b) b.innerHTML=''; });
+    osApi('/api/clientes/'+id+'/documentos').then(function(j){ var b=osE('ocd-ficha'); if(!b) return;
+      b.innerHTML=osCliDocsHtml([{id:id, nome:r.cliente.nome, rot:'Cliente'}], j.itens||[], null, false)+osCliDocLixeira(j.lixeira||[]); }).catch(function(){ var b=osE('ocd-ficha'); if(b) b.innerHTML=''; });
   }).catch(osErr);
 }
 function osCliRelQ(){ var q=[]; if(osE('ocr-de').value) q.push('de='+osE('ocr-de').value); if(osE('ocr-ate').value) q.push('ate='+osE('ocr-ate').value); q.push('situacao='+osE('ocr-sit').value);
@@ -3253,6 +3281,7 @@ function osFinCads(){
     osE('osf-mp-conta').innerHTML=osOpts(c.contas,mp.conta_id,'— nenhuma —');
     osE('osf-mp-forma').innerHTML=osOpts(c.formas,mp.forma_id,'— nenhuma —');
     osE('osf-numini').value=c.os_numero_inicial||'';
+    osArmStatus();
     osE('osf-regime').innerHTML=(c.regimes||[]).map(function(x){ return '<label class="os-chk" style="margin:0 0 8px"><input type="radio" name="osf-reg" value="'+x.id+'"'+(c.regime===x.id?' checked':'')+'> '+osEsc(x.nome)+(x.id==='competencia'?' <span class="os-small">(padrão)</span>':'')+'</label>'; }).join('');
     osE('osf-nfcrit').innerHTML=(c.nf_criterios||[]).map(function(x){ return '<label class="os-chk" style="margin:0 0 8px"><input type="radio" name="osf-nfc" value="'+x.id+'"'+(c.nf_criterio===x.id?' checked':'')+'> '+osEsc(x.nome)+(x.id==='conservador'?' <span class="os-small">(padrão)</span>':'')+'</label>'; }).join('');
     OS_EMP_CAMPOS.forEach(function(k){ var e=osE('osf-'+k); if(e) e.value=(c.empresa||{})[k]||''; });
