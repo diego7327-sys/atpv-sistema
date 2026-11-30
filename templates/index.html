@@ -247,7 +247,8 @@ tr:hover td{background:var(--surf2)}
     <span class="mod-ico">📄</span> ATPV-e</button>
   <button class="modbtn" data-mod="os" id="modbtn-os" onclick="modulo('os')">
     <span class="mod-ico">📋</span> Ordens de Serviço</button>
-  <button class="modbtn" data-mod="recursos" onclick="modulo('recursos')">
+  <!-- aba antiga de recursos (tabela processos): fora do menu desde 30/11/2026; os dados continuam no banco -->
+  <button class="modbtn" data-mod="recursos" onclick="modulo('recursos')" style="display:none">
     <span class="mod-ico">⚖</span> Recursos (antigo)
     <span id="badge-prazos" class="badge-alerta" style="display:none">0</span></button>
   <button class="modbtn" data-mod="agenda" onclick="modulo('agenda')">

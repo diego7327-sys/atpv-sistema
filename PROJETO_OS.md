@@ -27,7 +27,7 @@ Sistema web do escritório **Diego Despachante / Caetano Despachante Ltda** (An�
 - **Valor do ATPV é decidido em cada um** (não existe valor padrão). Sem valor o sistema leva direto ao campo "Valor do serviço". Botão **🎁 Cortesia** = OS concluída com R$ 0,00 e motivo CORTESIA.
 - ATPVs antigos: só daqui para frente; cadastros de clientes e veículos que já existem são mantidos.
 - **Agenda de Prazos** passou a se chamar **Recursos de Multa e Suspensão de CNH** e cria OS (valor, entrada, cortesia, ou vincular a OS existente).
-- A aba antiga "Recursos de Multa e Suspensão de CNH" (tabela `processos`) vai **sair do menu, mas os dados ficam guardados** (etapa 3, pendente). Hoje aparece como "Recursos (antigo)".
+- A aba antiga de recursos (tabela `processos`) **saiu do menu em 30/11, mas os dados ficam guardados** no banco.
 
 ## 4. O que já está pronto no ramo de teste
 
@@ -79,7 +79,7 @@ Sistema web do escritório **Diego Despachante / Caetano Despachante Ltda** (An�
 
 ## 6. Pendências (em ordem)
 
-1. **Etapa 3:** tirar "Recursos (antigo)" do menu, mantendo os dados da tabela `processos`.
+1. ~~Etapa 3: tirar "Recursos (antigo)" do menu~~ (feito 30/11: botão escondido; tabela `processos` intacta no banco).
 2. Validar tudo com o Diego no uso real.
 3. ~~Preencher Configurações → Procuração de recursos (OUTORGADO) na produção~~ (feito 30/11). Próximas subidas: conferir `openpyxl` e `boto3` no `requirements.txt`, cópia de segurança no Neon antes, migrações rodam sozinhas (tabela `migracoes`).
 4. Testar o importador de extrato com arquivos reais do banco e das maquininhas.
