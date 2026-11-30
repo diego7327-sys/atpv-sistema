@@ -81,7 +81,7 @@ Sistema web do escritório **Diego Despachante / Caetano Despachante Ltda** (An�
 
 1. **Etapa 3:** tirar "Recursos (antigo)" do menu, mantendo os dados da tabela `processos`.
 2. Validar tudo com o Diego no uso real.
-3. ~~Subir para a produção~~ (feito em 30/11). Conferir depois (só quando o Diego mandar): conferir `openpyxl` e `boto3` no `requirements.txt`, backup do banco antes, migrações rodam sozinhas (tabela `migracoes`). Depois da subida: Financeiro → Cadastros → "☁ Armazenamento" deve mostrar "✅ Cloudflare R2 conectado"; clicar em "Levar arquivos do banco para o R2".
+3. Na produção: preencher Configurações → Procuração de recursos (OUTORGADO). Próximas subidas: conferir `openpyxl` e `boto3` no `requirements.txt`, cópia de segurança no Neon antes, migrações rodam sozinhas (tabela `migracoes`).
 4. Testar o importador de extrato com arquivos reais do banco e das maquininhas.
 5. Instalar o robô da pesquisa automática (consome a fila de pesquisa).
 
