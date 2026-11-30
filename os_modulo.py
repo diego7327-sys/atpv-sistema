@@ -3435,6 +3435,36 @@ def registrar(app, db, login_required):
         cur.execute("INSERT INTO processo_tipos (nome) VALUES (%s) RETURNING id", (nome,))
         return cur.fetchone()['id']
 
+    AG_TIPOS_TELA = ("DEFESA PRÉVIA – SUSPENSÃO CNH", "DEFESA SUSPENSÃO CNH – JARI", "DEFESA SUSPENSÃO CNH – CETRAN",
+                     "PROCESSO JUDICIAL – SUSPENSÃO CNH", "MULTA – DEFESA PRÉVIA", "MULTA – JARI", "MULTA – CETRAN",
+                     "CASSAÇÃO", "AGUARDANDO DIÁRIO OFICIAL", "TRANSFERÊNCIA", "OUTRO", "RECURSO")
+
+    def _ag_desc_item(a):
+        """Descrição do honorário na OS: diz qual serviço é (aparece na OS impressa, recibo e nota)."""
+        t = (a.get('tipo') or '').strip()
+        if not t or t.lower() == 'outro':
+            t = 'Processo de trânsito / CNH'
+        if 'aguardando di' in t.lower():
+            t = 'Processo de suspensão de CNH'
+        desc = ('SERVIÇO: ' + t).upper()
+        if (a.get('processo') or '').strip():
+            desc += ' — PROC. ' + a['processo'].strip()
+        return desc[:200]
+
+    def _ag_sync_os(cur, a):
+        """OS criada pelo processo: se mudar o tipo/nº do processo, atualiza o tipo da OS e a descrição do honorário.
+        OS que só foi vinculada (já existia) não é mexida."""
+        tag = 'agenda:%s' % a['id']
+        cur.execute("""SELECT id FROM os_itens WHERE os_id = %s AND natureza = 'honorario'
+                         AND (origem = %s OR (COALESCE(origem,'') = '' AND (upper(descricao) = ANY(%s) OR upper(descricao) LIKE 'SERVIÇO: %%')))
+                       ORDER BY id LIMIT 1""", (a['os_id'], tag, list(AG_TIPOS_TELA)))
+        it = cur.fetchone()
+        if not it:
+            return
+        cur.execute("UPDATE os_itens SET descricao = %s, origem = %s WHERE id = %s", (_ag_desc_item(a), tag, it['id']))
+        cur.execute("UPDATE ordens_servico SET processo_tipo_id = %s WHERE id = %s",
+                    (_tipo_recurso_id(cur, a.get('tipo')), a['os_id']))
+
     def os_de_agenda(cur, aid, d):
         """Processo de Recurso de Multa / Suspensão de CNH (agenda) vira OS a partir do nº 40000.
         - já tem OS: não faz nada; - 'os_vincular': liga a uma OS do sistema que já existe;
@@ -3448,6 +3478,7 @@ def registrar(app, db, login_required):
             cur.execute("SELECT numero FROM ordens_servico WHERE id = %s AND excluida_em IS NULL", (a['os_id'],))
             r = cur.fetchone()
             if r:
+                _ag_sync_os(cur, a)
                 return r['numero']
         vinc = _so_dig(str(d.get('os_vincular') or ''))
         if vinc:
@@ -3499,7 +3530,8 @@ def registrar(app, db, login_required):
                     (numero, prop, resp, vid, str(session.get('user_id') or ''), _eu(), obs[:500],
                      session.get('empresa_id'), _tipo_recurso_id(cur, a.get('tipo')), 'CORTESIA' if cortesia else ''))
         oid = cur.fetchone()['id']
-        _add_item(cur, oid, {"descricao": (a.get('tipo') or 'RECURSO').upper(), "valor": str(valor), "natureza": "honorario"})
+        iid = _add_item(cur, oid, {"descricao": _ag_desc_item(a), "valor": str(valor), "natureza": "honorario"})
+        cur.execute("UPDATE os_itens SET origem = %s WHERE id = %s", ('agenda:%s' % aid, iid))
         _ocorrencia(cur, oid, 'outras', 'OS criada em Recursos de Multa e Suspensão de CNH (lembrete nº %s)%s'
                     % (aid, ' — CORTESIA (sem cobrança)' if cortesia else ''))
         cur.execute("UPDATE agenda SET os_id = %s WHERE id = %s", (oid, aid))
