@@ -74,6 +74,8 @@ Sistema web do escritório **Diego Despachante / Caetano Despachante Ltda** (An�
 ## 5. Produção
 
 - **30/11/2026: subiu para a produção** (main = 9c45183). Antes: ensaio com cópia do banco (nenhum dado antigo mudou) e cópia de segurança no Neon (projeto atpv-sistema → branch `backup-antes-subida-2026-11-30`, sem apagar automático). Conferido no ar: histórico do ATPV (1186) e agenda (83) preservados, clientes antigos sincronizados nas OS, R2 conectado.
+- 30/11/2026 (tarde): etapa 3 no ar (main = f29956e). Produção = ramo `teste-os-bitdesp` igual ao `main`.
+- Como subir: trabalhar no `teste-os-bitdesp`, testar, pedir o ok do Diego e fazer fast-forward do `main` (o Render publica sozinho em ~1 min).
 - Banco: Neon (conta GitHub do Diego), projeto `atpv-sistema`, branch `production`.
 - Voltar atrás, se precisar: Render → Deploys → Rollback no deploy anterior (o banco novo continua compatível, só tem tabelas/colunas a mais).
 
