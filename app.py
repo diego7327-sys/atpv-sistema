@@ -282,6 +282,11 @@ ALTER TABLE IF EXISTS agenda ADD COLUMN IF NOT EXISTS pesq_resultado TEXT DEFAUL
 ALTER TABLE IF EXISTS agenda ADD COLUMN IF NOT EXISTS assinatura_token TEXT DEFAULT '';
 ALTER TABLE IF EXISTS agenda ADD COLUMN IF NOT EXISTS assinatura_url TEXT DEFAULT '';
 ALTER TABLE IF EXISTS agenda ADD COLUMN IF NOT EXISTS assinatura_status TEXT DEFAULT '';
+ALTER TABLE IF EXISTS agenda ADD COLUMN IF NOT EXISTS finalizado BOOLEAN DEFAULT FALSE;
+ALTER TABLE IF EXISTS agenda ADD COLUMN IF NOT EXISTS finalizado_em TIMESTAMPTZ;
+ALTER TABLE IF EXISTS agenda ADD COLUMN IF NOT EXISTS finalizado_por TEXT DEFAULT '';
+ALTER TABLE IF EXISTS agenda ADD COLUMN IF NOT EXISTS resultado TEXT DEFAULT '';
+ALTER TABLE IF EXISTS agenda ADD COLUMN IF NOT EXISTS finalizado_junto BIGINT;
 """
 
 def _ler_blob(cur, chave):
@@ -2125,13 +2130,24 @@ CAMPOS_AG = """id, os, tipo, cliente_nome, cliente_tel, processo, protocolo, res
                cli_cep, cli_end, cli_num, cli_compl, cli_bairro, cli_cidade, cli_email,
                pesq_auto, pesq_freq, pesq_proxima, pesq_ultima, pesq_resultado,
                assinatura_token, assinatura_url, assinatura_status,
+               finalizado, finalizado_em, finalizado_por, resultado,
                (SELECT o.numero FROM ordens_servico o WHERE o.id = agenda.os_id AND o.excluida_em IS NULL) AS os_numero"""
+
+from zoneinfo import ZoneInfo as _ZI
+_TZ_BR = _ZI("America/Sao_Paulo")
+AG_NF = " AND NOT COALESCE(finalizado, FALSE)"   # processos finalizados (arquivados) saem das listas do dia a dia
+AG_RESULTADOS = ("Deferido", "Indeferido", "Arquivado", "Prescrito", "Cancelado", "Outro")
 
 def _ag_saida(r):
     d = dict(r)
     d['data'] = d['data'].isoformat() if d.get('data') else None
     d['feito_em'] = d['feito_em'].strftime('%d/%m/%Y %H:%M') if d.get('feito_em') else ''
     d['criado'] = d['criado'].strftime('%d/%m/%Y %H:%M') if d.get('criado') else ''
+    fe = d.get('finalizado_em')
+    if fe and fe.tzinfo:
+        fe = fe.astimezone(_TZ_BR)
+    d['finalizado_em'] = fe.strftime('%d/%m/%Y %H:%M') if fe else ''
+    d['finalizado'] = bool(d.get('finalizado'))
     try:
         d['aits'] = json.loads(d.get('aits') or '[]')
     except Exception:
@@ -2197,10 +2213,10 @@ def api_ag_painel():
     cond, params = _escopo_proc()
     hoje = _hoje_br()
     with db() as cur:
-        cur.execute("SELECT " + CAMPOS_AG + " FROM agenda WHERE data = %s" + cond +
+        cur.execute("SELECT " + CAMPOS_AG + " FROM agenda WHERE data = %s" + AG_NF + cond +
                     " ORDER BY feito, id", [hoje] + params)
         de_hoje = [_ag_saida(r) for r in cur.fetchall()]
-        cur.execute("SELECT " + CAMPOS_AG + " FROM agenda WHERE data < %s AND NOT feito" + cond +
+        cur.execute("SELECT " + CAMPOS_AG + " FROM agenda WHERE data < %s AND NOT feito" + AG_NF + cond +
                     " ORDER BY data, id LIMIT 300", [hoje] + params)
         atrasados = [_ag_saida(r) for r in cur.fetchall()]
     return jsonify({"hoje": hoje.isoformat(), "itens_hoje": de_hoje, "atrasados": atrasados,
@@ -2215,7 +2231,7 @@ def api_ag_lista():
     ate = _data_iso(request.args.get("ate")) or (de + timedelta(days=15))
     cond, params = _escopo_proc()
     with db() as cur:
-        cur.execute("SELECT " + CAMPOS_AG + " FROM agenda WHERE data BETWEEN %s AND %s" + cond +
+        cur.execute("SELECT " + CAMPOS_AG + " FROM agenda WHERE data BETWEEN %s AND %s" + AG_NF + cond +
                     " ORDER BY data, feito, id LIMIT 1000", [de, ate] + params)
         itens = [_ag_saida(r) for r in cur.fetchall()]
     return jsonify({"itens": itens})
@@ -2230,7 +2246,7 @@ def api_ag_contagem():
     cond, params = _escopo_proc()
     with db() as cur:
         cur.execute("SELECT data, COUNT(*) AS n, COUNT(*) FILTER (WHERE NOT feito) AS p"
-                    " FROM agenda WHERE data BETWEEN %s AND %s" + cond +
+                    " FROM agenda WHERE data BETWEEN %s AND %s" + AG_NF + cond +
                     " GROUP BY data", [de, ate] + params)
         linhas = cur.fetchall()
     cont = {r['data'].isoformat(): r['n'] for r in linhas}
@@ -2256,7 +2272,7 @@ def api_ag_busca():
     else:
         ordem = "data DESC, id DESC"
     with db() as cur:
-        cur.execute("SELECT " + CAMPOS_AG + " FROM agenda WHERE TRUE" + cond +
+        cur.execute("SELECT " + CAMPOS_AG + " FROM agenda WHERE TRUE" + AG_NF + cond +
                     " ORDER BY " + ordem + " LIMIT 300", params)
         itens = [_ag_saida(r) for r in cur.fetchall()]
     return jsonify({"itens": itens, "total": len(itens)})
@@ -2267,7 +2283,7 @@ def api_ag_por_os(os_num):
     """Lembretes futuros (não feitos) da mesma OS — evita cadastrar 2 vezes."""
     cond, params = _escopo_proc()
     with db() as cur:
-        cur.execute("SELECT " + CAMPOS_AG + " FROM agenda WHERE os = %s AND data >= %s AND NOT feito" +
+        cur.execute("SELECT " + CAMPOS_AG + " FROM agenda WHERE os = %s AND data >= %s AND NOT feito" + AG_NF +
                     cond + " ORDER BY data", [os_num.strip(), _hoje_br()] + params)
         itens = [_ag_saida(r) for r in cur.fetchall()]
     return jsonify({"itens": itens})
@@ -2346,7 +2362,7 @@ def api_ag_pesq_fila():
     cond, params = _escopo_proc()
     hoje = _hoje_br().isoformat()
     with db() as cur:
-        cur.execute("SELECT " + CAMPOS_AG + " FROM agenda WHERE pesq_auto AND (pesq_proxima = '' OR pesq_proxima <= %s)" + cond +
+        cur.execute("SELECT " + CAMPOS_AG + " FROM agenda WHERE pesq_auto AND (pesq_proxima = '' OR pesq_proxima <= %s)" + AG_NF + cond +
                     " ORDER BY pesq_proxima, id LIMIT 500", [hoje] + params)
         itens = [_ag_saida(r) for r in cur.fetchall()]
     campos = ("id", "tipo", "cliente_nome", "cliente_cpf", "cli_cnh", "cli_cnh_uf", "placa", "processo", "protocolo",
@@ -2385,6 +2401,76 @@ def api_ag_feito(aid):
         if cur.rowcount == 0:
             return jsonify({"erro": "Não encontrado"}), 404
     return jsonify({"ok": True})
+
+@app.route("/api/agenda/<int:aid>/finalizar", methods=["POST"])
+@login_required
+def api_ag_finalizar(aid):
+    """Processo resolvido: arquiva (sai de Hoje/Atrasados/calendário e vai para a aba Finalizados).
+    Leva junto os outros lembretes pendentes do mesmo processo (mesma OS ou mesmo nº de processo).
+    {"finalizar": false} reabre só este."""
+    d = request.get_json() or {}
+    fin = d.get("finalizar", True) not in (False, 0, "0", "false")
+    res = (d.get("resultado") or "").strip()[:40]
+    nota = (d.get("obs") or "").strip()
+    quem = session.get('user_nome') or ''
+    cond, params = _escopo_proc()
+    with db(commit=True) as cur:
+        cur.execute("SELECT id, os, os_id, processo, obs FROM agenda WHERE id=%s" + cond, [aid] + params)
+        r = cur.fetchone()
+        if not r:
+            return jsonify({"erro": "Não encontrado"}), 404
+        if not fin:
+            cur.execute("""UPDATE agenda SET finalizado=FALSE, finalizado_em=NULL, finalizado_por='', resultado='',
+                             finalizado_junto=NULL, feito=FALSE, feito_em=NULL, feito_por='', atualizado=NOW()
+                           WHERE id=%s OR finalizado_junto=%s""", (aid, aid))
+            return jsonify({"ok": True, "n": cur.rowcount})
+        if not res:
+            return jsonify({"erro": "Escolha o resultado."}), 400
+        obs = r['obs'] or ''
+        if nota:
+            obs = (obs + "\n" if obs else "") + "FINALIZADO (" + res + "): " + nota
+        cur.execute("""UPDATE agenda SET finalizado=TRUE, finalizado_em=NOW(), finalizado_por=%s, resultado=%s,
+                         feito=TRUE, feito_em=COALESCE(feito_em, NOW()),
+                         feito_por=CASE WHEN feito THEN feito_por ELSE %s END,
+                         pesq_auto=FALSE, pesq_proxima='', obs=%s, finalizado_junto=NULL, atualizado=NOW() WHERE id=%s""",
+                    (quem, res, quem, obs, aid))
+        irmaos, ps = [], []
+        if r['os_id']:
+            irmaos.append("os_id = %s"); ps.append(r['os_id'])
+        if (r['os'] or '').strip():
+            irmaos.append("os = %s"); ps.append(r['os'].strip())
+        if re.sub(r'\D', '', r['processo'] or ''):
+            irmaos.append("processo = %s"); ps.append(r['processo'])
+        n = 1
+        if irmaos:
+            cur.execute("""UPDATE agenda SET finalizado=TRUE, finalizado_em=NOW(), finalizado_por=%s, resultado=%s,
+                             feito=TRUE, feito_em=COALESCE(feito_em, NOW()),
+                             feito_por=CASE WHEN feito THEN feito_por ELSE %s END,
+                             pesq_auto=FALSE, pesq_proxima='', finalizado_junto=%s, atualizado=NOW()
+                           WHERE id <> %s AND NOT feito AND NOT COALESCE(finalizado, FALSE) AND (""" +
+                        " OR ".join(irmaos) + ")" + cond, [quem, res, quem, aid, aid] + ps + params)
+            n += cur.rowcount
+    return jsonify({"ok": True, "n": n})
+
+@app.route("/api/agenda/finalizados", methods=["GET"])
+@login_required
+def api_ag_finalizados():
+    """Aba Finalizados: processos arquivados. ?q=texto"""
+    q = (request.args.get("q") or "").strip().lower()
+    cond, params = _escopo_proc()
+    if q:
+        cond += (" AND (lower(cliente_nome) LIKE %s OR lower(os) LIKE %s OR lower(processo) LIKE %s"
+                 " OR lower(protocolo) LIKE %s OR lower(resp_nome) LIKE %s OR lower(obs) LIKE %s"
+                 " OR lower(resultado) LIKE %s OR cliente_cpf LIKE %s OR placa LIKE %s)")
+        params += ['%' + q + '%'] * 7 + ['%' + q + '%', '%' + q.upper().replace('-', '') + '%']
+    with db() as cur:
+        cur.execute("SELECT " + CAMPOS_AG + " FROM agenda WHERE COALESCE(finalizado, FALSE) AND finalizado_junto IS NULL" + cond +
+                    " ORDER BY finalizado_em DESC NULLS LAST, id DESC LIMIT 500", params)
+        itens = [_ag_saida(r) for r in cur.fetchall()]
+        cur.execute("SELECT COUNT(*) AS n FROM agenda WHERE COALESCE(finalizado, FALSE) AND finalizado_junto IS NULL" + _escopo_proc()[0],
+                    _escopo_proc()[1])
+        total = cur.fetchone()['n']
+    return jsonify({"itens": itens, "total": total})
 
 @app.route("/api/agenda/<int:aid>", methods=["DELETE"])
 @login_required
@@ -2502,7 +2588,7 @@ def _doe_clientes():
     vistos, lista = set(), []
     with db() as cur:
         cur.execute("""SELECT DISTINCT cliente_nome, processo, empresa_id FROM agenda
-                       WHERE data >= CURRENT_DATE - 365
+                       WHERE data >= CURRENT_DATE - 365 AND NOT COALESCE(finalizado, FALSE)
                          AND (translate(lower(tipo), 'áàâã', 'aaaa') LIKE '%%aguardando diario oficial%%'
                               OR translate(lower(obs), 'áàâã', 'aaaa') LIKE '%%aguardando diario oficial%%')""")
         linhas = [dict(r) for r in cur.fetchall()]
