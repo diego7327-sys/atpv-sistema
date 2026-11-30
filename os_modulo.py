@@ -300,6 +300,16 @@ CREATE TABLE IF NOT EXISTS os_assinaturas (
     documento TEXT DEFAULT '', token TEXT DEFAULT '', url TEXT DEFAULT '', status TEXT DEFAULT 'pending',
     signatario TEXT DEFAULT '', nivel TEXT DEFAULT '', user_nome TEXT DEFAULT '', criado TIMESTAMPTZ DEFAULT NOW());
 CREATE INDEX IF NOT EXISTS os_assin_os_idx ON os_assinaturas (os_id, id);
+
+-- documentos do CLIENTE (CNH, RG, comprovante de endereço...): ficam no cadastro e valem para todas as OS
+CREATE TABLE IF NOT EXISTS cliente_documentos (
+    id BIGSERIAL PRIMARY KEY,
+    cliente_id BIGINT REFERENCES clientes(id) ON DELETE CASCADE,
+    tipo TEXT DEFAULT 'OUTROS', nome TEXT DEFAULT '',
+    arquivo_id BIGINT REFERENCES arquivos(id) ON DELETE SET NULL,
+    validade DATE, obs TEXT DEFAULT '', os_numero INT,
+    user_nome TEXT DEFAULT '', criado TIMESTAMPTZ DEFAULT NOW());
+CREATE INDEX IF NOT EXISTS cli_docs_cli_idx ON cliente_documentos (cliente_id, id);
 """
 
 # Cadastros iniciais — tirados das telas do BitDesp (levantamento de 13/11/2026)
@@ -1749,9 +1759,114 @@ def registrar(app, db, login_required):
             cur.execute("""SELECT id, tipo, fase, status, ait, prazo_final FROM processos
                            WHERE os_id = %s ORDER BY id""", (oid,))
             procs = [dict(x, prazo_final=_d(x['prazo_final'])) for x in cur.fetchall()]
-        return {"os": o, "cliente": cli, "responsavel": resp, "veiculo": vei, "itens": itens,
+        cli_docs = _cli_docs(cur, [x for x in (o.get('cliente_id'), o.get('responsavel_id')) if x])
+        return {"cli_docs": cli_docs, "os": o, "cliente": cli, "responsavel": resp, "veiculo": vei, "itens": itens,
                 "recebimentos": receb, "ocorrencias": ocor, "pendencias": pend, "repasses": reps, "parcelamento": parc,
                 "documentos": docs, "processos": procs, "ajustes": _ajustes_os(cur, oid), "adiantamento": _adiant_os(cur, oid)}
+
+    CLI_DOC_TIPOS = ("CNH", "RG", "CPF", "COMPROVANTE DE ENDEREÇO", "CONTRATO SOCIAL", "CARTÃO CNPJ",
+                     "PROCURAÇÃO ASSINADA", "DOCUMENTO DO REPRESENTANTE", "OUTROS")
+
+    def _cli_docs(cur, ids):
+        if not ids:
+            return []
+        cur.execute("""SELECT d.id, d.cliente_id, d.tipo, d.nome, d.arquivo_id, d.validade, d.obs, d.os_numero, d.user_nome, d.criado,
+                              a.mime, a.tamanho, c.nome AS cliente_nome
+                         FROM cliente_documentos d LEFT JOIN arquivos a ON a.id = d.arquivo_id
+                         LEFT JOIN clientes c ON c.id = d.cliente_id
+                        WHERE d.cliente_id = ANY(%s) ORDER BY d.cliente_id, d.tipo, d.id DESC""", (list(ids),))
+        hoje = _hoje()
+        out = []
+        for x in cur.fetchall():
+            x = dict(x)
+            x['vencido'] = bool(x['validade'] and x['validade'] < hoje)
+            x['validade'] = _d(x['validade'])
+            x['criado'] = _dt(x['criado'])
+            out.append(x)
+        return out
+
+    @app.route('/api/clientes/<int:cid>/documentos', methods=['GET'])
+    @equipe
+    def cli_docs_lista(cid):
+        with db() as cur:
+            return jsonify({"itens": _cli_docs(cur, [cid]), "tipos": CLI_DOC_TIPOS})
+
+    @app.route('/api/clientes/<int:cid>/documentos', methods=['POST'])
+    @equipe
+    def cli_docs_add(cid):
+        """Recebe um ou vários arquivos (PDF ou foto) e guarda no cadastro do cliente."""
+        d = request.get_json() or {}
+        arqs = d.get('arquivos') or ([d['arquivo']] if d.get('arquivo') else [])
+        if not arqs:
+            return jsonify({"erro": "Escolha o arquivo (PDF ou foto)."}), 400
+        tipo = (d.get('tipo') or 'OUTROS').strip().upper()
+        if tipo not in CLI_DOC_TIPOS:
+            tipo = 'OUTROS'
+        val = _data(d.get('validade')) if d.get('validade') else None
+        try:
+            with db(commit=True) as cur:
+                cur.execute("SELECT id FROM clientes WHERE id = %s", (cid,))
+                if not cur.fetchone():
+                    return jsonify({"erro": "Cliente não encontrado"}), 404
+                ids = []
+                for a in arqs:
+                    if (a.get('mime') or '').lower() in ('text/xml', 'application/xml'):
+                        raise ValueError("Documento do cliente tem que ser PDF ou foto.")
+                    aid = _salvar_arquivo(cur, None, a)
+                    nome = (d.get('nome') or '').strip() or (a.get('nome') or tipo)
+                    cur.execute("""INSERT INTO cliente_documentos (cliente_id, tipo, nome, arquivo_id, validade, obs, os_numero, user_nome)
+                                   VALUES (%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
+                                (cid, tipo, nome[:150], aid, val, (d.get('obs') or '').strip()[:500],
+                                 d.get('os_numero') or None, _eu()))
+                    ids.append(cur.fetchone()['id'])
+                if d.get('os_numero'):
+                    o = _os_por_numero(cur, int(d['os_numero']))
+                    if o:
+                        _ocorrencia(cur, o['id'], 'outras', 'Documento do cliente salvo: %s (%d arquivo%s)' % (tipo, len(ids), '' if len(ids) == 1 else 's'))
+        except ValueError as e:
+            return jsonify({"erro": str(e).replace('Comprovante', 'Arquivo').replace('comprovante', 'arquivo')}), 400
+        return jsonify({"ok": True, "ids": ids})
+
+    @app.route('/api/clientes-documentos/<int:did>', methods=['PUT'])
+    @equipe
+    def cli_docs_editar(did):
+        d = request.get_json() or {}
+        tipo = (d.get('tipo') or 'OUTROS').strip().upper()
+        with db(commit=True) as cur:
+            cur.execute("""UPDATE cliente_documentos SET tipo=%s, nome=%s, validade=%s, obs=%s WHERE id=%s""",
+                        (tipo if tipo in CLI_DOC_TIPOS else 'OUTROS', (d.get('nome') or '').strip()[:150],
+                         _data(d.get('validade')) if d.get('validade') else None, (d.get('obs') or '').strip()[:500], did))
+        return jsonify({"ok": True})
+
+    @app.route('/api/clientes-documentos/<int:did>', methods=['DELETE'])
+    @equipe
+    def cli_docs_del(did):
+        with db(commit=True) as cur:
+            pm = _perms(cur)
+            cur.execute("SELECT * FROM cliente_documentos WHERE id = %s", (did,))
+            x = cur.fetchone()
+            if not x:
+                return jsonify({"erro": "Documento não encontrado"}), 404
+            if not pm['admin'] and (x['user_nome'] or '') != _eu():
+                return jsonify({"erro": "Só o administrador ou quem enviou pode apagar o documento."}), 403
+            cur.execute("DELETE FROM cliente_documentos WHERE id = %s", (did,))
+            if x['arquivo_id']:
+                cur.execute("DELETE FROM arquivos WHERE id = %s", (x['arquivo_id'],))
+        return jsonify({"ok": True})
+
+    @app.route('/api/clientes-documentos/<int:did>/arquivo', methods=['GET'])
+    @equipe
+    def cli_docs_arquivo(did):
+        from flask import Response
+        with db() as cur:
+            cur.execute("""SELECT d.nome AS dnome, d.tipo, a.nome, a.mime, a.dados FROM cliente_documentos d
+                             JOIN arquivos a ON a.id = d.arquivo_id WHERE d.id = %s""", (did,))
+            a = cur.fetchone()
+        if not a:
+            return jsonify({"erro": "Arquivo não encontrado"}), 404
+        nome = re.sub(r'[^A-Za-z0-9._ -]', '_', a['nome'] or 'documento')
+        disp = 'attachment' if request.args.get('baixar') else 'inline'
+        return Response(bytes(a['dados']), mimetype=a['mime'], headers={"Content-Disposition": '%s; filename="%s"' % (disp, nome)})
 
     def _ajustes_os(cur, oid):
         cur.execute("""SELECT a.*, c.nome AS conta, f.nome AS arquivo_nome FROM os_ajustes a LEFT JOIN contas c ON c.id = a.conta_id

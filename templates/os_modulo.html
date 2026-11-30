@@ -1204,7 +1204,7 @@ function osRender(){
             ['ocorrencias','Ocorrências',d.ocorrencias.length],['pendencias','Pendências',d.pendencias.filter(function(p){return !p.resolvida;}).length],
             ].concat((o.processo_tipo===OS_TIPO_PARC||d.parcelamento)?[['parcelamento','💳 Parcelamento']]:[]).concat([
             ['repasses','🧾 Repasses',d.itens.filter(function(i){ return i.natureza==='repasse'&&!i.repasse_quitado; }).length],
-            ['documentos','Documentos',d.documentos.length],['req','📝 Requerimentos']]);
+            ['documentos','📁 Documentos',d.documentos.length+(d.cli_docs||[]).length],['req','📝 Requerimentos']]);
   h+='<div class="os-abas">';
   abas.forEach(function(a){ h+='<button class="'+(OS.aba===a[0]?'on':'')+'" onclick="OS.aba=\''+a[0]+'\';osRender()">'+a[1]+(a[2]?'<span class="cnt">'+a[2]+'</span>':'')+'</button>'; });
   h+='</div><div id="os-aba-corpo"></div>';
@@ -1379,9 +1379,11 @@ function osItemTecla(e){
   osItemAdd();
 }
 // lê o arquivo escolhido (PDF ou foto); foto grande é reduzida para não pesar no banco
-function osLerArquivo(inp){
+function osLerArquivo(inp){ return osLerUm(inp&&inp.files&&inp.files[0]); }
+function osLerArquivos(inp){ var fs=Array.prototype.slice.call((inp&&inp.files)||[]); return Promise.all(fs.map(osLerUm)); }
+function osLerUm(f){
   return new Promise(function(ok,erro){
-    var f=inp&&inp.files&&inp.files[0]; if(!f){ ok(null); return; }
+    if(!f){ ok(null); return; }
     var tipo=(f.type||'').toLowerCase();
     if(/\.xml$/i.test(f.name)||tipo==='text/xml'||tipo==='application/xml') tipo='application/xml';
     if(tipo!=='application/pdf' && tipo!=='application/xml' && tipo.indexOf('image/')!==0){ erro(new Error('O arquivo tem que ser PDF, XML ou foto.')); return; }
@@ -2696,7 +2698,10 @@ var OS_REQ_PDF={
 // ── aba Documentos ──
 function osAbaDocs(){
   var d=OS.atual, ro=!!d.os.excluida_em;
-  var h='';
+  var quem=[{id:d.cliente&&d.cliente.id, nome:(d.cliente||{}).nome, rot:'Cliente'}];
+  if(d.responsavel && d.responsavel.id && d.responsavel.id!==(d.cliente||{}).id) quem.push({id:d.responsavel.id, nome:d.responsavel.nome, rot:'Responsável'});
+  var h=osCliDocsHtml(quem.filter(function(q){ return q.id; }), d.cli_docs||[], d.os.numero, ro);
+  h+='<h4 style="margin:18px 0 8px;font-size:12px;letter-spacing:.08em;color:var(--mut)">🔗 LINKS DESTA OS</h4>';
   if(!ro) h+='<div class="os-box"><h4>Anexar documento (link)</h4><div class="os-linha">'+
     '<div class="fg"><label>Nome</label><input id="osd-nome" placeholder="ex.: CRV assinado"></div>'+
     '<div class="fg" style="flex:3"><label>Link (Google Drive, ZapSign, Detran...)</label><input id="osd-url" placeholder="https://"></div>'+
@@ -2709,6 +2714,50 @@ function osAbaDocs(){
   if(!d.documentos.length) h+='<tr><td colspan="3" class="os-vazio">Nenhum documento.</td></tr>';
   osE('os-aba-corpo').innerHTML=h+'</tbody></table></div>';
 }
+// ── documentos do CLIENTE (ficam no cadastro; valem para todas as OS) ──
+var OS_CLI_DOC_TIPOS=['CNH','RG','CPF','COMPROVANTE DE ENDEREÇO','CONTRATO SOCIAL','CARTÃO CNPJ','PROCURAÇÃO ASSINADA','DOCUMENTO DO REPRESENTANTE','OUTROS'];
+function osCliDocsHtml(quem, lista, osNum, ro){
+  OS.cliDocCtx=osNum?'os':'ficha';
+  var h='<div class="os-box" style="border-left:4px solid var(--acc)"><h4>📁 Documentos do cliente — ficam salvos no cadastro e aparecem em todas as OS</h4>';
+  quem.forEach(function(q){
+    var ds=lista.filter(function(x){ return x.cliente_id===q.id; }), tem=function(t){ return ds.some(function(x){ return x.tipo===t && !x.vencido; }); };
+    var falta=['CNH','RG','COMPROVANTE DE ENDEREÇO'].filter(function(t){ return !tem(t); });
+    h+='<div style="margin:6px 0 4px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b>'+osEsc(q.rot)+': '+osEsc(q.nome||'')+'</b>'+
+      (ds.length?'<span class="os-small">'+ds.length+' documento'+(ds.length>1?'s':'')+'</span>':'<span class="os-small">nenhum documento salvo ainda</span>')+
+      (falta.length&&!(q.rot==='Responsável')?'<span class="os-small" style="color:var(--warn)">falta: '+falta.join(', ')+'</span>':'')+'</div>';
+    if(ds.length) h+='<div class="table-wrap"><table><thead><tr><th>Tipo</th><th>Arquivo</th><th>Validade</th><th>Enviado</th><th></th></tr></thead><tbody>'+ds.map(function(x){
+        return '<tr><td><b>'+osEsc(x.tipo)+'</b></td><td>'+(/pdf/.test(x.mime||'')?'📄 ':'🖼 ')+osEsc(x.nome)+(x.obs?'<div class="os-small">'+osEsc(x.obs)+'</div>':'')+'</td>'+
+          '<td>'+(x.validade?'<span style="'+(x.vencido?'color:var(--err);font-weight:700':'')+'">'+osBr(x.validade)+(x.vencido?' — VENCIDO':'')+'</span>':'<span class="os-small">—</span>')+'</td>'+
+          '<td class="os-small">'+osEsc(x.criado)+(x.user_nome?' · '+osEsc(x.user_nome):'')+(x.os_numero?' · OS '+x.os_numero:'')+'</td>'+
+          '<td style="white-space:nowrap;text-align:right"><button class="os-b" title="Ver" onclick="osCliDocVer('+x.id+')">👁 Ver</button> <button class="os-b" title="Baixar" onclick="osCliDocBaixar('+x.id+')">⬇</button>'+
+          (ro?'':' <button class="os-b del" title="Apagar" onclick="osCliDocDel('+x.id+')">✕</button>')+'</td></tr>'; }).join('')+'</tbody></table></div>';
+  });
+  if(!ro && quem.length) h+='<div class="os-box" style="margin:12px 0 0;background:rgba(0,0,0,.15)"><div class="os-g4">'+
+    (quem.length>1?'<div class="fg"><label>De quem</label><select id="ocd-quem">'+quem.map(function(q){ return '<option value="'+q.id+'">'+osEsc(q.rot+' — '+(q.nome||''))+'</option>'; }).join('')+'</select></div>':'<input type="hidden" id="ocd-quem" value="'+quem[0].id+'">')+
+    '<div class="fg"><label>Tipo do documento</label><select id="ocd-tipo">'+OS_CLI_DOC_TIPOS.map(function(t){ return '<option>'+t+'</option>'; }).join('')+'</select></div>'+
+    '<div class="fg"><label>Validade (se tiver)</label><input type="date" id="ocd-val"></div>'+
+    '<div class="fg"><label>Observação</label><input id="ocd-obs" placeholder="ex.: frente e verso"></div></div>'+
+    '<div class="os-linha" style="align-items:flex-end"><div class="fg" style="flex:3"><label>Arquivo(s) — PDF ou foto (pode escolher vários; no celular abre a câmera)</label><input type="file" id="ocd-arq" multiple accept="application/pdf,image/*"></div>'+
+    '<div class="fg" style="flex:0 0 auto"><button class="os-b pri" id="ocd-btn" style="white-space:nowrap" onclick="osCliDocAdd('+(osNum||'null')+')">⬆ Salvar no cadastro</button></div></div></div>';
+  return h+'</div>';
+}
+function osCliDocAdd(osNum){
+  var cid=osE('ocd-quem').value, inp=osE('ocd-arq');
+  if(!inp.files||!inp.files.length){ osMsg('Escolha o arquivo (PDF ou foto).','err'); return; }
+  var btn=osE('ocd-btn'); btn.disabled=true; btn.textContent='Enviando...';
+  osLerArquivos(inp).then(function(arqs){
+    return osApi('/api/clientes/'+cid+'/documentos','POST',{tipo:osE('ocd-tipo').value, validade:osE('ocd-val').value, obs:osE('ocd-obs').value, os_numero:osNum, arquivos:arqs.filter(Boolean)});
+  }).then(function(){ osMsg('✓ Documento salvo no cadastro do cliente.'); osCliDocRecarregar(); })
+  .catch(function(e){ btn.disabled=false; btn.textContent='⬆ Salvar no cadastro'; osErr(e); });
+}
+function osCliDocRecarregar(){
+  if(OS.cliDocCtx==='os' && OS.atual){ osRecarregar('documentos'); return; }
+  if(OS.cliFichaId) osCliFicha(OS.cliFichaId);
+}
+function osCliDocVer(id){ window.open('/api/clientes-documentos/'+id+'/arquivo','_blank'); }
+function osCliDocBaixar(id){ window.open('/api/clientes-documentos/'+id+'/arquivo?baixar=1','_blank'); }
+function osCliDocDel(id){ if(!confirm('Apagar este documento do cadastro do cliente?\n\nEle some de todas as OS deste cliente.')) return;
+  osApi('/api/clientes-documentos/'+id,'DELETE').then(function(){ osMsg('Documento apagado.'); osCliDocRecarregar(); }).catch(osErr); }
 function osDocAdd(){ osApi('/api/os/'+OS.atual.os.numero+'/documentos','POST',{nome:osE('osd-nome').value,url:osE('osd-url').value}).then(function(){ osRecarregar('documentos'); }).catch(osErr); }
 function osDocDel(id){ if(!confirm('Remover este documento da OS?')) return; osApi('/api/os/'+OS.atual.os.numero+'/documentos/'+id,'DELETE').then(function(){ osRecarregar('documentos'); }).catch(osErr); }
 
@@ -2923,11 +2972,13 @@ function osCliFicha(id){
       '<div class="fg"><label>Quais OS</label><select id="ocr-sit"><option value="todas">Todas</option><option value="aberto">Só com saldo a pagar</option><option value="pagas">Só quitadas</option></select></div>'+
       '<div class="fg" style="justify-content:flex-end;flex-direction:row;gap:6px;align-items:flex-end"><button class="os-b" onclick="osCliRelEscolher('+id+')">☑ Escolher OS</button><button class="os-b pri" onclick="osCliRelPdf('+id+')">📄 PDF</button><button class="os-b" onclick="osCliRelXls('+id+')">⬇ Excel</button></div></div><div id="ocr-esc"></div></div>';
     if(r.veiculos.length) h+='<div class="os-small" style="margin-top:8px">Veículos: '+r.veiculos.map(function(v){return osEsc(v.placa+' '+(v.modelo||''));}).join(' · ')+'</div>';
+    h+='<div id="ocd-ficha" style="margin-top:10px"><div class="os-small">Carregando documentos...</div></div>';
     h+='<div class="table-wrap" style="margin-top:10px"><table><thead><tr><th>Nº</th><th>Data</th><th>Situação</th><th style="text-align:right">Total</th><th style="text-align:right">Devedor</th></tr></thead><tbody>';
     r.os.forEach(function(o){ h+='<tr style="cursor:pointer" onclick="osAbrir('+o.numero+')"><td class="os-num">'+o.numero+'</td><td>'+osEsc(o.data_abertura.slice(0,10))+'</td><td>'+osSt(o.status)+'</td><td class="os-money">'+osN(o.total)+'</td><td class="os-money '+(o.devedor>0.004?'os-dev':'')+'">'+osN(o.devedor)+'</td></tr>'; });
     if(!r.os.length) h+='<tr><td colspan="5" class="os-vazio">Sem OS.</td></tr>';
     osE('os-cli-ficha').innerHTML=h+'</tbody></table></div></div>';
     osE('os-cli-ficha').scrollIntoView({behavior:'smooth'});
+    osApi('/api/clientes/'+id+'/documentos').then(function(j){ var b=osE('ocd-ficha'); if(b) b.innerHTML=osCliDocsHtml([{id:id, nome:r.cliente.nome, rot:'Cliente'}], j.itens||[], null, false); }).catch(function(){ var b=osE('ocd-ficha'); if(b) b.innerHTML=''; });
   }).catch(osErr);
 }
 function osCliRelQ(){ var q=[]; if(osE('ocr-de').value) q.push('de='+osE('ocr-de').value); if(osE('ocr-ate').value) q.push('ate='+osE('ocr-ate').value); q.push('situacao='+osE('ocr-sit').value);

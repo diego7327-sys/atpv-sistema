@@ -35,6 +35,7 @@ Sistema web do escritório **Diego Despachante / Caetano Despachante Ltda** (An�
 - Nova OS com veículo, cliente e responsável na mesma tela (blocos coloridos), tipo de processo, taxas/débitos/despesas, desconto, acréscimo, honorário, total e adiantado.
 - Orçamento que vira OS (mesmas cores da OS; tipo de processo no bloco Serviços).
 - Documento da OS no modelo BitDesp (A4), aba Requerimentos (6 modelos em PDF com carimbo e assinatura), pendências com atalhos.
+- **Documentos do cliente** (aba 📁 Documentos da OS e ficha do cliente): CNH, RG, CPF, comprovante de endereço, contrato social, cartão CNPJ, procuração assinada etc. — PDF ou foto (vários de uma vez; foto é reduzida), com validade (aviso de VENCIDO) e observação. Ficam no cadastro (`cliente_documentos` + `arquivos`) e aparecem em todas as OS do cliente (e do responsável). Mostra o que falta (CNH, RG, comprovante). Apagar: só admin ou quem enviou.
 - Requerimentos da OS (6 modelos): cada um tem **✍ Enviar para assinatura (link)** — mesmo fluxo ZapSign do ATPV (nível, copiar link, WhatsApp, conferir). Os links ficam na tabela `os_assinaturas` e aparecem na aba Requerimentos com a situação (⏳/✅).
 - Botão Voltar para a tela de origem (cliente, veículos, financeiro, ATPV, recursos).
 - Painel: OS abertas hoje/ontem/mês e por quem; relatório por funcionário (OS e orçamentos por dia/mês, aprovadas, concluídas, canceladas, faturamento, honorários, lucro — PDF e Excel).
