@@ -173,9 +173,9 @@ tr:hover td{background:var(--surf2)}
 @media(max-width:1350px){.ag-wrap{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
 @media(max-width:1000px){.ag-wrap{grid-template-columns:1fr}}
 /* formulário de Recursos: blocos lado a lado (2 colunas) quando a tela é larga — menos rolagem */
-.ags-cols{column-count:2;column-gap:14px}
-.ags-cols>.ags{break-inside:avoid;page-break-inside:avoid;display:inline-block;width:100%;vertical-align:top}
-@media(max-width:1350px){.ags-cols{column-count:1}}
+.ags-cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 14px;align-items:start}
+.ags-col{min-width:0}
+@media(max-width:1350px){.ags-cols{grid-template-columns:1fr}.ags-col{display:contents}.ags-c2{order:1}.ags-c1{order:2}.ags-c3{order:3}.ags-c5{order:4}.ags-c6{order:5}.ags-c4{order:6}.ags-c7{order:7}}
 .ag-card{background:var(--surf);border:1px solid var(--bord);border-radius:12px;padding:16px}
 .ag-drop{border:2px dashed rgba(0,153,255,.45);border-radius:9px;padding:12px;text-align:center;background:rgba(0,153,255,.06);cursor:pointer;font-size:12px;color:var(--acc2);line-height:1.5}
 .ag-drop.on{background:rgba(0,153,255,.15);border-color:var(--acc2)}
@@ -801,7 +801,8 @@ tr:hover td{background:var(--surf2)}
         <input type="file" id="ag-arq" accept="application/pdf,image/*" multiple style="display:none" onchange="agImportar(this.files);this.value=''">
         <div id="ag-imp"></div>
         <div class="ags-cols">
-        <div class="ags ags-c2">
+          <div class="ags-col">
+<div class="ags ags-c2">
           <div class="ags-h"><span class="ags-n">1</span>Cliente</div>
         <div class="fg"><label>Cliente (proprietário / condutor)</label><input id="ag_cli" placeholder="Digite nome ou CPF para buscar no cadastro..." autocomplete="off" oninput="agAcBuscar(this)"><div class="ac-drop" id="ac-ag_cli"></div></div>
         <div class="g2">
@@ -833,7 +834,37 @@ tr:hover td{background:var(--surf2)}
         <div class="fg"><label>Cidade / UF</label><input id="agp_cidade" placeholder="Cidade/UF"></div>
 
         </div>
-        <div class="ags ags-c1">
+<div class="ags ags-c3">
+          <div class="ags-h"><span class="ags-n">3</span>Despachante parceiro <span class="ags-dica">(se houver)</span></div>
+          <div class="g2">
+            <div class="fg"><label>Nome</label><input id="ag_resp" placeholder="Digite para buscar: Cida Despachante..." autocomplete="off" oninput="agAutoQuem();agParcBuscar(this)"><div class="ac-drop" id="ac-ag_resp"></div></div>
+            <div class="fg"><label>WhatsApp</label><input id="ag_fresp" placeholder="(62) 9xxxx-xxxx"></div>
+          </div>
+                </div>
+<div class="ags ags-c5">
+          <div class="ags-h"><span class="ags-n">4</span>📄 Procuração <span class="ags-dica">usa os dados do bloco 1 · Cliente</span></div>
+          <div style="display:flex;gap:8px;margin-top:4px;flex-wrap:wrap">
+            <button type="button" class="btn-sec" style="flex:1;min-width:150px;padding:9px;border-color:rgba(108,155,255,.6)" onclick="agProcuracao()">📄 Gerar procuração em PDF</button>
+            <button type="button" class="btn-sec" style="flex:1;min-width:150px;padding:9px;border-color:rgba(0,212,170,.55);color:var(--acc)" id="ag-btn-assin" onclick="agAssinar()">✍ Enviar para assinatura (link)</button>
+          </div>
+          <div id="ag-assin-box"></div>
+          
+                </div>
+<div class="ags ags-c6">
+          <div class="ags-h"><span class="ags-n">5</span>🔎 Pesquisa automática</div>
+          <label style="display:flex;gap:8px;align-items:center;text-transform:none;font-size:13px;color:var(--txt);margin:6px 0"><input type="checkbox" id="ag_pesq" style="width:18px;height:18px;accent-color:var(--acc)" onchange="agPesqUI()"> Agendar pesquisa automática do andamento deste processo</label>
+          <div id="ag-pesq-cp" style="display:none">
+            <div class="g2">
+              <div class="fg"><label>Pesquisar a cada</label><select id="ag_pesq_freq"><option value="diaria">Todo dia útil</option><option value="semanal" selected>Toda semana</option><option value="quinzenal">A cada 15 dias</option><option value="mensal">Todo mês</option></select></div>
+              <div class="fg"><label>Próxima pesquisa</label><input id="ag_pesq_prox" type="date"></div>
+            </div>
+            <div id="ag-pesq-res" class="ag-note" style="margin-top:2px"></div>
+          </div>
+          <p class="ag-note" style="margin:2px 0 0">O robô da pesquisa usa CPF, CNH, placa, nº do processo, protocolo e autos deste cadastro.</p>
+                </div>
+          </div>
+          <div class="ags-col">
+<div class="ags ags-c1">
           <div class="ags-h"><span class="ags-n">2</span>Processo</div>
         <div class="g2">
           <div class="fg"><label>Nº OS BitDesp <span style="font-weight:400;text-transform:none;color:var(--mut)">(só processo antigo)</span></label><input id="ag_os" placeholder="22440" onblur="agChecaOS(this.value)"></div>
@@ -878,35 +909,7 @@ tr:hover td{background:var(--surf2)}
             <button type="button" class="btn-sec" style="padding:7px 12px;width:100%" onclick="agFaseAdd()">+ Adicionar fase</button>
           </div>
                 </div>
-        <div class="ags ags-c3">
-          <div class="ags-h"><span class="ags-n">3</span>Despachante parceiro <span class="ags-dica">(se houver)</span></div>
-          <div class="g2">
-            <div class="fg"><label>Nome</label><input id="ag_resp" placeholder="Digite para buscar: Cida Despachante..." autocomplete="off" oninput="agAutoQuem();agParcBuscar(this)"><div class="ac-drop" id="ac-ag_resp"></div></div>
-            <div class="fg"><label>WhatsApp</label><input id="ag_fresp" placeholder="(62) 9xxxx-xxxx"></div>
-          </div>
-                </div>
-        <div class="ags ags-c5">
-          <div class="ags-h"><span class="ags-n">4</span>📄 Procuração <span class="ags-dica">usa os dados do bloco 1 · Cliente</span></div>
-          <div style="display:flex;gap:8px;margin-top:4px;flex-wrap:wrap">
-            <button type="button" class="btn-sec" style="flex:1;min-width:150px;padding:9px;border-color:rgba(108,155,255,.6)" onclick="agProcuracao()">📄 Gerar procuração em PDF</button>
-            <button type="button" class="btn-sec" style="flex:1;min-width:150px;padding:9px;border-color:rgba(0,212,170,.55);color:var(--acc)" id="ag-btn-assin" onclick="agAssinar()">✍ Enviar para assinatura (link)</button>
-          </div>
-          <div id="ag-assin-box"></div>
-          
-                </div>
-        <div class="ags ags-c6">
-          <div class="ags-h"><span class="ags-n">5</span>🔎 Pesquisa automática</div>
-          <label style="display:flex;gap:8px;align-items:center;text-transform:none;font-size:13px;color:var(--txt);margin:6px 0"><input type="checkbox" id="ag_pesq" style="width:18px;height:18px;accent-color:var(--acc)" onchange="agPesqUI()"> Agendar pesquisa automática do andamento deste processo</label>
-          <div id="ag-pesq-cp" style="display:none">
-            <div class="g2">
-              <div class="fg"><label>Pesquisar a cada</label><select id="ag_pesq_freq"><option value="diaria">Todo dia útil</option><option value="semanal" selected>Toda semana</option><option value="quinzenal">A cada 15 dias</option><option value="mensal">Todo mês</option></select></div>
-              <div class="fg"><label>Próxima pesquisa</label><input id="ag_pesq_prox" type="date"></div>
-            </div>
-            <div id="ag-pesq-res" class="ag-note" style="margin-top:2px"></div>
-          </div>
-          <p class="ag-note" style="margin:2px 0 0">O robô da pesquisa usa CPF, CNH, placa, nº do processo, protocolo e autos deste cadastro.</p>
-                </div>
-        <div class="ags ags-c4" id="ag-osbox">
+<div class="ags ags-c4" id="ag-osbox">
           <div class="ags-h"><span class="ags-n">6</span>💰 Ordem de Serviço</div>
           <div id="ag-os-ja" style="display:none"></div>
           <div id="ag-os-campos">
@@ -920,7 +923,7 @@ tr:hover td{background:var(--surf2)}
             <p class="ag-note" style="margin:0">Ao salvar, cria a OS deste processo. Se tiver entrada, abre na hora a tela de recebimento (forma, conta, maquininha). Processo antigo com Nº OS BitDesp pode ficar sem valor.</p>
           </div>
         </div>
-        <div class="ags ags-c7">
+<div class="ags ags-c7">
           <div class="ags-h"><span class="ags-n">7</span>📅 Lembrete</div>
         <div class="fg"><label>O que fazer nesse dia</label>
           <select id="ag_acao">
@@ -938,6 +941,7 @@ tr:hover td{background:var(--surf2)}
         <div class="fg"><label>Quem avisar nesse dia</label>
           <select id="ag_quem"><option value="cli">Cliente</option><option value="resp">Responsável (despachante parceiro)</option><option value="ambos">Os dois</option><option value="nin">Ninguém — só conferir</option></select></div>
         </div>
+          </div>
         </div><!-- /ags-cols -->
         <input type="hidden" id="ag_id">
         <div style="margin-top:14px;display:flex;gap:8px">
