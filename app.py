@@ -2296,6 +2296,32 @@ def api_ag_contagem():
     pend = {r['data'].isoformat(): r['p'] for r in linhas if r['p']}
     return jsonify({"hoje": hoje.isoformat(), "contagem": cont, "pendentes": pend})
 
+def _ag_busca_cond(q, cond, params):
+    """Busca da agenda: nome, OS do BitDesp, OS do sistema (40000+), processo, protocolo, parceiro,
+    observação, resultado, CPF, CNH, placa e autos."""
+    like = '%' + q + '%'
+    d = re.sub(r'\D', '', q)
+    w = ["lower(cliente_nome) LIKE %s", "lower(os) LIKE %s", "lower(processo) LIKE %s", "lower(protocolo) LIKE %s",
+         "lower(resp_nome) LIKE %s", "lower(obs) LIKE %s", "lower(COALESCE(resultado,'')) LIKE %s",
+         "upper(placa) LIKE %s", "upper(COALESCE(aits,'')) LIKE %s", "lower(COALESCE(fases,'')) LIKE %s"]
+    p = [like] * 7 + ['%' + re.sub(r'[^A-Z0-9]', '', q.upper()) + '%', '%' + re.sub(r'\s', '', q.upper()) + '%', like]
+    if d:
+        w += ["regexp_replace(COALESCE(cliente_cpf,''),'\\D','','g') LIKE %s", "regexp_replace(COALESCE(cli_cnh,''),'\\D','','g') LIKE %s",
+              "os_id IN (SELECT id FROM ordens_servico WHERE numero::text = %s)"]
+        p += ['%' + d + '%', '%' + d + '%', d]
+    return cond + " AND (" + " OR ".join(w) + ")", params + p
+
+@app.route("/api/agenda/<int:aid>", methods=["GET"])
+@login_required
+def api_ag_um(aid):
+    cond, params = _escopo_proc()
+    with db() as cur:
+        cur.execute("SELECT " + CAMPOS_AG + " FROM agenda WHERE id = %s" + cond, [aid] + params)
+        r = cur.fetchone()
+    if not r:
+        return jsonify({"erro": "Não encontrado"}), 404
+    return jsonify(_ag_saida(r))
+
 @app.route("/api/agenda/busca", methods=["GET"])
 @login_required
 def api_ag_busca():
@@ -2305,9 +2331,7 @@ def api_ag_busca():
     sit = (request.args.get("situacao") or "pendentes").strip()
     cond, params = _escopo_proc()
     if q:
-        cond += (" AND (lower(cliente_nome) LIKE %s OR lower(os) LIKE %s OR lower(processo) LIKE %s"
-                 " OR lower(protocolo) LIKE %s OR lower(resp_nome) LIKE %s OR lower(obs) LIKE %s)")
-        params += ['%' + q + '%'] * 6
+        cond, params = _ag_busca_cond(q, cond, params)
     if sit == "pendentes":
         cond += " AND NOT feito"; ordem = "data ASC, id"
     elif sit == "feitos":
@@ -2502,10 +2526,7 @@ def api_ag_finalizados():
     q = (request.args.get("q") or "").strip().lower()
     cond, params = _escopo_proc()
     if q:
-        cond += (" AND (lower(cliente_nome) LIKE %s OR lower(os) LIKE %s OR lower(processo) LIKE %s"
-                 " OR lower(protocolo) LIKE %s OR lower(resp_nome) LIKE %s OR lower(obs) LIKE %s"
-                 " OR lower(resultado) LIKE %s OR cliente_cpf LIKE %s OR placa LIKE %s)")
-        params += ['%' + q + '%'] * 7 + ['%' + q + '%', '%' + q.upper().replace('-', '') + '%']
+        cond, params = _ag_busca_cond(q, cond, params)
     with db() as cur:
         cur.execute("SELECT " + CAMPOS_AG + " FROM agenda WHERE COALESCE(finalizado, FALSE) AND finalizado_junto IS NULL" + cond +
                     " ORDER BY finalizado_em DESC NULLS LAST, id DESC LIMIT 500", params)
