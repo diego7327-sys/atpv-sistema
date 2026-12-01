@@ -856,9 +856,26 @@ def api_pessoas_get():
         for r in busca('cliente_nome', 'cliente_cpf',
                        "SELECT cliente_nome, cliente_cpf, cliente_tel FROM processos WHERE cliente_nome <> '' AND {W} ORDER BY id DESC LIMIT 15"):
             add({'nome': r['cliente_nome'], 'cpf': r['cliente_cpf'], 'cel': r['cliente_tel']}, 'recurso')
-        cur.execute("SELECT cliente_nome, cliente_tel FROM agenda WHERE cliente_nome <> '' AND lower(cliente_nome) LIKE %s ORDER BY id DESC LIMIT 15", (like,))
+        if d and len(d) >= 6 and _tem_tabela(cur, 'clientes'):   # nº da CNH digitado na busca
+            cur.execute("SELECT * FROM clientes WHERE regexp_replace(COALESCE(cnh,''),'\\D','','g') LIKE %s ORDER BY atualizado DESC LIMIT 10",
+                        ('%' + d + '%',))
+            for r in cur.fetchall():
+                add({'nome': r.get('nome'), 'cpf': r.get('cpf_cnpj'), 'rg': r.get('rg'), 'rg_org': r.get('rg_org'),
+                     'bairro': r.get('bairro'), 'cidade': r.get('cidade'), 'cep': r.get('cep'), 'cel': r.get('cel') or r.get('fone'),
+                     'email': r.get('email'), 'rua': r.get('endereco'), 'num': r.get('numero'),
+                     'compl': r.get('complemento'), 'cnh': r.get('cnh')}, 'cliente')
+        w, par = "lower(cliente_nome) LIKE %s", [like]
+        if d and len(d) >= 3:
+            w += " OR regexp_replace(cliente_cpf,'\\D','','g') LIKE %s OR regexp_replace(COALESCE(cli_cnh,''),'\\D','','g') LIKE %s"
+            par += ['%' + d + '%', '%' + d + '%']
+        cur.execute("SELECT cliente_nome, cliente_tel, cliente_cpf, cli_sexo, cli_rg, cli_rg_org, cli_cnh, cli_cnh_uf, cli_cep, cli_end,"
+                    " cli_num, cli_compl, cli_bairro, cli_cidade, cli_email FROM agenda WHERE cliente_nome <> '' AND (" + w +
+                    ") ORDER BY id DESC LIMIT 15", par)
         for r in cur.fetchall():
-            add({'nome': r['cliente_nome'], 'cpf': '', 'cel': r['cliente_tel']}, 'recurso')
+            add({'nome': r['cliente_nome'], 'cpf': r['cliente_cpf'] or '', 'cel': r['cliente_tel'], 'sexo': r['cli_sexo'],
+                 'rg': r['cli_rg'], 'rg_org': r['cli_rg_org'], 'cnh': r['cli_cnh'], 'cnh_uf': r['cli_cnh_uf'], 'cep': r['cli_cep'],
+                 'rua': r['cli_end'], 'num': r['cli_num'], 'compl': r['cli_compl'], 'bairro': r['cli_bairro'],
+                 'cidade': r['cli_cidade'], 'email': r['cli_email']}, 'recurso')
         return jsonify(out[:25])
 
 @app.route("/api/pessoas", methods=["POST"])

@@ -775,8 +775,8 @@ tr:hover td{background:var(--surf2)}
       <div class="ag-card ag-form">
         <div class="fb-title" id="ag-titulo">⚖️ Novo processo (recurso de multa / suspensão de CNH)</div>
         <div id="ag-salvo"></div>
-        <div class="ag-drop" id="ag-drop" onclick="document.getElementById('ag-arq').click()">📄 <b>Arraste aqui o PDF da OS do BitDesp</b><br>ou clique para escolher — preenche os campos sozinho</div>
-        <input type="file" id="ag-arq" accept="application/pdf" style="display:none" onchange="agImportar(this.files[0]);this.value=''">
+        <div class="ag-drop" id="ag-drop" onclick="document.getElementById('ag-arq').click()">📄 <b>Arraste aqui os PDFs: OS do BitDesp e/ou consultas do DETRAN</b> (processo, CNH, protocolo)<br>pode soltar vários de uma vez — preenche cliente, CNH, processo, autos, prazo e tipo sozinho</div>
+        <input type="file" id="ag-arq" accept="application/pdf" multiple style="display:none" onchange="agImportar(this.files);this.value=''">
         <div id="ag-imp"></div>
         <div class="ags ags-c2">
           <div class="ags-h"><span class="ags-n">1</span>Cliente</div>
@@ -3652,6 +3652,11 @@ function agAbrirOS(n, receber, valor){
 }
 // busca no cadastro único (ATPV + clientes das OS + recursos)
 var AG_AC={t:null,l:[]};
+function agAcAplicar(p){
+  agG('ag_cli').value=p.nome||agG('ag_cli').value; if(p.cpf) agG('ag_cpf').value=p.cpf; if(p.cel&&!agG('ag_tel').value) agG('ag_tel').value=p.cel;
+  var mp={sexo:p.sexo,rg:p.rg,rg_org:p.rg_org,cnh:p.cnh,cnh_uf:p.cnh_uf,cep:p.cep,end:p.rua||p.end,num:p.num,compl:p.compl,bairro:p.bairro,cidade:p.cidade,email:p.email};
+  Object.keys(mp).forEach(function(k){ if(mp[k]&&!agG('agp_'+k).value) agG('agp_'+k).value=mp[k]; }); agpQtd();
+}
 function agAcBuscar(el){
   var q=el.value.trim(), drop=agG('ac-'+el.id); if(el.id==='ag_cpf') q=q.replace(/\D/g,'');
   ['ac-ag_cli','ac-ag_cpf'].forEach(function(i){ if(i!==drop.id) agG(i).classList.remove('open'); });
@@ -3664,10 +3669,7 @@ function agAcBuscar(el){
       Array.prototype.forEach.call(drop.querySelectorAll('[data-agi]'),function(it){
         it.addEventListener('mousedown',function(e){ e.preventDefault(); e.stopPropagation();
           var p=AG_AC.l[Number(it.getAttribute('data-agi'))]||{};
-          agG('ag_cli').value=p.nome||''; agG('ag_cpf').value=p.cpf||''; if(p.cel) agG('ag_tel').value=p.cel;
-          var mp={rg:p.rg,rg_org:p.rg_org,cnh:p.cnh,cep:p.cep,end:p.rua||p.end,num:p.num,compl:p.compl,bairro:p.bairro,cidade:p.cidade,email:p.email};
-          Object.keys(mp).forEach(function(k){ if(mp[k]&&!agG('agp_'+k).value) agG('agp_'+k).value=mp[k]; }); agpQtd();
-          drop.classList.remove('open'); showAlert('✓ Cliente carregado: '+(p.nome||''),'ok'); });
+          agAcAplicar(p); drop.classList.remove('open'); showAlert('✓ Cliente carregado: '+(p.nome||''),'ok'); });
       });
       drop.classList.add('open');
     }).catch(function(){});
@@ -3951,28 +3953,108 @@ function agParseOS(linhas){
   return {os:os, nome:campo('Nome\\/Raz[aã]o Social:'), resp:campo('Respons[aá]vel\\/Revenda:'), foneResp:campo('Fone Respons[aá]vel\\/Revenda:'),
           foneCli:foneCli, tipo:tipo, proc:proc, prot:prot, obs:obs, servicos:desc};
 }
-function agImportar(f){
-  var box=agG('ag-imp'); if(!f) return;
+function agParseDetran(linhas){
+  var T=linhas.join('\n'), U=T.toUpperCase();
+  if(!/PORTAL EXPRESSO|INTERESSADO\s*:/.test(U)) return null;
+  function campo(rot){ var m=T.match(new RegExp(rot+'\\s*:?[\\t ]*([^\\t\\n]*)','i')); var v=m?m[1].trim():''; if(!v||/:\s*$/.test(v)) return ''; return v; }
+  function semAc(s){ return (s||'').normalize('NFD').replace(/[̀-ͯ]/g,''); }
+  var o={detran:true};
+  var mp=T.match(/N[úu]mero do Processo:?\s*(\d{12,18})/i) || T.match(/(?:^|\n)\s*(\d{15})\s*(?:\n|$)/);
+  o.proc=mp?mp[1]:'';
+  o.nome=campo('Interessado').toUpperCase();
+  o.cnh=(campo('N[°º] da CNH').match(/\d{9,11}/)||[''])[0];
+  o.assunto=campo('Assunto'); o.situacao=campo('Situa[çc][ãa]o'); o.resultado=campo('Resultado');
+  o.setor=campo('Setor atual'); o.tipoRec=campo('Tipo de recurso'); o.tipoProc=campo('Tipo de Processo');
+  var dc=campo('Data de cadastro').match(/(\d{4})-(\d{2})-(\d{2})|(\d{2})\/(\d{2})\/(\d{4})/);
+  o.cadastro=dc?(dc[1]?dc[3]+'/'+dc[2]+'/'+dc[1]:dc[0]):'';
+  // prazo: "Limite Recurso" na linha da notificação
+  var lim=''; linhas.forEach(function(l){ var m=l.match(/^(\d{2}\/\d{2}\/\d{4})\s*\t.*NOTIFICA[^\t]*\t\s*(\d{2}\/\d{2}\/\d{4})/i); if(m) lim=m[2]; });
+  o.limite=lim;
+  // autos de infração
+  o.autos=[];
+  linhas.forEach(function(l){
+    var m=l.match(/^([A-Z0-9]{1,3}[ ]?[A-Z0-9]{4,10})\s*-\s*(\d{4,5})\s*-\s*(\d)\s*\t\s*([^\t]+?)\s*\t\s*(LEVE|M[EÉ]DIA|GRAV[IÍ]SSIMA|GRAVE)\s*\t?\s*(\d+)?/i);
+    if(m) o.autos.push({ait:m[1].replace(/\s+/g,''), cod:m[2]+'-'+m[3], orgao:m[4].trim(), grav:m[5].toUpperCase(), pts:m[6]?Number(m[6]):0});
+  });
+  var t=semAc((o.assunto+' '+o.tipoProc+' '+o.tipoRec).toUpperCase());
+  o.tipo = /CASSA/.test(t)?'Cassação' : /CETRAN/.test(t)?(/MULTA|INFRA/.test(t)&&!/CNH/.test(t)?'Multa – CETRAN':'Defesa suspensão CNH – CETRAN')
+         : /JARI/.test(t)?(/MULTA|INFRA/.test(t)&&!/CNH/.test(t)?'Multa – JARI':'Defesa suspensão CNH – JARI')
+         : /SUSPENS|PONTUA|CNH/.test(t)?'Defesa prévia – suspensão CNH' : '';
+  return o;
+}
+function agPdfLinhas(f){
+  return f.arrayBuffer().then(function(buf){ return pdfjsLib.getDocument({data:new Uint8Array(buf)}).promise; }).then(function(doc){
+    var ps=[]; for(var i=1;i<=doc.numPages;i++) ps.push(doc.getPage(i).then(function(pg){ return pg.getTextContent(); }));
+    return Promise.all(ps);
+  }).then(function(tcs){ var L=[]; tcs.forEach(function(tc){ L=L.concat(agLinhasPdf(tc.items)); }); L.pag1=tcs.length?agLinhasPdf(tcs[0].items):[]; return L; });
+}
+function agIsoBr(s){ var m=(s||'').match(/(\d{2})\/(\d{2})\/(\d{4})/); return m?m[3]+'-'+m[2]+'-'+m[1]:''; }
+function agImportar(files){
+  var box=agG('ag-imp'); if(!files) return;
+  files = files.length!==undefined ? Array.prototype.slice.call(files) : [files];
+  if(!files.length) return;
   if(!window.pdfjsLib){ box.innerHTML='<div class="ag-al bad">Leitor de PDF não carregou. Atualize a página.</div>'; return; }
   pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
-  f.arrayBuffer().then(function(buf){ return pdfjsLib.getDocument({data:new Uint8Array(buf)}).promise; })
-   .then(function(doc){ return doc.getPage(1); }).then(function(pg){ return pg.getTextContent(); })
-   .then(function(tc){
-     var o=agParseOS(agLinhasPdf(tc.items));
-     if(!o.os){ box.innerHTML='<div class="ag-al bad">Não reconheci esse PDF como OS do BitDesp.</div>'; return; }
-     agG('ag_os').value=o.os; agG('ag_cli').value=o.nome; agG('ag_tel').value=o.foneCli; agG('ag_proc').value=o.proc; agG('ag_protoc').value=o.prot;
-     agG('ag_resp').value=o.resp; agG('ag_fresp').value=o.foneResp; agG('ag_obs').value=o.obs; agG('ag_tipo').value=o.tipo; agAutoQuem();
-     var falta=[(!o.foneCli&&!o.resp)?'WhatsApp do cliente':'', !o.proc?'nº do processo':''].filter(Boolean);
-     box.innerHTML='<div class="ag-al ok">✔ OS <b>'+agEsc(o.os)+'</b> importada — '+agEsc(o.nome)+(o.resp?' · via '+agEsc(o.resp):'')+
-       '<br>Serviços: '+agEsc(o.servicos.join(', ')||'—')+(falta.length?'<br><b style="color:var(--warn)">Falta preencher: '+falta.join(', ')+'</b>':'')+'<br>Agora é só escolher a data.</div>';
-     agChecaOS(o.os);
-   }).catch(function(e){ box.innerHTML='<div class="ag-al bad">Erro ao ler o PDF: '+agEsc(e.message)+'</div>'; });
+  box.innerHTML='<div class="ag-al warn">⏳ Lendo '+files.length+' arquivo(s)...</div>';
+  var msgs=[], det=null;
+  files.reduce(function(pr,f){ return pr.then(function(){
+    return agPdfLinhas(f).then(function(L){
+      var o=agParseOS(L.pag1);   // OS do BitDesp: como antes, só a 1ª página
+      if(o.os){
+        agG('ag_os').value=o.os; agG('ag_cli').value=o.nome; agG('ag_tel').value=o.foneCli; agG('ag_proc').value=o.proc; agG('ag_protoc').value=o.prot;
+        agG('ag_resp').value=o.resp; agG('ag_fresp').value=o.foneResp; agG('ag_obs').value=o.obs; agG('ag_tipo').value=o.tipo; agAutoQuem();
+        msgs.push('✔ OS BitDesp <b>'+agEsc(o.os)+'</b> — '+agEsc(o.nome)+(o.resp?' · via '+agEsc(o.resp):'')+'<br><span class="ag-small">Serviços: '+agEsc(o.servicos.join(', ')||'—')+'</span>');
+        agChecaOS(o.os); return;
+      }
+      var d=agParseDetran(L);
+      if(!d){ msgs.push('<span style="color:var(--red)">✖ '+agEsc(f.name)+': não reconheci (use a OS do BitDesp ou a consulta do DETRAN).</span>'); return; }
+      det=det||{}; agAplicaDetran(d, msgs, f.name);
+      det.nome=det.nome||d.nome; det.cnh=det.cnh||d.cnh;
+    }).catch(function(e){ msgs.push('<span style="color:var(--red)">✖ '+agEsc(f.name)+': '+agEsc(e.message)+'</span>'); });
+  }); }, Promise.resolve()).then(function(){
+    if(!det) return;
+    var q=det.cnh||det.nome; if(!q) return;
+    return fetch('/api/pessoas?q='+encodeURIComponent(q)).then(function(r){ return r.json(); }).then(function(l){
+      var nn=function(x){ return agSemAcento((x||'').toUpperCase()).replace(/\s+/g,' ').trim(); };
+      var p=(l||[]).filter(function(x){ return (det.cnh && (x.cnh||'').replace(/\D/g,'')===det.cnh) || (det.nome && nn(x.nome)===nn(det.nome)); })[0];
+      if(p){ agAcAplicar(p); msgs.push('✔ Cliente já tinha cadastro: puxei CPF, endereço e documentos que estavam salvos.'); }
+      else msgs.push('<b style="color:var(--warn)">Cliente sem cadastro no sistema:</b> preencha CPF, WhatsApp e endereço (o CEP completa a rua).');
+    }).catch(function(){});
+  }).then(function(){
+    var falta=[!agG('ag_cpf').value?'CPF':'', !agG('ag_tel').value&&!agG('ag_resp').value?'WhatsApp':'', !agG('agp_end').value?'endereço':''].filter(Boolean);
+    box.innerHTML='<div class="ag-al ok">'+msgs.join('<br>')+(falta.length?'<br><b style="color:var(--warn)">Falta preencher: '+falta.join(', ')+'</b>':'')+'<br>Confira e escolha a data do lembrete.</div>';
+  });
+}
+function agSemAcento(s){ return (s||'').normalize('NFD').replace(/[̀-ͯ]/g,''); }
+function agAplicaDetran(d, msgs, nomeArq){
+  var cli=agG('ag_cli');
+  if(d.nome){ if(!cli.value.trim()) cli.value=d.nome;
+    else if(agSemAcento(cli.value.toUpperCase()).trim()!==agSemAcento(d.nome)) msgs.push('<b style="color:var(--warn)">Atenção: o PDF é de '+agEsc(d.nome)+' e o cliente na tela é '+agEsc(cli.value)+'.</b>'); }
+  if(d.cnh){ if(!agG('agp_cnh').value) agG('agp_cnh').value=d.cnh; if(!agG('agp_cnh_uf').value) agG('agp_cnh_uf').value='GO'; }
+  // nº: na consulta de protocolo de recurso (JARI/CETRAN/defesa) o número é o protocolo; no processo administrativo é o processo
+  var ehRecurso = d.tipoRec && !/PROCESSO ADMINISTRATIVO/i.test(d.tipoRec);
+  if(d.proc){ if(ehRecurso){ if(!agG('ag_protoc').value) agG('ag_protoc').value=d.proc; } else if(!agG('ag_proc').value) agG('ag_proc').value=d.proc; }
+  if(d.tipo) agG('ag_tipo').value=d.tipo;
+  if(d.limite) agG('ag_dvenc').value=agIsoBr(d.limite);
+  if(!agG('ag_orgao').value && /CNH|PONTUA|SUSPENS|CASSA/i.test(d.assunto+d.tipoProc)) agG('ag_orgao').value='DETRAN/GO';
+  if(d.autos.length){ AG.aits=AG.aits||[]; d.autos.forEach(function(a){ if(AG.aits.indexOf(a.ait)<0) AG.aits.push(a.ait); }); agAitDesenha(); }
+  // resumo na observação
+  var pts=d.autos.reduce(function(t,a){ return t+(a.pts||0); },0);
+  var bl=['— DETRAN'+(d.proc?' proc. '+d.proc:'')+' (lido do PDF em '+agBr(AG.hoje||'')+') —'];
+  if(d.assunto) bl.push('Assunto: '+d.assunto);
+  if(d.situacao) bl.push('Situação: '+d.situacao+(d.resultado?' · Resultado: '+d.resultado:'')+(d.setor?' · Setor: '+d.setor:''));
+  if(d.cadastro) bl.push('Cadastrado em '+d.cadastro+(d.limite?' · Limite p/ recurso: '+d.limite:''));
+  if(d.autos.length){ bl.push('Autos ('+d.autos.length+') — total '+pts+' pontos:'); d.autos.forEach(function(a){ bl.push('  '+a.ait+' · '+a.cod+' · '+a.orgao+' · '+a.grav+(a.pts?' · '+a.pts+' pts':'')); }); }
+  var ob=agG('ag_obs'), txt=bl.join('\n');
+  if(ob.value.indexOf(bl[0].split(' (lido')[0])<0 || ob.value.indexOf(txt)<0) ob.value=(ob.value.trim()?ob.value.trim()+'\n\n':'')+txt;
+  msgs.push('✔ DETRAN <b>'+agEsc(d.proc||'')+'</b> — '+agEsc(d.nome||'')+(d.cnh?' · CNH '+agEsc(d.cnh):'')+
+    (d.autos.length?' · '+d.autos.length+' auto(s), '+pts+' pts':'')+(d.limite?' · prazo '+agEsc(d.limite):'')+(d.situacao?'<br><span class="ag-small">'+agEsc(d.situacao)+'</span>':''));
 }
 (function(){
   var dz=document.getElementById('ag-drop'); if(!dz) return;
   ['dragover','dragenter'].forEach(function(ev){ dz.addEventListener(ev,function(e){ e.preventDefault(); dz.classList.add('on'); }); });
   ['dragleave','drop'].forEach(function(ev){ dz.addEventListener(ev,function(e){ e.preventDefault(); dz.classList.remove('on'); }); });
-  dz.addEventListener('drop',function(e){ agImportar(e.dataTransfer.files[0]); });
+  dz.addEventListener('drop',function(e){ agImportar(e.dataTransfer.files); });
 })();
 
 // ── 📰 DIÁRIO OFICIAL (robô DOE-GO) ──
