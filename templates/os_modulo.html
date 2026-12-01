@@ -3232,7 +3232,7 @@ function osSimTexto(){
   if(nome) t.push('Cliente: *'+nome+'*');
   if(ref) t.push('Referente a: '+ref);
   t.push('Valor: *'+osR(SIM.valor)+'*','');
-  l.forEach(function(x){ t.push('*'+x.n+'x* de *'+osR(x.parcela)+'* — total a pagar '+osR(x.total)); });
+  l.forEach(function(x){ t.push('*'+x.n+'x* de *'+osR(x.parcela)+'* — total a pagar: *'+osR(x.total)+'*'); });
   t.push('','_Simulação de '+osSimHoje()+', sujeita à aprovação do cartão._');
   var fone=(emp.empresa_fone||'(62) 99110-1506').split('·')[0].trim(); t.push('Dúvidas: '+fone);
   return t.join('\n');
@@ -3248,8 +3248,8 @@ function osSimDocHtml(){
     ((nome||ref)?'<div class="bd-sec"><div class="bd-tit">CLIENTE</div>'+(nome?'<div class="bd-nome">'+osEsc(nome)+'</div>':'')+(ref?'<div class="bd-info">Referente a: <b>'+osEsc(ref)+'</b></div>':'')+'</div>':'')+
     '<div class="bd-tot" style="margin-top:14px"><span>VALOR</span><b>'+osR(SIM.valor)+'</b></div>'+
     '<div class="bd-sec"><div class="bd-tit">OPÇÕES DE PARCELAMENTO</div>'+
-      '<table class="bd-t"><thead><tr><th>PARCELAS</th><th class="r">VALOR DE CADA PARCELA</th><th class="r">TOTAL A PAGAR</th></tr></thead><tbody>'+
-      l.map(function(x){ return '<tr'+(x.n===SIM.sel&&l.length>1?' style="background:#fff6d6"':'')+'><td class="b">'+x.n+'x</td><td class="r b">'+osR(x.parcela)+'</td><td class="r">'+osR(x.total)+'</td></tr>'; }).join('')+
+      '<table class="bd-t"><thead><tr><th>PARCELAS</th><th class="r">VALOR DE CADA PARCELA</th><th class="r" style="color:#b42318!important">TOTAL A PAGAR</th></tr></thead><tbody>'+
+      l.map(function(x){ return '<tr'+(x.n===SIM.sel&&l.length>1?' style="background:#fff6d6"':'')+'><td class="b">'+x.n+'x</td><td class="r b">'+osR(x.parcela)+'</td><td class="r" style="color:#b42318;font-weight:900;font-size:14px">'+osR(x.total)+'</td></tr>'; }).join('')+
       '</tbody></table></div>'+
     '<div class="bd-sec" style="padding-bottom:16px;font-size:11.5px;color:#4a5876">Simulação de '+osSimHoje()+', sujeita à aprovação do cartão. Valores podem mudar em outra data.</div>'+
   '</div>';
