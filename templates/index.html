@@ -195,6 +195,11 @@ tr:hover td{background:var(--surf2)}
 .ags-c5{border-left:6px solid #5fc8ff;background:linear-gradient(90deg,rgba(95,200,255,.10),rgba(95,200,255,.02) 60%)}.ags-c5 .ags-n{background:#5fc8ff;color:#00202e}.ags-c5 .ags-h{color:#9fdcff;margin-bottom:4px}
 .ags-c6{border-left:6px solid #ffc61a;background:linear-gradient(90deg,rgba(255,198,26,.10),rgba(255,198,26,.02) 60%)}.ags-c6 .ags-n{background:#ffc61a;color:#14213d}.ags-c6 .ags-h{color:#ffd65c}
 .ags-c7{border-left:6px solid #ff5fa2;background:linear-gradient(90deg,rgba(255,95,162,.10),rgba(255,95,162,.02) 60%)}.ags-c7 .ags-n{background:#ff5fa2;color:#2a0012}.ags-c7 .ags-h{color:#ff9cc6}
+.ag-fase{border:1px solid var(--bord);border-radius:8px;padding:7px 9px;margin-top:6px;background:rgba(0,0,0,.18);display:flex;gap:8px;align-items:flex-start;justify-content:space-between}
+.ag-fase>div:first-child{flex:1;min-width:0}.ag-fase select{max-width:112px;font-size:11px;padding:3px 4px}
+.ag-fase b{font-size:13px}.ag-fase .rs{font-weight:800;font-size:12px;padding:1px 7px;border-radius:5px;margin-left:4px}
+.rs-def{background:rgba(0,212,170,.15);color:var(--acc)}.rs-ind{background:rgba(255,71,87,.15);color:#ff6b7a}.rs-agu{background:rgba(255,165,2,.13);color:#ffa502}.rs-out{background:rgba(255,255,255,.08);color:#c7d2e3}
+.ag-fase-nova{border:1px dashed #3a4560;border-radius:8px;padding:8px 10px 10px;margin-top:8px}
 .ag-salvo{border:1px solid var(--acc);background:rgba(0,212,170,.1);border-radius:10px;padding:12px 14px;margin:8px 0 10px;position:relative}
 .ag-salvo b.big{font-size:16px;color:var(--acc)}
 .ag-salvo .x{position:absolute;top:6px;right:10px;cursor:pointer;color:var(--mut);font-size:16px}
@@ -836,6 +841,23 @@ tr:hover td{background:var(--surf2)}
           <div style="display:flex;gap:6px;margin-top:6px">
             <div class="fg" style="margin:0;flex:1"><input id="ag_ait_novo" placeholder="Nº do auto — pode colar vários separados por vírgula" onkeydown="if(event.key==='Enter'){event.preventDefault();agAitAdd();}"></div>
             <button type="button" class="btn-sec" style="padding:6px 12px" onclick="agAitAdd()">+ Adicionar</button>
+          </div>
+        <div class="ags-sub" style="margin-top:14px">⚖️ Defesas e recursos já feitos <span class="ags-dica">(resultado de cada fase)</span></div>
+          <div id="ag-fases"></div>
+          <div class="ag-fase-nova">
+            <div class="g2">
+              <div class="fg"><label>Fase</label><select id="agf_fase"><option>Defesa prévia</option><option>Recurso JARI</option><option>Recurso CETRAN</option><option>Ação judicial</option><option>Defesa de autuação (multa)</option><option>Indicação de condutor</option><option>Outro</option></select></div>
+              <div class="fg"><label>Resultado</label><select id="agf_res"><option>Aguardando</option><option>Deferido</option><option>Indeferido</option><option>Deferido em parte</option><option>Não conhecido</option><option>Arquivado</option><option>Prescrito</option></select></div>
+            </div>
+            <div class="g2">
+              <div class="fg"><label>Nº protocolo da defesa</label><input id="agf_prot" placeholder="Ex.: 262500000073942"></div>
+              <div class="fg"><label>Data que protocolou</label><input id="agf_dprot" type="date"></div>
+            </div>
+            <div class="g2">
+              <div class="fg"><label>Data do resultado</label><input id="agf_dres" type="date"></div>
+              <div class="fg"><label>Obs. <span style="font-weight:400;text-transform:none">(opcional)</span></label><input id="agf_obs" placeholder="Ex.: publicado no DO 20/11"></div>
+            </div>
+            <button type="button" class="btn-sec" style="padding:7px 12px;width:100%" onclick="agFaseAdd()">+ Adicionar fase</button>
           </div>
                 </div>
         <div class="ags ags-c3">
@@ -3350,6 +3372,7 @@ function agApi(url, metodo, corpo){
 var CFG_REC={};
 function agCarregar(){
   if(!AG.aits){ AG.aits=[]; agAitDesenha(); }
+  if(!AG.fases){ AG.fases=[]; agFaseDesenha(); }
   return Promise.all([agApi('/api/agenda/contagem'), agApi('/api/agenda/painel')]).then(function(res){
     AG.hoje = res[0].hoje; AG.cont = res[0].contagem||{}; AG.pend = res[0].pendentes||{}; AG.painel = res[1];
     if(!AG.abriu){ AG.abriu=true; if((res[1].n_atrasados||0)>0){ AG.aba=0; [0,1,2,3,4,5,6].forEach(function(i){ agG('ag-t'+i).classList.toggle('on',i===0); }); } }
@@ -3430,7 +3453,7 @@ function agG(id){ return document.getElementById(id); }
 function agAutoQuem(){ agG('ag_quem').value = agG('ag_resp').value.trim() ? 'resp' : 'cli'; }
 function agLimparForm(){
   ['ag_id','ag_os','ag_cli','ag_tel','ag_proc','ag_protoc','ag_resp','ag_fresp','ag_obs','ag_data','ag_cpf','ag_placa','ag_valor','ag_entrada','ag_vinc','ag_dprot','ag_dvenc','ag_orgao','ag_ait_novo','ag_pesq_prox'].concat(AGP_CAMPOS.map(function(k){ return 'agp_'+k; })).forEach(function(i){ agG(i).value=''; });
-  AG.aits=[]; agAitDesenha(); AG.assin={}; agAssinBox(); agG('ag_pesq').checked=false; agG('ag_pesq_freq').value='semanal'; agG('ag-pesq-res').innerHTML=''; agPesqUI();
+  AG.aits=[]; agAitDesenha(); AG.fases=[]; agFaseDesenha(); AG.assin={}; agAssinBox(); agG('ag_pesq').checked=false; agG('ag_pesq_freq').value='semanal'; agG('ag-pesq-res').innerHTML=''; agPesqUI();
   agOsBox(null);
   agG('ag_quem').value='cli'; agG('ag-imp').innerHTML=''; agG('ag-aviso').innerHTML=''; agpDobra(false);
   agG('ag-salvar').textContent='Salvar processo'; agG('ag-salvar').disabled=false; agG('ag-cancelar').style.display='none';
@@ -3480,6 +3503,7 @@ function agExtraDados(d){
   d.data_protocolo=agG('ag_dprot').value; d.data_vencimento=agG('ag_dvenc').value; d.orgao=agG('ag_orgao').value;
   AGP_CAMPOS.forEach(function(k){ d['cli_'+k]=agG('agp_'+k).value; });
   d.aits=(AG.aits||[]).slice();
+  agFaseAdd(true); d.fases=(AG.fases||[]).slice();
   d.pesq_auto=agG('ag_pesq').checked; d.pesq_freq=agG('ag_pesq_freq').value; d.pesq_proxima=agG('ag_pesq_prox').value;
   return d;
 }
@@ -3495,6 +3519,30 @@ function agAitDesenha(){
   var l=AG.aits||[];
   agG('ag-aits').innerHTML=l.length?l.map(function(a,i){ return '<div style="display:flex;justify-content:space-between;align-items:center;padding:5px 8px;margin-top:4px;border:1px solid var(--bord);border-radius:6px;font-family:var(--mono);font-size:13px"><span>'+(i+1)+'. '+agEsc(a)+'</span><button type="button" class="ag-bt" style="color:var(--err)" onclick="agAitTira('+i+')">✕</button></div>'; }).join('')
     :'<div class="ag-note" style="margin:4px 0 0">Nenhum auto cadastrado.</div>';
+}
+function agFaseCls(r){ r=(r||'').toLowerCase(); return /^deferido/.test(r)?'rs-def':/indeferido|n[ãa]o conhecido/.test(r)?'rs-ind':/aguard/.test(r)?'rs-agu':'rs-out'; }
+function agFaseDesenha(){
+  var l=AG.fases||[];
+  agG('ag-fases').innerHTML=l.length?l.map(function(f,i){
+    return '<div class="ag-fase"><div><b>'+agEsc(f.fase)+'</b><span class="rs '+agFaseCls(f.resultado)+'">'+agEsc((f.resultado||'Aguardando').toUpperCase())+'</span>'+
+      '<div class="ag-small">'+[f.protocolo?'Prot. '+agEsc(f.protocolo):'', f.data_prot?'protocolado '+agBr(f.data_prot):'', f.data_res?'resultado '+agBr(f.data_res):''].filter(Boolean).join(' · ')+
+      (f.obs?'<br>'+agEsc(f.obs):'')+'</div></div>'+
+      '<div style="display:flex;gap:4px;flex:none"><select class="ag-bt" title="Mudar resultado" onchange="agFaseRes('+i+',this.value)">'+
+        ['Aguardando','Deferido','Indeferido','Deferido em parte','Não conhecido','Arquivado','Prescrito'].map(function(o){ return '<option'+(o===f.resultado?' selected':'')+'>'+o+'</option>'; }).join('')+'</select>'+
+      '<button type="button" class="ag-bt" style="color:var(--err)" title="Tirar" onclick="agFaseTira('+i+')">✕</button></div></div>';
+  }).join('') : '<div class="ag-note" style="margin:4px 0 0">Nenhuma defesa registrada ainda.</div>';
+}
+function agFaseAdd(silencioso){
+  var f={fase:agG('agf_fase').value, resultado:agG('agf_res').value, protocolo:agG('agf_prot').value.trim(), data_prot:agG('agf_dprot').value, data_res:agG('agf_dres').value, obs:agG('agf_obs').value.trim()};
+  if(silencioso && !f.protocolo && !f.data_prot && !f.data_res && !f.obs && f.resultado==='Aguardando') return;
+  AG.fases=AG.fases||[]; AG.fases.push(f);
+  ['agf_prot','agf_dprot','agf_dres','agf_obs'].forEach(function(i){ agG(i).value=''; }); agG('agf_res').value='Aguardando';
+  agFaseDesenha(); if(!silencioso) showAlert('✓ Fase adicionada — clique em Salvar processo para gravar','ok');
+}
+function agFaseRes(i,v){ AG.fases[i].resultado=v; if(v!=='Aguardando'&&!AG.fases[i].data_res) AG.fases[i].data_res=AG.hoje||''; agFaseDesenha(); }
+function agFaseTira(i){ AG.fases.splice(i,1); agFaseDesenha(); }
+function agFasesResumo(l){
+  return (l||[]).map(function(f){ return '<br><span class="ag-small">'+agEsc(f.fase)+':</span> <span class="rs '+agFaseCls(f.resultado)+'" style="font-size:10px;font-weight:800;padding:0 5px;border-radius:4px">'+agEsc((f.resultado||'').toUpperCase())+'</span>'; }).join('');
 }
 function agVencTag(d){
   if(!d) return '';
@@ -3686,7 +3734,7 @@ function agEditar(id){
   agOsBox(r.os_numero||null);
   agG('ag_dprot').value=r.data_protocolo||''; agG('ag_dvenc').value=r.data_vencimento||''; agG('ag_orgao').value=r.orgao||'';
   AGP_CAMPOS.forEach(function(k){ agG('agp_'+k).value=r['cli_'+k]||''; }); agpDobra(false); agSalvoBox('');
-  AG.aits=(r.aits||[]).slice(); agAitDesenha();
+  AG.aits=(r.aits||[]).slice(); agAitDesenha(); AG.fases=(r.fases||[]).map(function(f){ return Object.assign({},f); }); agFaseDesenha();
   AG.assin={token:r.assinatura_token||'', url:r.assinatura_url||'', status:r.assinatura_status||''}; agAssinBox();
   agG('ag_pesq').checked=!!r.pesq_auto; agG('ag_pesq_freq').value=r.pesq_freq||'semanal'; agG('ag_pesq_prox').value=r.pesq_proxima||'';
   agG('ag-pesq-res').innerHTML=r.pesq_ultima?('Última pesquisa: <b>'+agEsc(r.pesq_ultima)+'</b>'+(r.pesq_resultado?' — '+agEsc(r.pesq_resultado):'')):(r.pesq_auto?'Ainda não pesquisado.':'');
@@ -3844,7 +3892,7 @@ function agLinhas(l, comData){
           '<br><span class="ag-small">Prot.</span> '+(r.protocolo?'<span style="font-family:var(--mono);font-size:12px;color:var(--acc)">'+agEsc(r.protocolo)+'</span>':'<a href="#" style="color:var(--warn);font-size:11px" onclick="agProtocolo('+r.id+');return false">+ informar</a>')+
           (r.data_protocolo?' <span class="ag-small">em '+agBr(r.data_protocolo)+'</span>':'')+
           ((r.aits||[]).length?'<br><span class="ag-small">AIT</span> <span style="font-family:var(--mono);font-size:11px">'+agEsc(r.aits.join(', '))+'</span>':'')+
-          agVencTag(r.data_vencimento)+(r.assinatura_url?' <span class="ag-small" title="Procuração enviada para assinatura">✍'+(r.assinatura_status==='signed'?'✅':'⏳')+'</span>':'')+(r.pesq_auto?' <span class="ag-small" title="Pesquisa automática agendada">🔎</span>':'')+'</td>'+
+          agFasesResumo(r.fases)+agVencTag(r.data_vencimento)+(r.assinatura_url?' <span class="ag-small" title="Procuração enviada para assinatura">✍'+(r.assinatura_status==='signed'?'✅':'⏳')+'</span>':'')+(r.pesq_auto?' <span class="ag-small" title="Pesquisa automática agendada">🔎</span>':'')+'</td>'+
         '<td>'+agEsc(r.acao)+(r.obs?'<br><span class="ag-small">'+agEsc(r.obs.split('\n')[0].slice(0,70))+'</span>':'')+
           (r.feito?'<br><span class="ag-small" style="color:var(--acc)">✓ '+agEsc(r.feito_por||'')+' '+agEsc(r.feito_em||'')+'</span>':'')+'</td>'+
         '<td style="min-width:200px">'+(r.feito?'':agBotoesWA(r))+
@@ -4249,6 +4297,15 @@ function agAplicaDetran(d, msgs, nomeArq){
   if(d.proc){ if(ehRecurso){ if(!agG('ag_protoc').value) agG('ag_protoc').value=d.proc; } else if(!agG('ag_proc').value) agG('ag_proc').value=d.proc; }
   if(d.tipo) agG('ag_tipo').value=d.tipo;
   if(d.limite) agG('ag_dvenc').value=agIsoBr(d.limite);
+  if(ehRecurso && d.proc){   // consulta de protocolo de defesa/recurso: vira uma fase com o resultado
+    var tr=agSemAcento(d.tipoRec+' '+d.assunto).toUpperCase(), rr=agSemAcento(d.resultado||'').toUpperCase();
+    var fase=/JARI/.test(tr)?'Recurso JARI':/CETRAN/.test(tr)?'Recurso CETRAN':/JUDICI/.test(tr)?'Ação judicial':/DEFESA|PREVIA/.test(tr)?'Defesa prévia':'Outro';
+    var res=/INDEFERID/.test(rr)?'Indeferido':/DEFERID/.test(rr)?'Deferido':/NAO CONHECID/.test(rr)?'Não conhecido':/ARQUIV/.test(rr)?'Arquivado':'Aguardando';
+    AG.fases=AG.fases||[];
+    var ja=AG.fases.filter(function(f){ return f.protocolo===d.proc; })[0];
+    if(ja){ ja.resultado=res; } else AG.fases.push({fase:fase, protocolo:d.proc, data_prot:agIsoBr(d.cadastro), resultado:res, data_res:'', obs:d.setor?'Setor: '+d.setor:''});
+    agFaseDesenha(); msgs.push('✔ Fase registrada: '+fase+' — '+res.toUpperCase());
+  }
   if(!agG('ag_orgao').value && /CNH|PONTUA|SUSPENS|CASSA/i.test(d.assunto+d.tipoProc)) agG('ag_orgao').value='DETRAN/GO';
   if(d.autos.length){ AG.aits=AG.aits||[]; d.autos.forEach(function(a){ if(AG.aits.indexOf(a.ait)<0) AG.aits.push(a.ait); }); agAitDesenha(); }
   // resumo na observação

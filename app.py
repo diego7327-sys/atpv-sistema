@@ -287,6 +287,7 @@ ALTER TABLE IF EXISTS agenda ADD COLUMN IF NOT EXISTS finalizado_em TIMESTAMPTZ;
 ALTER TABLE IF EXISTS agenda ADD COLUMN IF NOT EXISTS finalizado_por TEXT DEFAULT '';
 ALTER TABLE IF EXISTS agenda ADD COLUMN IF NOT EXISTS resultado TEXT DEFAULT '';
 ALTER TABLE IF EXISTS agenda ADD COLUMN IF NOT EXISTS finalizado_junto BIGINT;
+ALTER TABLE IF EXISTS agenda ADD COLUMN IF NOT EXISTS fases TEXT DEFAULT '[]';
 """
 
 def _ler_blob(cur, chave):
@@ -2147,7 +2148,7 @@ CAMPOS_AG = """id, os, tipo, cliente_nome, cliente_tel, processo, protocolo, res
                cli_cep, cli_end, cli_num, cli_compl, cli_bairro, cli_cidade, cli_email,
                pesq_auto, pesq_freq, pesq_proxima, pesq_ultima, pesq_resultado,
                assinatura_token, assinatura_url, assinatura_status,
-               finalizado, finalizado_em, finalizado_por, resultado,
+               finalizado, finalizado_em, finalizado_por, resultado, fases,
                (SELECT o.numero FROM ordens_servico o WHERE o.id = agenda.os_id AND o.excluida_em IS NULL) AS os_numero"""
 
 from zoneinfo import ZoneInfo as _ZI
@@ -2169,6 +2170,10 @@ def _ag_saida(r):
         d['aits'] = json.loads(d.get('aits') or '[]')
     except Exception:
         d['aits'] = []
+    try:
+        d['fases'] = json.loads(d.get('fases') or '[]')
+    except Exception:
+        d['fases'] = []
     return d
 
 def _ag_dados(d):
@@ -2191,7 +2196,9 @@ def _ag_dados(d):
 AG_EXTRA_TXT = ("orgao", "cli_sexo", "cli_rg", "cli_rg_org", "cli_cnh", "cli_cnh_uf", "cli_cep", "cli_end",
                 "cli_num", "cli_compl", "cli_bairro", "cli_cidade", "cli_email",
                 "assinatura_token", "assinatura_url", "assinatura_status")
-AG_EXTRA = AG_EXTRA_TXT + ("data_protocolo", "data_vencimento", "aits", "pesq_auto", "pesq_freq", "pesq_proxima")
+AG_EXTRA = AG_EXTRA_TXT + ("data_protocolo", "data_vencimento", "aits", "fases", "pesq_auto", "pesq_freq", "pesq_proxima")
+AG_FASES = ("Defesa prévia", "Recurso JARI", "Recurso CETRAN", "Ação judicial", "Defesa de autuação (multa)", "Indicação de condutor", "Outro")
+AG_FASE_RES = ("Aguardando", "Deferido", "Indeferido", "Deferido em parte", "Não conhecido", "Arquivado", "Prescrito")
 PESQ_FREQ = {"diaria": 1, "semanal": 7, "quinzenal": 15, "mensal": 30}
 
 def _ag_extra(d):
@@ -2215,6 +2222,25 @@ def _ag_extra(d):
         if n and n not in lista:
             lista.append(n)
     out["aits"] = json.dumps(lista)
+    # defesas / recursos já feitos: [{fase, protocolo, data_prot, resultado, data_res, obs}]
+    f = d.get("fases")
+    if isinstance(f, str):
+        try:
+            f = json.loads(f or "[]")
+        except Exception:
+            f = []
+    fases = []
+    for x in (f or []):
+        if not isinstance(x, dict):
+            continue
+        y = {k: str(x.get(k) or "").strip()[:300] for k in ("fase", "protocolo", "data_prot", "resultado", "data_res", "obs")}
+        for k in ("data_prot", "data_res"):
+            dt = _data_iso(y[k]) if y[k] else None
+            y[k] = dt.isoformat() if dt else ""
+        if y["fase"]:
+            y["resultado"] = y["resultado"] or "Aguardando"
+            fases.append(y)
+    out["fases"] = json.dumps(fases[:20])
     out["pesq_auto"] = bool(d.get("pesq_auto")) and d.get("pesq_auto") not in ("0", "false", "False")
     out["pesq_freq"] = t("pesq_freq") if t("pesq_freq") in PESQ_FREQ else ("semanal" if out["pesq_auto"] else "")
     prox = _data_iso(d.get("pesq_proxima")) if d.get("pesq_proxima") else None
