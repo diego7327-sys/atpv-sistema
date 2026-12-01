@@ -4540,6 +4540,20 @@ setInterval(carregarHist,300000);
 #alfa-env{background:var(--acc);color:#04211b;border-color:var(--acc);font-weight:800}
 #alfa-mic.on{background:#ff4757;border-color:#ff4757;color:#fff;animation:alfaPulse 1s infinite}
 @keyframes alfaPulse{50%{opacity:.6}}
+.alfa-card{background:var(--bg);border:1.5px solid var(--acc);border-radius:12px;padding:12px 13px;font-size:13px;align-self:stretch}
+.alfa-card h5{margin:0 0 8px;font-size:12px;letter-spacing:1px;color:var(--acc)}
+.alfa-card .lin{display:flex;justify-content:space-between;gap:10px;padding:2px 0}
+.alfa-card .lin span:first-child{color:var(--mut)}
+.alfa-card table{width:100%;border-collapse:collapse;margin:6px 0;font-size:12.5px}
+.alfa-card td{padding:3px 0;border-bottom:1px dashed var(--bord)}
+.alfa-card td:last-child{text-align:right;white-space:nowrap}
+.alfa-card .tot{font-weight:800;font-size:14px;display:flex;justify-content:space-between;margin-top:6px}
+.alfa-card .novo{font-size:10px;background:rgba(255,165,2,.15);color:#ffa502;border-radius:4px;padding:1px 5px;margin-left:5px}
+.alfa-card .bts{display:flex;gap:8px;margin-top:10px}
+.alfa-card .bts button{flex:1;padding:9px;border-radius:9px;font-weight:700;cursor:pointer;font-size:13px}
+.alfa-card .ok{background:var(--acc);color:#04211b;border:none}
+.alfa-card .no{background:transparent;color:var(--mut);border:1px solid var(--bord)}
+.alfa-card .est{margin-top:9px;font-weight:700}
 .alfa-rod{font-size:10.5px;color:var(--mut);text-align:center;padding:0 10px 8px}
 </style>
 <button id="alfa-bt" onclick="alfaAbrir()" title="Alfa — pergunte sobre OS, recebimentos, prazos, clientes, despesas">🤖<span class="alfa-tag">ALFA</span></button>
@@ -4549,11 +4563,11 @@ setInterval(carregarHist,300000);
   <div id="alfa-msgs"></div>
   <div class="alfa-pe"><textarea id="alfa-in" rows="1" placeholder="Pergunte ao Alfa…" onkeydown="alfaTecla(event)" oninput="this.style.height='auto';this.style.height=Math.min(this.scrollHeight,110)+'px'"></textarea>
     <button id="alfa-mic" onclick="alfaMic()" title="Falar">🎤</button><button id="alfa-env" onclick="alfaEnviar()" title="Enviar">➤</button></div>
-  <div class="alfa-rod">O Alfa só consulta — não altera nada no sistema. Confira sempre os valores na OS.</div>
+  <div class="alfa-rod">O Alfa consulta e prepara OS — só cria quando você clica em Confirmar.</div>
 </div>
 <script>
 var ALFA={hist:[],ocupado:false,rec:null};
-var ALFA_SUG=['O que está aguardando baixa?','Quais OS estão com saldo devedor?','Quais prazos de recurso vencem esta semana?','Quantas OS foram abertas hoje e por quem?'];
+var ALFA_SUG=['Quero abrir uma OS','O que está aguardando baixa?','Quais OS estão com saldo devedor?','Quais prazos de recurso vencem esta semana?','Quantas OS foram abertas hoje e por quem?'];
 try{ ALFA.hist=JSON.parse(sessionStorage.getItem('alfa_hist')||'[]'); }catch(e){ ALFA.hist=[]; }
 function alfaEsc(t){ return String(t).replace(/[&<>"]/g,function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
 function alfaFmt(t){
@@ -4573,9 +4587,36 @@ function alfaRender(){
   var nome=(typeof MEU_NOME!=='undefined'&&MEU_NOME)?String(MEU_NOME).split(' ')[0]:'';
   h+='<div class="alfa-m ia">Oi'+(nome?', '+alfaEsc(nome):'')+'! Sou o <b>Alfa</b>. Conheço as OS, recebimentos, repasses, prazos dos recursos, clientes, veículos. Pergunte que eu procuro no sistema.</div>';
   if(!ALFA.hist.length){ h+='<div class="alfa-sug">'+ALFA_SUG.map(function(s){ return '<button onclick="alfaPerg(this.textContent)">'+alfaEsc(s)+'</button>'; }).join('')+'</div>'; }
-  ALFA.hist.forEach(function(m){ h+='<div class="alfa-m '+(m.papel==='user'?'eu':'ia')+(m.erro?' err':'')+'">'+(m.papel==='user'?alfaEsc(m.texto).replace(/\n/g,'<br>'):alfaFmt(m.texto))+'</div>'; });
+  ALFA.hist.forEach(function(m,mi){ if(m.texto) h+='<div class="alfa-m '+(m.papel==='user'?'eu':'ia')+(m.erro?' err':'')+'">'+(m.papel==='user'?alfaEsc(m.texto).replace(/\n/g,'<br>'):alfaFmt(m.texto))+'</div>';
+    (m.propostas||[]).forEach(function(p,pi){ h+=alfaCard(p,mi,pi); }); });
   if(ALFA.ocupado) h+='<div class="alfa-m ia alfa-pens">Procurando no sistema…</div>';
   b.innerHTML=h; b.scrollTop=b.scrollHeight;
+}
+function alfaR(v){ return 'R$ '+Number(v||0).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2}); }
+function alfaCard(p,mi,pi){
+  var r=p.resumo||{}, h='<div class="alfa-card"><h5>📋 '+alfaEsc((r.tipo||'').toUpperCase())+' — CONFIRA</h5>';
+  h+='<div class="lin"><span>Cliente</span><b>'+alfaEsc(r.cliente||'')+(r.cliente_novo?'<span class="novo">NOVO</span>':'')+'</b></div>';
+  if(r.cliente_cpf) h+='<div class="lin"><span>CPF/CNPJ</span><span>'+alfaEsc(r.cliente_cpf)+'</span></div>';
+  if(r.placa) h+='<div class="lin"><span>Veículo</span><span>'+alfaEsc(r.placa)+(r.veiculo?' — '+alfaEsc(r.veiculo):'')+(r.veiculo_novo?'<span class="novo">NOVO</span>':'')+'</span></div>';
+  if((r.itens||[]).length){ h+='<table>'; r.itens.forEach(function(i){ h+='<tr><td>'+(i.qtd>1?i.qtd+'× ':'')+alfaEsc(i.item)+'</td><td>'+alfaR(i.subtotal)+'</td></tr>'; });
+    if(r.honorario>0) h+='<tr><td>Honorário</td><td>'+alfaR(r.honorario)+'</td></tr>'; h+='</table>'; }
+  else if(r.honorario>0) h+='<div class="lin"><span>Honorário</span><span>'+alfaR(r.honorario)+'</span></div>';
+  h+='<div class="tot"><span>Total</span><span>'+alfaR(r.total)+'</span></div>';
+  if(r.obs) h+='<div class="lin"><span>Obs.</span><span>'+alfaEsc(r.obs)+'</span></div>';
+  if(p.estado==='feita') h+='<div class="est" style="color:var(--acc)">✓ Criada: <a class="alfa-os" onclick="alfaIrOS('+p.numero+')">OS '+p.numero+'</a></div>';
+  else if(p.estado==='cancelada') h+='<div class="est" style="color:var(--mut)">✕ Cancelada</div>';
+  else h+=(p.erro?'<div class="est" style="color:#ff8a95">'+alfaEsc(p.erro)+'</div>':'')+
+    '<div class="bts"><button class="no" onclick="alfaProp('+mi+','+pi+',\'cancelar\',this)">Cancelar</button><button class="ok" onclick="alfaProp('+mi+','+pi+',\'confirmar\',this)">✓ Confirmar e criar</button></div>';
+  return h+'</div>';
+}
+function alfaProp(mi,pi,acao,bt){
+  var p=ALFA.hist[mi].propostas[pi]; bt.disabled=true; bt.textContent='Aguarde…';
+  fetch('/api/alfa/proposta/'+p.id,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({acao:acao})})
+   .then(function(r){ return r.json().then(function(j){ return {ok:r.ok,j:j}; }); })
+   .then(function(x){ if(x.ok){ if(x.j.cancelada) p.estado='cancelada'; else { p.estado='feita'; p.numero=x.j.numero; } p.erro=''; }
+      else { p.erro=x.j.erro||'Erro.'; if(x.j.resultado&&/^\d+$/.test(x.j.resultado)){ p.estado='feita'; p.numero=+x.j.resultado; } }
+      alfaSalvar(); alfaRender(); })
+   .catch(function(){ p.erro='Sem conexão. Tente de novo.'; alfaRender(); });
 }
 function alfaAbrir(){ var p=document.getElementById('alfa-pn'); p.classList.toggle('open'); if(p.classList.contains('open')){ alfaRender(); setTimeout(function(){ document.getElementById('alfa-in').focus(); },50); } }
 function alfaFechar(){ document.getElementById('alfa-pn').classList.remove('open'); }
@@ -4586,10 +4627,12 @@ function alfaEnviar(){
   var i=document.getElementById('alfa-in'), t=i.value.trim(); if(!t||ALFA.ocupado) return;
   i.value=''; i.style.height='auto';
   ALFA.hist.push({papel:'user',texto:t}); ALFA.ocupado=true; alfaRender();
-  fetch('/api/alfa/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mensagens:ALFA.hist.filter(function(m){ return !m.erro; })})})
+  fetch('/api/alfa/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mensagens:ALFA.hist.filter(function(m){ return !m.erro; }).map(function(m){
+     var t=m.texto||''; (m.propostas||[]).forEach(function(p){ t+='\n[cartão '+((p.resumo||{}).tipo||'OS')+' para '+((p.resumo||{}).cliente||'')+': '+(p.estado==='feita'?'CONFIRMADO, criada OS '+p.numero:p.estado==='cancelada'?'cancelado pela pessoa':'ainda aguardando o Confirmar')+']'; });
+     return {papel:m.papel,texto:t}; })})})
    .then(function(r){ return r.json().then(function(j){ return {ok:r.ok,j:j}; }); })
    .then(function(x){ ALFA.ocupado=false;
-      if(x.ok) ALFA.hist.push({papel:'assistant',texto:x.j.resposta||''});
+      if(x.ok) ALFA.hist.push({papel:'assistant',texto:x.j.resposta||'',propostas:x.j.propostas||[]});
       else ALFA.hist.push({papel:'assistant',texto:x.j.erro||'Erro.',erro:true});
       alfaSalvar(); alfaRender(); })
    .catch(function(){ ALFA.ocupado=false; ALFA.hist.push({papel:'assistant',texto:'Sem conexão. Tente de novo.',erro:true}); alfaRender(); });
