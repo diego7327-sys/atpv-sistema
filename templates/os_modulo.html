@@ -2788,7 +2788,6 @@ function rqGvei(S,D,tit,sub,checks,motivo){
   rqTitulo(S,'MOTIVOS DA SOLICITAÇÃO'); rqPar(S,'**'+(motivo||'')+'**',{nj:true,esp:3});
   rqPar(S,'Responsabilizo-me, sob as penas da Lei Civil e Penal, pela presente requisição. Nestes termos, pede deferimento.',{esp:5});
   rqData(S,D); rqFim(S,D,D.nome,'Interessado(a) · CPF/CNPJ '+(D.doc||'__________'),RQ_ATESTO_REQ);
-  rqTitulo(S,'DOCUMENTOS EXIGIDOS'); rqLista(S,RQ_DOCS_GVEI[0],{sz:8.4,gap:0.6});
   rqRodape(S);
 }
 var OS_REQ_PDF={
@@ -2802,15 +2801,6 @@ var OS_REQ_PDF={
     rqPar(S,'O(A) proprietário(a) acima identificado(a) requer a V.Sª. se digne a **desbloquear o laudo de vistoria**, vista da documentação anexa, que atende às exigências contidas na **Portaria nº 91/2004** deste DETRAN. O(A) requerente declara ser autêntica e verdadeira a documentação apresentada.');
     rqPar(S,'Nestes termos, pede deferimento.',{esp:5});
     rqData(S,D); rqFim(S,D,D.nome,'Proprietário(a) ou representante legal',RQ_ATESTO_REQ);
-    rqTitulo(S,'ANEXAR AO REQUERIMENTO');
-    rqLista(S,['Autorização prévia ou autorização de regularização de alteração de característica (vistoria), assinada pelo vistoriador e gerente/supervisor;',
-      'C.R.V. original / requerimento de 2ª via de CRV e certidão de arquivo;','Cópia autenticada da Carteira de Identidade do proprietário ou representante legal;','Cópia autenticada do C.P.F. ou C.N.P.J.;',
-      'Comprovante de endereço atualizado (cópia autenticada ou original); se não estiver em nome do proprietário, termo de responsabilidade;',
-      'Fotografias antes e depois da alteração (frente, laterais e traseira evidenciando a placa, ou a parte interna) para autorização prévia; na "autorização de regularização", apenas as fotos depois, vistadas pelo vistoriador;',
-      'C.S.V. (Certificado de Segurança Veicular) de entidade credenciada pelo INMETRO (exceto alteração de cor);',
-      'Nota fiscal/comprovante de procedência dos materiais utilizados na alteração (original, com nome do proprietário ou dados do veículo, ou declaração do proprietário), exceto alteração de cor;',
-      'Nota fiscal dos serviços executados na alteração (original, em nome do proprietário ou com os dados do veículo; oficina credenciada no DETRAN para empresas sediadas em Goiás).',
-      '**Todos os campos deverão ser devidamente preenchidos, sob pena de recusa do requerimento.**'],{sz:8.3,gap:0.4,nums:['1.','2.','3.','4.','5.','6.','7.','8.','9.','!']});
     rqRodape(S);
   },
   gerencia:function(S,D,C){ rqGvei(S,D,'REQUERIMENTO','À Gerência de Veículos',[['Baixa de Restrição Administrativa',C.g1],['Baixa de Veículo',C.g2],['Outros',C.g3]],[C.mot1,C.mot2,C.mot3].filter(Boolean).join(', ')); },
