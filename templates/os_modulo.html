@@ -2175,7 +2175,7 @@ function osNfQuadro(o){
      '<div class="fg"><label>Data de emissão</label><input type="date" id="osnf-data" value="'+osEsc(o.nf_data||osHoje())+'"></div>'+
      '<div class="fg"><label>Valor da nota (R$)</label><input id="osnf-valor" value="'+(o.nf_valor!=null?osN(o.nf_valor):(sug!=null?osN(sug):''))+'"></div>'+
      '<div class="fg" style="justify-content:flex-end"><button class="os-b pri" onclick="osNfSalvar(\'emitida\')">✓ Salvar nota emitida</button></div></div>'+
-     '<div class="fg" style="max-width:520px"><label>PDF ou XML da NFS-e (baixado do portal da prefeitura)</label>'+(o.nf_arquivo_id?'<div class="os-small" style="margin-bottom:4px">📎 <a href="#" onclick="osArquivoAbrir('+o.nf_arquivo_id+');return false" style="color:var(--acc2)">'+osEsc(o.nf_arquivo_nome||'nota fiscal')+'</a> — escolha outro arquivo para trocar</div>':'')+'<input type="file" id="osnf-arq" accept="application/pdf,.xml,text/xml,application/xml,image/*"></div>'+
+     '<div class="fg" style="max-width:520px"><label>'+(st==='dispensada'?'Comprovante / arquivo (PDF, XML ou foto)':'PDF ou XML da NFS-e (baixado do portal da prefeitura)')+'</label>'+(o.nf_arquivo_id?'<div class="os-small" style="margin-bottom:4px">📎 <a href="#" onclick="osArquivoAbrir('+o.nf_arquivo_id+');return false" style="color:var(--acc2)">'+osEsc(o.nf_arquivo_nome||'arquivo')+'</a> — salvo. Escolha outro arquivo para trocar</div>':'')+'<input type="file" id="osnf-arq" accept="application/pdf,.xml,text/xml,application/xml,image/*" onchange="osNfAnexar(this)"><div class="os-small" id="osnf-arq-st">Ao escolher, o arquivo já é salvo na OS.</div></div>'+
      '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px">'+
      (st!=='pendente'?'<button class="os-b" onclick="osNfSalvar(\'pendente\')">↺ Voltar para pendente</button>':'')+
      (st!=='dispensada'?'<button class="os-b" onclick="osNfDispensar()">Não vai ter nota…</button>':'')+'</div></div>';
@@ -2192,6 +2192,16 @@ function osNfSalvar(st, numero, obs){
     osFechar(); osMsg(st==='emitida'?'✓ NFS-e registrada.':st==='dispensada'?'✓ Nota dispensada.':'✓ Nota marcada como pendente.');
     if(numero && OS.finAba==='nf' && osE('osv-fin').style.display!=='none') osNfLista(); else osRecarregar('recebimentos');
   }).catch(osErr);
+}
+function osNfAnexar(inp){
+  var n=OS.atual.os.numero, st=osE('osnf-arq-st'); if(!inp.files||!inp.files[0]) return;
+  if(st) st.innerHTML='⏳ Salvando o arquivo…';
+  var nome=inp.files[0].name;
+  osLerArquivo(inp).then(function(arq){ return osApi('/api/os/'+n+'/nota','POST',{so_arquivo:true, arquivo:arq}); }).then(function(r){
+    OS.atual.os.nf_arquivo_id=r.arquivo_id; OS.atual.os.nf_arquivo_nome=nome; inp.value='';
+    if(st) st.innerHTML='<span style="color:var(--acc)">✓ Salvo:</span> 📎 <a href="#" onclick="osArquivoAbrir('+r.arquivo_id+');return false" style="color:var(--acc2)">'+osEsc(nome)+'</a>';
+    osMsg('✓ Arquivo salvo na OS.');
+  }).catch(function(e){ if(st) st.innerHTML='<span style="color:var(--red)">Não salvou: '+osEsc(e.message)+'</span>'; osErr(e); });
 }
 function osNfDispensar(numero){
   osModal('Não emitir nota fiscal',

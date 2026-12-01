@@ -3595,6 +3595,16 @@ def registrar(app, db, login_required):
             o = _os_por_numero(cur, numero)
             if not o:
                 return jsonify({"erro": "OS não encontrada"}), 404
+            if d.get("so_arquivo"):      # só anexa/troca o arquivo (nota, comprovante), sem mudar a situação
+                try:
+                    arq = _salvar_arquivo(cur, o['id'], d.get("arquivo")) if d.get("arquivo") else None
+                except ValueError as e:
+                    return jsonify({"erro": str(e).replace("Comprovante", "Arquivo da nota")}), 400
+                if not arq:
+                    return jsonify({"erro": "Escolha o arquivo."}), 400
+                cur.execute("UPDATE ordens_servico SET nf_arquivo_id=%s WHERE id=%s", (arq, o['id']))
+                _ocorrencia(cur, o['id'], 'nota_fiscal', 'Arquivo anexado na nota fiscal: ' + ((d.get("arquivo") or {}).get("nome") or '')[:120])
+                return jsonify({"ok": True, "arquivo_id": arq})
             num = (d.get("nf_numero") or "").strip()
             st = (d.get("nf_status") or ("emitida" if num else "pendente")).strip().lower()
             if st not in NF_STATUS:
@@ -3611,9 +3621,9 @@ def registrar(app, db, login_required):
             except ValueError as e:
                 return jsonify({"erro": str(e).replace("Comprovante", "Arquivo da nota")}), 400
             cur.execute("""UPDATE ordens_servico SET nf_status=%s, nf_numero=%s, nf_data=%s, nf_valor=%s, nf_obs=%s,
-                                  nf_arquivo_id = CASE WHEN %s = 'emitida' THEN COALESCE(%s, nf_arquivo_id) ELSE NULL END
+                                  nf_arquivo_id = COALESCE(%s, nf_arquivo_id)
                            WHERE id=%s""", (st, num if st == 'emitida' else '', dt if st == 'emitida' else None,
-                                            val if st == 'emitida' else None, obs, st, arq, o['id']))
+                                            val if st == 'emitida' else None, obs, arq, o['id']))
             txt = {"emitida": "NFS-e nº %s emitida%s" % (num, (" — R$ " + _brl(val)) if val is not None else ""),
                    "pendente": "Nota fiscal marcada como pendente",
                    "dispensada": "Nota fiscal dispensada: " + obs}[st]
