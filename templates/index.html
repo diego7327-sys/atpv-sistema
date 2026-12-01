@@ -775,8 +775,8 @@ tr:hover td{background:var(--surf2)}
       <div class="ag-card ag-form">
         <div class="fb-title" id="ag-titulo">⚖️ Novo processo (recurso de multa / suspensão de CNH)</div>
         <div id="ag-salvo"></div>
-        <div class="ag-drop" id="ag-drop" onclick="document.getElementById('ag-arq').click()">📄 <b>Arraste aqui os PDFs: OS do BitDesp e/ou consultas do DETRAN</b> (processo, CNH, protocolo)<br>pode soltar vários de uma vez — preenche cliente, CNH, processo, autos, prazo e tipo sozinho</div>
-        <input type="file" id="ag-arq" accept="application/pdf" multiple style="display:none" onchange="agImportar(this.files);this.value=''">
+        <div class="ag-drop" id="ag-drop" onclick="document.getElementById('ag-arq').click()">📄 <b>Arraste aqui: OS do BitDesp, consultas do DETRAN, CNH digital e comprovante de endereço</b> (PDF ou foto)<br>pode soltar vários de uma vez — preenche cliente, CPF, CNH, RG, endereço, processo, autos e prazo sozinho</div>
+        <input type="file" id="ag-arq" accept="application/pdf,image/*" multiple style="display:none" onchange="agImportar(this.files);this.value=''">
         <div id="ag-imp"></div>
         <div class="ags ags-c2">
           <div class="ags-h"><span class="ags-n">1</span>Cliente</div>
@@ -3652,8 +3652,9 @@ function agAbrirOS(n, receber, valor){
 }
 // busca no cadastro único (ATPV + clientes das OS + recursos)
 var AG_AC={t:null,l:[]};
-function agAcAplicar(p){
-  agG('ag_cli').value=p.nome||agG('ag_cli').value; if(p.cpf) agG('ag_cpf').value=p.cpf; if(p.cel&&!agG('ag_tel').value) agG('ag_tel').value=p.cel;
+function agAcAplicar(p, soVazios){
+  if(!soVazios || !agG('ag_cli').value.trim()) agG('ag_cli').value=p.nome||agG('ag_cli').value;
+  if(p.cpf && (!soVazios || !agG('ag_cpf').value.trim())) agG('ag_cpf').value=p.cpf; if(p.cel&&!agG('ag_tel').value) agG('ag_tel').value=p.cel;
   var mp={sexo:p.sexo,rg:p.rg,rg_org:p.rg_org,cnh:p.cnh,cnh_uf:p.cnh_uf,cep:p.cep,end:p.rua||p.end,num:p.num,compl:p.compl,bairro:p.bairro,cidade:p.cidade,email:p.email};
   Object.keys(mp).forEach(function(k){ if(mp[k]&&!agG('agp_'+k).value) agG('agp_'+k).value=mp[k]; }); agpQtd();
 }
@@ -3982,6 +3983,207 @@ function agParseDetran(linhas){
          : /SUSPENS|PONTUA|CNH/.test(t)?'Defesa prévia – suspensão CNH' : '';
   return o;
 }
+// ── leitura de CNH e comprovante de endereço (texto vindo do OCR ou do PDF) ──
+function agSA(s){ return (s||'').normalize('NFD').replace(/[̀-ͯ]/g,''); }
+function agParseCNH(T){
+  var U=agSA(T).toUpperCase();
+  if(!/CARTEIRA NACIONAL DE HABILITA|DRIVER LICENSE|I<\s*X?BRA\d|PERMISO DE CONDUC/.test(U)) return null;
+  var o={cnhdoc:true};
+  var linhas=T.split(/\n/).map(function(l){ return l.trim(); }).filter(Boolean);
+  // MRZ (parte de trás): I<BRA + 9 dígitos do registro + "<" + 2 últimos dígitos + dígito verificador
+  var mz=U.replace(/\s+/g,'').match(/I<X?BRA(\d{9})<(\d{2})\d/);
+  if(mz) o.cnh=mz[1]+mz[2];
+  var m2=U.replace(/\s+/g,'').match(/(\d{2})(\d{2})(\d{2})\d([MF])(\d{2})(\d{2})(\d{2})\dBRA/);
+  if(m2){ o.sexo=m2[4]; var a=Number(m2[1]); o.nasc=m2[3]+'/'+m2[2]+'/'+(a>30?'19':'20')+m2[1]; o.validade=m2[7]+'/'+m2[6]+'/20'+m2[5]; }
+  var mn=T.match(/^([A-Z<]{3,})<<([A-Z<]+)$/m);
+  if(mn) o.nomeMrz=(mn[1]+' '+mn[2]).replace(/<+/g,' ').replace(/\s+/g,' ').trim();
+  // nome da frente
+  for(var i=0;i<linhas.length;i++){
+    if(/NOME\s*E\s*SOBRENOME/i.test(agSA(linhas[i])) && linhas[i+1]){
+      var nm=agSA(linhas[i+1]).toUpperCase().match(/^[\(\[\|\s]*([A-Z][A-Z ]{4,}[A-Z])/);
+      if(nm) o.nome=nm[1].replace(/\s+/g,' ').trim(); break;
+    }
+  }
+  if(!o.nome && o.nomeMrz) o.nome=o.nomeMrz;
+  // se o MRZ tem o nome inteiro e o da frente veio diferente, fica com o do MRZ
+  if(o.nomeMrz && o.nome && o.nomeMrz.length>=o.nome.length && o.nomeMrz.replace(/ /g,'')!==o.nome.replace(/ /g,'') && o.nomeMrz.length<30) o.nome=o.nomeMrz;
+  var cpf=T.match(/\b(\d{3}\.\d{3}\.\d{3}-\d{2})\b/); if(cpf) o.cpf=cpf[1];
+  if(!o.cnh){ var rg11=T.replace(/\d{3}\.\d{3}\.\d{3}-\d{2}/g,'').match(/(?:^|[^\d])(\d{11})(?:[^\d]|$)/); if(rg11) o.cnh=rg11[1]; }
+  // RG: linha depois de "DOC IDENTIDADE"
+  for(var j=0;j<linhas.length;j++){
+    if(/DOC\.?\s*IDENTIDADE/i.test(agSA(linhas[j])) && linhas[j+1]){
+      var r=agSA(linhas[j+1]).toUpperCase().match(/(?:^|[^0-9])([0-9][0-9.\-X]{3,14})\s+([A-Z]{2,6})\s*[\/ ]\s*([A-Z]{2})\b/);
+      if(r){ o.rg=r[1].replace(/[^\dX]/g,''); o.rg_org=r[2]+'/'+r[3]; } break;
+    }
+  }
+  var nl=T.match(/(\d{2}\/\d{2}\/\d{4}),\s*([A-ZÀ-Ú][A-ZÀ-Ú ]+),\s*([A-Z]{2})/); if(nl){ o.nasc=o.nasc||nl[1]; o.natural=nl[2].trim()+'-'+nl[3]; }
+  var uf=U.match(/\b(ACRE|ALAGOAS|AMAPA|AMAZONAS|BAHIA|CEARA|DISTRITO FEDERAL|ESPIRITO SANTO|GOIAS|MARANHAO|MATO GROSSO DO SUL|MATO GROSSO|MINAS GERAIS|PARAIBA|PARANA|PARA|PERNAMBUCO|PIAUI|RIO DE JANEIRO|RIO GRANDE DO NORTE|RIO GRANDE DO SUL|RONDONIA|RORAIMA|SANTA CATARINA|SAO PAULO|SERGIPE|TOCANTINS)\s*$/m);
+  var UFS={ACRE:'AC',ALAGOAS:'AL',AMAPA:'AP',AMAZONAS:'AM',BAHIA:'BA',CEARA:'CE','DISTRITO FEDERAL':'DF','ESPIRITO SANTO':'ES',GOIAS:'GO',MARANHAO:'MA','MATO GROSSO':'MT','MATO GROSSO DO SUL':'MS','MINAS GERAIS':'MG',PARA:'PA',PARAIBA:'PB',PARANA:'PR',PERNAMBUCO:'PE',PIAUI:'PI','RIO DE JANEIRO':'RJ','RIO GRANDE DO NORTE':'RN','RIO GRANDE DO SUL':'RS',RONDONIA:'RO',RORAIMA:'RR','SANTA CATARINA':'SC','SAO PAULO':'SP',SERGIPE:'SE',TOCANTINS:'TO'};
+  if(uf) o.cnh_uf=UFS[uf[1]];
+  var cat=T.match(/\b\d{11}\b[^\n]*?\b(ACC|AB|AC|AD|AE|A|B|C|D|E)\b\s*[\]\)]?\s*$/m); if(cat) o.cat=cat[1];
+  return o;
+}
+var AG_RUA=/^(RUA|R\.|AV\.?|AVENIDA|ALAMEDA|AL\.|TRAVESSA|TV\.?|RODOVIA|ROD\.?|ESTRADA|PRA[CÇ]A|QUADRA|QD\.?|CH[AÁ]CARA|FAZENDA|BR[- ]?\d)/;
+function agParseEndereco(T){
+  var linhas=T.split(/\n/).map(function(l){ return l.replace(/\s+/g,' ').trim(); }).filter(Boolean);
+  var U=linhas.map(function(l){ return agSA(l).toUpperCase(); });
+  var achados=[];
+  U.forEach(function(l,i){
+    var m=l.match(/C\s?E\s?[PR]\s*:?\s*(\d{2}\.?\s?\d{3}\s?-?\s?\d{3})/) || l.match(/\b(\d{5}-\d{3})\b/);
+    if(!m) return;
+    var cep=m[1].replace(/\D/g,''); if(cep.length!==8) return;
+    // empresa emissora (CNPJ/IE/Companhia) perto = não é o endereço do cliente
+    var viz=U.slice(Math.max(0,i-3),i+1).join(' ');
+    var emp=/CNPJ|\bIE\b|COMPANHIA|S\/A|\bLTDA\b|DISTRIBUI|SANEAMENTO|TELEFONICA|AUTORIZA/.test(viz);
+    // rua: até 4 linhas acima
+    var rua=-1; for(var k=i;k>=Math.max(0,i-4);k--){
+      if(!AG_RUA.test(U[k])){ var lp=U[k].replace(/^([^A-Z0-9]+|[A-Z]{1,2}\s+)+/,''); if(lp!==U[k] && AG_RUA.test(lp)){ U[k]=lp; linhas[k]=linhas[k].slice(linhas[k].length-lp.length); } }
+      if(AG_RUA.test(U[k])){ rua=k; break; } }
+    achados.push({i:i,cep:cep,emp:emp,rua:rua});
+  });
+  achados=achados.filter(function(x){ return !x.emp; });   // endereço da empresa (conta de luz/água) não serve
+  if(!achados.length) return null;
+  achados.sort(function(a,b){ return ((b.rua>=0)-(a.rua>=0)) || (b.i-a.i); });
+  var a=achados[0], o={comprovante:true, cep:a.cep.slice(0,5)+'-'+a.cep.slice(5)};
+  if(a.rua>=0){
+    var r=linhas[a.rua].replace(/\s*-?\s*C\s?E\s?[PR].*$/i,'');
+    var vg=r.match(/^([^,]+),\s*(?:N[º°O]\.?\s*)?(\d{1,6}[A-Z]?|S\/?N)\b\s*(.*)$/i);
+    var mm=vg || r.match(/^(.*?)[,\s]+(?:N[º°O]\.?\s*)?(\d{1,6}[A-Z]?|S\/?N)\b\s*(.*)$/i);
+    if(mm){ o.rua=mm[1].replace(/[,\s]+$/,'').trim().replace(/^(RUA|R\.|AV\.?|AVENIDA|ALAMEDA|TRAVESSA|QUADRA|QD\.?)\s+([OUDQSIL0-9]{1,3})$/i, function(t,a,b){
+        return /[0-9]/.test(b)||b.length>=2 ? a+' '+b.toUpperCase().replace(/[OUDQ]/g,'0').replace(/S/g,'5').replace(/[IL]/g,'1') : t; });
+      o.num=mm[2].toUpperCase();
+      var resto=(mm[3]||'').replace(/^[,\-\s]+/,'');
+      var cp=resto.match(/^((?:QD|QUADRA|LT|LOTE|APTO?|AP|CASA|BLOCO|BL|SALA|CHACARA|KM)\.?\s*[\w\-\/]+(?:\s*,?\s*(?:QD|QUADRA|LT|LOTE|APTO?|AP|CASA|BLOCO|BL|SALA)\.?\s*[\w\-\/]+)*)/i);
+      if(cp) o.compl=cp[1].trim(); }
+    else o.rua=r.trim();
+    // linhas entre a rua e o CEP: bairro / cidade / UF (pula linhas só de números)
+    var meio=linhas.slice(a.rua+1, a.i).filter(function(l){ return (l.match(/[A-Za-zÀ-ú]/g)||[]).length>=4; }).join(' ');
+    var cepLinha=linhas[a.i].replace(/C\s?E\s?[PR].*$/i,'').trim();
+    o.bairroLinha=(meio+' '+cepLinha).trim();
+    if(a.rua>0 && /^[A-Z][A-Z ]{6,}/.test(U[a.rua-1]) && !/CLASSIFICA|MODALIDADE|RESIDENCIAL/.test(U[a.rua-1])) o.titular=U[a.rua-1].match(/^[A-Z][A-Z ]+[A-Z]/)[0];
+  }
+  return o;
+}
+// bairro: tira da linha o nome da cidade (vindo do CEP) e a UF do fim
+function agBairroDe(linha, cidade, uf){
+  var w=agSA(linha||'').toUpperCase().replace(/[^A-Z0-9 ]/g,'').replace(/\s+/g,' ').trim().split(' ');
+  if(w.length && (w[w.length-1]===(uf||'').toUpperCase() || w[w.length-1].length===2)) w.pop();
+  var nc=agSA(cidade||'').toUpperCase().split(/\s+/).filter(Boolean).length;
+  if(nc && w.length>nc) w=w.slice(0,w.length-nc);
+  return w.join(' ');
+}
+
+// ── OCR (foto / PDF escaneado): Tesseract no navegador, carregado só quando precisa ──
+var AG_OCR=null;
+function agOcrWorker(){
+  if(AG_OCR) return AG_OCR;
+  AG_OCR=new Promise(function(ok,erro){
+    function cria(){ Tesseract.createWorker('por',1).then(ok,erro); }
+    if(window.Tesseract) return cria();
+    var sc=document.createElement('script'); sc.src='https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
+    sc.onload=cria; sc.onerror=function(){ AG_OCR=null; erro(new Error('não carregou o leitor de imagem (sem internet?)')); };
+    document.head.appendChild(sc);
+  });
+  return AG_OCR;
+}
+function agCanvasCinza(src, w, h, binariza){
+  var cv=document.createElement('canvas'); cv.width=w; cv.height=h; var cx=cv.getContext('2d');
+  cx.fillStyle='#fff'; cx.fillRect(0,0,w,h); cx.drawImage(src,0,0,w,h);
+  var im=cx.getImageData(0,0,w,h), d=im.data, n=w*h, g=new Uint8ClampedArray(n);
+  for(var i=0;i<n;i++) g[i]=(d[i*4]*0.299+d[i*4+1]*0.587+d[i*4+2]*0.114)|0;
+  if(binariza){   // limiar adaptativo (Bradley): ajuda em foto com sombra
+    var S=Math.max(16,(w/40)|0), T=0.15, ii=new Float64Array((w+1)*(h+1));
+    for(var y=0;y<h;y++){ var soma=0; for(var x=0;x<w;x++){ soma+=g[y*w+x]; ii[(y+1)*(w+1)+x+1]=ii[y*(w+1)+x+1]+soma; } }
+    var out=new Uint8ClampedArray(n);
+    for(y=0;y<h;y++) for(x=0;x<w;x++){
+      var x1=Math.max(0,x-S), x2=Math.min(w-1,x+S), y1=Math.max(0,y-S), y2=Math.min(h-1,y+S);
+      var c=(x2-x1+1)*(y2-y1+1), sm=ii[(y2+1)*(w+1)+x2+1]-ii[y1*(w+1)+x2+1]-ii[(y2+1)*(w+1)+x1]+ii[y1*(w+1)+x1];
+      out[y*w+x]= g[y*w+x]*c <= sm*(1-T) ? 0 : 255;
+    }
+    g=out;
+  }
+  for(i=0;i<n;i++){ d[i*4]=d[i*4+1]=d[i*4+2]=g[i]; d[i*4+3]=255; }
+  cx.putImageData(im,0,0); return cv;
+}
+function agEscalaOCR(w,h){ var k=Math.max(w,h)<1600 ? 1600/Math.max(w,h) : (Math.max(w,h)>3200 ? 3200/Math.max(w,h) : 1); return [Math.round(w*k), Math.round(h*k)]; }
+function agOcrImagens(fontes, binariza){
+  return agOcrWorker().then(function(wk){
+    return fontes.reduce(function(pr,f){ return pr.then(function(txt){
+      var t=agEscalaOCR(f.w,f.h); return wk.recognize(agCanvasCinza(f.src,t[0],t[1],binariza)).then(function(r){ return txt+'\n'+r.data.text; });
+    }); }, Promise.resolve(''));
+  });
+}
+// imagens de dentro do PDF (nítidas) ou, se não der, a página desenhada em alta resolução
+function agPdfFontes(f){
+  return f.arrayBuffer().then(function(buf){ return pdfjsLib.getDocument({data:new Uint8Array(buf)}).promise; }).then(function(doc){
+    var fontes=[];
+    var pgs=[]; for(var i=1;i<=Math.min(doc.numPages,3);i++) pgs.push(i);
+    return pgs.reduce(function(pr,n){ return pr.then(function(){ return doc.getPage(n).then(function(pg){
+      return pg.getOperatorList().then(function(ops){
+        var nomes=[]; ops.fnArray.forEach(function(fn,k){ if(fn===pdfjsLib.OPS.paintImageXObject) nomes.push(ops.argsArray[k][0]); });
+        return Promise.all(nomes.map(function(nm){ return new Promise(function(ok){
+          try{ (String(nm).indexOf('g_')===0?pg.commonObjs:pg.objs).get(nm,function(img){ ok(img); }); }catch(e){ ok(null); } setTimeout(function(){ ok(null); },3000); }); }));
+      }).then(function(imgs){
+        var boas=imgs.filter(function(im){ return im && im.width>=400 && im.height>=250; });
+        if(boas.length){ boas.forEach(function(im){
+            var src=im.bitmap; if(!src){ var c=document.createElement('canvas'); c.width=im.width; c.height=im.height; var cx=c.getContext('2d'), id=cx.createImageData(im.width,im.height);
+              var dd=im.data, k=dd.length/(im.width*im.height);
+              for(var p=0,q=0;q<id.data.length;q+=4,p+=k){ id.data[q]=dd[p]; id.data[q+1]=dd[k>1?p+1:p]; id.data[q+2]=dd[k>1?p+2:p]; id.data[q+3]=255; }
+              cx.putImageData(id,0,0); src=c; }
+            fontes.push({src:src, w:im.width, h:im.height}); });
+          return; }
+        var vp=pg.getViewport({scale:4}), c=document.createElement('canvas'); c.width=vp.width; c.height=vp.height;
+        return pg.render({canvasContext:c.getContext('2d'), viewport:vp}).promise.then(function(){ fontes.push({src:c, w:c.width, h:c.height}); });
+      });
+    }); }); }, Promise.resolve()).then(function(){ return fontes; });
+  });
+}
+function agImgFonte(f){ return new Promise(function(ok,erro){ var u=URL.createObjectURL(f), im=new Image(); im.onload=function(){ ok([{src:im, w:im.naturalWidth, h:im.naturalHeight}]); }; im.onerror=function(){ erro(new Error('imagem inválida')); }; im.src=u; }); }
+function agLerDocumento(f, msgs){
+  var ehImg=/^image\//.test(f.type||''), base=ehImg ? agImgFonte(f) : agPdfFontes(f);
+  msgs.push('⏳ lendo a imagem de '+agEsc(f.name)+' (a 1ª vez demora uns segundos)...'); agImpMsg(msgs);
+  return base.then(function(fontes){
+    if(!fontes.length) throw new Error('sem imagem para ler');
+    return agOcrImagens(fontes,false).then(function(t1){
+      var c=agParseCNH(t1); if(c) return {cnh:c};
+      var e=agParseEndereco(t1); if(e && e.rua) return {end:e, txt:t1};
+      return agOcrImagens(fontes,true).then(function(t2){   // 2ª tentativa: contraste forte (foto)
+        var c2=agParseCNH(t2); if(c2) return {cnh:c2};
+        var e2=agParseEndereco(t2); return {end:(e2&&(e2.rua||!e))?e2:e, txt:t2};
+      });
+    });
+  }).then(function(r){ msgs.pop(); return r; }, function(e){ msgs.pop(); throw e; });
+}
+function agImpMsg(msgs){ agG('ag-imp').innerHTML='<div class="ag-al warn">'+msgs.join('<br>')+'</div>'; }
+function agAplicaCNH(c, msgs){
+  var cli=agG('ag_cli');
+  if(c.nome){ if(!cli.value.trim()) cli.value=c.nome;
+    else if(agSA(cli.value.toUpperCase()).replace(/\s+/g,' ').trim()!==c.nome) msgs.push('<b style="color:var(--warn)">Atenção: a CNH é de '+agEsc(c.nome)+' e o cliente na tela é '+agEsc(cli.value)+'.</b>'); }
+  if(c.cpf && !agG('ag_cpf').value) agG('ag_cpf').value=c.cpf;
+  var mp={cnh:c.cnh, cnh_uf:c.cnh_uf, rg:c.rg, rg_org:c.rg_org, sexo:c.sexo};
+  Object.keys(mp).forEach(function(k){ if(mp[k] && !agG('agp_'+k).value) agG('agp_'+k).value=mp[k]; });
+  var info=['CNH'+(c.cnh?' '+c.cnh:''), c.cat?'cat. '+c.cat:'', c.validade?'validade '+c.validade:'', c.nasc?'nasc. '+c.nasc+(c.natural?' ('+c.natural+')':''):''].filter(Boolean).join(' · ');
+  var ob=agG('ag_obs'); if(info && ob.value.indexOf(info)<0) ob.value=(ob.value.trim()?ob.value.trim()+'\n':'')+info;
+  msgs.push('✔ CNH lida — '+agEsc(c.nome||'')+(c.cpf?' · CPF '+agEsc(c.cpf):'')+(c.cnh?' · registro '+agEsc(c.cnh):'')+(c.rg?' · RG '+agEsc(c.rg)+' '+agEsc(c.rg_org||''):'')+'<br><span class="ag-small">'+agEsc(info)+'</span>');
+  return c;
+}
+function agAplicaEndereco(e, msgs){
+  if(!e){ msgs.push('<span style="color:var(--warn)">Não consegui achar o endereço nessa imagem — digite o CEP no bloco 1 que a rua completa.</span>'); return Promise.resolve(); }
+  var cepD=e.cep.replace(/\D/g,'');
+  return fetch('https://viacep.com.br/ws/'+cepD+'/json/').then(function(r){ return r.json(); }).catch(function(){ return {}; }).then(function(v){
+    if(v.erro){ msgs.push('<b style="color:var(--warn)">Li o CEP '+agEsc(e.cep)+' mas ele não existe — a foto pode ter atrapalhado. Confira e digite o CEP certo.</b>'); return; }
+    var set=function(id,val){ if(val && !agG(id).value){ agG(id).value=val; agG(id).classList.add('ia'); } };
+    set('agp_cep', e.cep);
+    set('agp_end', e.rua || v.logradouro);
+    set('agp_num', e.num); set('agp_compl', e.compl);
+    set('agp_bairro', v.bairro || agBairroDe(e.bairroLinha, v.localidade, v.uf));
+    set('agp_cidade', v.localidade ? v.localidade+(v.uf?'/'+v.uf:'') : '');
+    var cli=agSA(agG('ag_cli').value.toUpperCase()).trim();
+    msgs.push('✔ Endereço lido — '+agEsc([e.rua, e.num, e.compl].filter(Boolean).join(', '))+' · CEP '+agEsc(e.cep)+(v.localidade?' · '+agEsc(v.localidade+'/'+v.uf):'')+
+      '<br><b style="color:var(--warn)">Confira o endereço (leitura de foto pode errar letra/número).</b>'+
+      (e.titular && cli && e.titular.indexOf(cli.split(' ')[0])<0 ? '<br><span class="ag-small">Comprovante em nome de '+agEsc(e.titular)+'.</span>':''));
+  });
+}
 function agPdfLinhas(f){
   return f.arrayBuffer().then(function(buf){ return pdfjsLib.getDocument({data:new Uint8Array(buf)}).promise; }).then(function(doc){
     var ps=[]; for(var i=1;i<=doc.numPages;i++) ps.push(doc.getPage(i).then(function(pg){ return pg.getTextContent(); }));
@@ -3998,7 +4200,17 @@ function agImportar(files){
   box.innerHTML='<div class="ag-al warn">⏳ Lendo '+files.length+' arquivo(s)...</div>';
   var msgs=[], det=null;
   files.reduce(function(pr,f){ return pr.then(function(){
-    return agPdfLinhas(f).then(function(L){
+    var ehImg=/^image\//.test(f.type||'');
+    return (ehImg ? Promise.resolve([]) : agPdfLinhas(f)).then(function(L){
+      var semTexto = ehImg || L.join(' ').replace(/[\s\d\/:,.\-]/g,'').length < 40 || /SENATRAN/.test(L.join(' ')) && !/INTERESSADO/i.test(L.join(' '));
+      if(semTexto){
+        return agLerDocumento(f, msgs).then(function(r){
+          if(r.cnh){ var c=agAplicaCNH(r.cnh, msgs); det=det||{}; det.nome=det.nome||c.nome; det.cnh=det.cnh||c.cnh; return; }
+          return agAplicaEndereco(r.end, msgs);
+        });
+      }
+      var tx=L.join('\n'), c0=agParseCNH(tx);
+      if(c0 && !agParseDetran(L)){ var c1=agAplicaCNH(c0, msgs); det=det||{}; det.nome=det.nome||c1.nome; det.cnh=det.cnh||c1.cnh; return; }
       var o=agParseOS(L.pag1);   // OS do BitDesp: como antes, só a 1ª página
       if(o.os){
         agG('ag_os').value=o.os; agG('ag_cli').value=o.nome; agG('ag_tel').value=o.foneCli; agG('ag_proc').value=o.proc; agG('ag_protoc').value=o.prot;
@@ -4007,7 +4219,8 @@ function agImportar(files){
         agChecaOS(o.os); return;
       }
       var d=agParseDetran(L);
-      if(!d){ msgs.push('<span style="color:var(--red)">✖ '+agEsc(f.name)+': não reconheci (use a OS do BitDesp ou a consulta do DETRAN).</span>'); return; }
+      if(!d){ var e0=agParseEndereco(tx); if(e0 && e0.rua) return agAplicaEndereco(e0, msgs);
+        msgs.push('<span style="color:var(--red)">✖ '+agEsc(f.name)+': não reconheci (OS do BitDesp, consulta do DETRAN, CNH ou comprovante de endereço).</span>'); return; }
       det=det||{}; agAplicaDetran(d, msgs, f.name);
       det.nome=det.nome||d.nome; det.cnh=det.cnh||d.cnh;
     }).catch(function(e){ msgs.push('<span style="color:var(--red)">✖ '+agEsc(f.name)+': '+agEsc(e.message)+'</span>'); });
@@ -4017,7 +4230,7 @@ function agImportar(files){
     return fetch('/api/pessoas?q='+encodeURIComponent(q)).then(function(r){ return r.json(); }).then(function(l){
       var nn=function(x){ return agSemAcento((x||'').toUpperCase()).replace(/\s+/g,' ').trim(); };
       var p=(l||[]).filter(function(x){ return (det.cnh && (x.cnh||'').replace(/\D/g,'')===det.cnh) || (det.nome && nn(x.nome)===nn(det.nome)); })[0];
-      if(p){ agAcAplicar(p); msgs.push('✔ Cliente já tinha cadastro: puxei CPF, endereço e documentos que estavam salvos.'); }
+      if(p){ agAcAplicar(p,true); msgs.push('✔ Cliente já tinha cadastro: puxei CPF, endereço e documentos que estavam salvos.'); }
       else msgs.push('<b style="color:var(--warn)">Cliente sem cadastro no sistema:</b> preencha CPF, WhatsApp e endereço (o CEP completa a rua).');
     }).catch(function(){});
   }).then(function(){
