@@ -342,6 +342,24 @@ input[type=date].os-dt,.fg input[type=date]{color-scheme:dark}
     <div class="table-wrap"><table class="sim-tab"><thead><tr><th>Parcelas</th><th style="text-align:right">Total (maquininha)</th><th style="text-align:right" class="sim-nfc">Nota</th><th style="text-align:right">Total a cobrar</th><th style="text-align:right">Valor da parcela</th><th style="text-align:right">Digitar na maquininha</th></tr></thead>
       <tbody id="sim-tbody"></tbody></table></div>
     <p class="cfg-note" id="sim-expl"></p>
+    <div class="os-box sim-cli">
+      <h4 style="margin:0 0 8px">📤 Para o cliente <span class="os-small" style="font-weight:400">— ele vê só o valor, as parcelas e o total a pagar (sem nota, retorno ou maquininha)</span></h4>
+      <div class="g3">
+        <div class="fg"><label>Nome do cliente</label><input id="sim-cli-nome" placeholder="Opcional" oninput="osSimPrevia()"></div>
+        <div class="fg"><label>WhatsApp do cliente</label><input id="sim-cli-tel" placeholder="(62) 9xxxx-xxxx"></div>
+        <div class="fg"><label>Referente a</label><input id="sim-cli-ref" placeholder="Ex.: débitos da placa ABC1D23" oninput="osSimPrevia()"></div>
+      </div>
+      <div style="display:flex;gap:16px;flex-wrap:wrap;align-items:center;margin:4px 0 10px">
+        <label style="display:flex;gap:7px;align-items:center;cursor:pointer;text-transform:none;font-size:13px"><input type="checkbox" id="sim-mais12" onchange="osSimCalc()" style="width:17px;height:17px;accent-color:var(--acc)"> Mostrar mais de 12x (até 18x)</label>
+        <label style="display:flex;gap:7px;align-items:center;cursor:pointer;text-transform:none;font-size:13px"><input type="checkbox" id="sim-so-sel" onchange="osSimPrevia()" style="width:17px;height:17px;accent-color:var(--acc)"> Enviar só a opção destacada</label>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button type="button" class="os-b pri" onclick="osSimWhats()">📲 Enviar no WhatsApp</button>
+        <button type="button" class="os-b" onclick="osSimImprimir()">🖨 Imprimir / salvar PDF</button>
+        <button type="button" class="os-b" onclick="osSimCopiar()">📋 Copiar texto</button>
+      </div>
+      <div id="sim-previa" style="margin-top:12px"></div>
+    </div>
     <div id="sim-cfg" class="os-box" style="display:none"></div>
   </div>
 
@@ -3162,6 +3180,7 @@ function osVoltaPick(tipo, x){
 var SIM={cfg:null, ret:null, sel:null};
 function osSimNum(v){ v=String(v||'').replace(/[^0-9,.-]/g,''); if(v.indexOf(',')>=0) v=v.replace(/\./g,'').replace(',','.'); return parseFloat(v)||0; }
 function osSimAbrir(){
+  osCarregarCad().catch(function(){});
   osApi('/api/config').then(function(c){
     try{ SIM.cfg=JSON.parse(c.sim_parc||'{}'); }catch(e){ SIM.cfg={}; }
     var t=SIM.cfg.taxas||{}, rs=Object.keys(t).filter(function(k){ return (t[k]||[]).length; }).sort();
@@ -3180,23 +3199,86 @@ function osSimCalc(){
   var V=osSimNum(osE('sim-valor').value), tx=(SIM.cfg.taxas||{})[SIM.ret]||[], pct=osSimNum(osE('sim-nf-pct').value)/100, modo=pct>0?'embutida':'nao';
   if(pct>=0.9){ osE('sim-tbody').innerHTML='<tr><td colspan="6" class="os-vazio">% da nota inválido.</td></tr>'; return; }
   document.querySelectorAll('.sim-nfc').forEach(function(el){ el.style.display=modo==='nao'?'none':''; });
-  if(!V){ osE('sim-tbody').innerHTML='<tr><td colspan="6" class="os-vazio">Digite o valor a simular.</td></tr>'; osE('sim-expl').innerHTML=''; return; }
-  var h='';
+  if(!V){ osE('sim-tbody').innerHTML='<tr><td colspan="6" class="os-vazio">Digite o valor a simular.</td></tr>'; osE('sim-expl').innerHTML=''; SIM.linhas=[]; osSimPrevia(); return; }
+  var h='', max=osE('sim-mais12').checked?18:12; SIM.linhas=[]; SIM.valor=V;
   tx.forEach(function(r,i){
-    var n=i+1, fr=1-Number(r)/100; if(fr<=0) return;
+    var n=i+1, fr=1-Number(r)/100; if(fr<=0 || n>max) return;
     var T=Math.round(V/fr*100)/100;                       // total na maquininha (mesmo cálculo da tela da maquininha)
     var F = modo==='embutida' ? T/(1-pct) : modo==='somada' ? T*(1+pct) : T;
     F=Math.round(F*100)/100;
     var nota=Math.round((F-T)*100)/100, parc=Math.round(F/n*100)/100, dig=Math.round(F*fr*100)/100;
+    SIM.linhas.push({n:n, parcela:parc, total:F});
     h+='<tr class="'+(SIM.sel===n?'sel':'')+'" onclick="SIM.sel='+n+';osSimCalc()"><td><b>'+n+'x</b></td><td style="text-align:right">'+osR(T)+'</td>'+
        '<td style="text-align:right;'+(modo==='nao'?'display:none':'')+'" class="sim-nfc">+ '+osR(nota)+'</td><td style="text-align:right" class="tc">'+osR(F)+'</td>'+
        '<td style="text-align:right" class="pc">'+n+'x '+osR(parc)+'</td><td style="text-align:right">'+osR(dig)+'</td></tr>';
   });
   osE('sim-tbody').innerHTML=h||'<tr><td colspan="6" class="os-vazio">Sem taxas cadastradas para '+osEsc(SIM.ret||'')+'.</td></tr>';
+  osSimPrevia();
   var p100=osN(pct*100).replace(',00','');
   osE('sim-expl').innerHTML='<b>Total (maquininha)</b> = o que a maquininha cobra no '+osEsc(SIM.ret||'')+' para você receber '+osR(V)+' (igual à tela da '+osEsc(SIM.cfg.maquininha||'maquininha')+'). '+
     (modo==='embutida'?'<b>Total a cobrar</b> = total ÷ (1 − '+p100+'%): os '+p100+'% da nota já ficam dentro do valor cobrado. ':'')+
     '<b>Digitar na maquininha</b> = o valor que você digita'+(modo==='embutida'?' ('+osR(Math.round(V/(1-pct)*100)/100)+')':'')+' e escolhe as parcelas: o cliente paga exatamente o total a cobrar. Clique numa linha para destacar a opção do cliente.';
+}
+// ── versão do cliente: só valor simulado, parcelas e total a pagar ──
+function osSimCliLinhas(){
+  var l=SIM.linhas||[];
+  if(osE('sim-so-sel').checked && SIM.sel){ var s=l.filter(function(x){ return x.n===SIM.sel; }); if(s.length) return s; }
+  return l;
+}
+function osSimHoje(){ var d=new Date(); return ('0'+d.getDate()).slice(-2)+'/'+('0'+(d.getMonth()+1)).slice(-2)+'/'+d.getFullYear(); }
+function osSimTexto(){
+  var emp=(OS.cad||{}).empresa||{}, l=osSimCliLinhas(), nome=osE('sim-cli-nome').value.trim(), ref=osE('sim-cli-ref').value.trim();
+  var t=['*'+(emp.empresa_nome||'Diego Despachante').toUpperCase()+'*','Simulação de parcelamento no cartão de crédito',''];
+  if(nome) t.push('Cliente: *'+nome+'*');
+  if(ref) t.push('Referente a: '+ref);
+  t.push('Valor: *'+osR(SIM.valor)+'*','');
+  l.forEach(function(x){ t.push('*'+x.n+'x* de *'+osR(x.parcela)+'* — total a pagar '+osR(x.total)); });
+  t.push('','_Simulação de '+osSimHoje()+', sujeita à aprovação do cartão._');
+  var fone=(emp.empresa_fone||'(62) 99110-1506').split('·')[0].trim(); t.push('Dúvidas: '+fone);
+  return t.join('\n');
+}
+function osSimDocHtml(){
+  var emp=(OS.cad||{}).empresa||{}, l=osSimCliLinhas(), nome=osE('sim-cli-nome').value.trim(), ref=osE('sim-cli-ref').value.trim();
+  var logo=location.origin+OS_LOGO;
+  return '<div class="bd">'+
+    '<div class="bd-top"><div class="bd-marca"><img class="bd-logo" src="'+logo+'" alt=""><div><div class="bd-emp">'+osEsc(emp.empresa_nome||'Diego Despachante')+'</div>'+
+      '<div class="bd-sub">'+osEsc([emp.empresa_endereco, emp.empresa_cidade].filter(Boolean).join(' · '))+'<br>'+osEsc([emp.empresa_fone, emp.empresa_email].filter(Boolean).join(' · '))+'</div></div></div>'+
+      '<div class="bd-num"><div class="bd-k">SIMULAÇÃO DE</div><div class="bd-n" style="font-size:22px">PARCELAMENTO</div><div class="bd-d">no cartão de crédito · '+osSimHoje()+'</div></div></div>'+
+    '<div class="bd-faixa"></div>'+
+    ((nome||ref)?'<div class="bd-sec"><div class="bd-tit">CLIENTE</div>'+(nome?'<div class="bd-nome">'+osEsc(nome)+'</div>':'')+(ref?'<div class="bd-info">Referente a: <b>'+osEsc(ref)+'</b></div>':'')+'</div>':'')+
+    '<div class="bd-tot" style="margin-top:14px"><span>VALOR</span><b>'+osR(SIM.valor)+'</b></div>'+
+    '<div class="bd-sec"><div class="bd-tit">OPÇÕES DE PARCELAMENTO</div>'+
+      '<table class="bd-t"><thead><tr><th>PARCELAS</th><th class="r">VALOR DE CADA PARCELA</th><th class="r">TOTAL A PAGAR</th></tr></thead><tbody>'+
+      l.map(function(x){ return '<tr'+(x.n===SIM.sel&&l.length>1?' style="background:#fff6d6"':'')+'><td class="b">'+x.n+'x</td><td class="r b">'+osR(x.parcela)+'</td><td class="r">'+osR(x.total)+'</td></tr>'; }).join('')+
+      '</tbody></table></div>'+
+    '<div class="bd-sec" style="padding-bottom:16px;font-size:11.5px;color:#4a5876">Simulação de '+osSimHoje()+', sujeita à aprovação do cartão. Valores podem mudar em outra data.</div>'+
+  '</div>';
+}
+function osSimPrevia(){
+  var box=osE('sim-previa'); if(!box) return;
+  if(!(SIM.linhas||[]).length){ box.innerHTML=''; return; }
+  box.innerHTML='<div class="os-small" style="margin-bottom:6px">Prévia do que o cliente recebe:</div><div style="background:#0b1016;padding:14px;border-radius:10px;overflow-x:auto"><style>'+BD_CSS+'</style>'+osSimDocHtml()+'</div>';
+}
+function osSimPronto(){ if(!(SIM.linhas||[]).length){ osMsg('Digite o valor a simular primeiro.','err'); return false; } return true; }
+function osSimWhats(){
+  if(!osSimPronto()) return;
+  var d=(osE('sim-cli-tel').value||'').replace(/\D/g,''); if(d.length===10||d.length===11) d='55'+d;
+  window.open('https://api.whatsapp.com/send?'+(d.length>=12?'phone='+d+'&':'')+'text='+encodeURIComponent(osSimTexto()),'whatsapp');
+}
+function osSimCopiar(){
+  if(!osSimPronto()) return;
+  var t=osSimTexto();
+  (navigator.clipboard?navigator.clipboard.writeText(t):Promise.reject()).then(function(){ osMsg('✓ Texto copiado — é só colar no WhatsApp'); })
+    .catch(function(){ var a=document.createElement('textarea'); a.value=t; document.body.appendChild(a); a.select(); document.execCommand('copy'); a.remove(); osMsg('✓ Texto copiado'); });
+}
+function osSimImprimir(){
+  if(!osSimPronto()) return;
+  var w=window.open('','_blank'); if(!w){ osMsg('Libere os pop-ups para imprimir.','err'); return; }
+  w.document.write('<!DOCTYPE html><html><head><meta charset="utf-8"><title>Simulação de parcelamento</title><style>'+BD_CSS+
+    'body{margin:0;background:#fff}.bd{border-radius:0;max-width:760px}@page{size:A4;margin:10mm}@media print{.nao-imp{display:none}}'+
+    '.nao-imp{text-align:center;padding:10px}.nao-imp button{font-size:15px;padding:8px 22px;cursor:pointer}</style></head><body>'+
+    '<div class="nao-imp"><button onclick="window.print()">🖨 Imprimir / salvar PDF</button></div>'+osSimDocHtml()+'</body></html>');
+  w.document.close();
 }
 function osSimNfSalvar(){
   var v=osSimNum(osE('sim-nf-pct').value);
