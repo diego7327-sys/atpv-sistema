@@ -542,7 +542,7 @@ input[type=date].os-dt,.fg input[type=date]{color-scheme:dark}
       </div>
       <div class="os-box os-adm" style="display:none"><h4>🔒 Quem pode ver custo/lucro e dar baixa em recebimento</h4>
         <p class="os-small" style="margin-bottom:8px">Você (administrador) sempre pode. Para os outros, só se marcar aqui. Quem não pode ver lucro não vê custo, margem nem lucro em nenhuma tela. Quem não pode dar baixa só <b>informa</b> o recebimento — fica aguardando você conferir.</p>
-        <div class="table-wrap" style="margin:0"><table><thead><tr><th>Usuário</th><th>Perfil</th><th style="text-align:center">Ver custo e lucro</th><th style="text-align:center">Dar baixa</th><th style="text-align:center">Ver pendências de todos</th></tr></thead><tbody id="osf-perm"></tbody></table></div>
+        <div class="table-wrap" style="margin:0"><table><thead><tr><th>Usuário</th><th>Perfil</th><th style="text-align:center">Ver custo e lucro</th><th style="text-align:center">Dar baixa</th><th style="text-align:center">Ver pendências de todos</th><th style="text-align:center">Despesas do escritório</th></tr></thead><tbody id="osf-perm"></tbody></table></div>
       </div>
       <div class="os-box os-adm" style="display:none"><h4>Numeração da OS</h4>
         <div class="os-linha">
@@ -3626,7 +3626,7 @@ function osSvEditSalvar(id){
 // ── FINANCEIRO ──
 function osFinAba(a){
   OS.finAba=a;
-  osE('osf-b-nf').style.display=(osVL()||osBX())?'':'none'; osE('osf-b-cont').style.display=osVL()?'':'none'; osE('osf-b-extr').style.display=(osVL()||osBX())?'':'none'; osE('osf-b-func').style.display=osVL()?'':'none'; osE('osf-b-desp').style.display=osAdm()?'':'none';
+  osE('osf-b-nf').style.display=(osVL()||osBX())?'':'none'; osE('osf-b-cont').style.display=osVL()?'':'none'; osE('osf-b-extr').style.display=(osVL()||osBX())?'':'none'; osE('osf-b-func').style.display=osVL()?'':'none'; osE('osf-b-desp').style.display=(osAdm()||(OS.perm&&OS.perm.ver_despesas))?'':'none';
   ['extrato','nf','cont','extr','func','desp','cad'].forEach(function(k){ osE('osf-b-'+k).classList.toggle('on',a===k); osE('osf-'+k).style.display=a===k?'':'none'; });
   var c=OS.cad;
   osAdiantAlerta();
@@ -3696,8 +3696,8 @@ function osFinCads(){
     if(osAdm()) osApi('/api/os/permissoes').then(function(l){
       osE('osf-perm').innerHTML=l.map(function(u){ var adm=u.perfil==='admin';
         var cb=function(k){ return '<input type="checkbox" style="width:18px;height:18px;accent-color:var(--acc)" '+(adm||u[k]?'checked':'')+(adm?' disabled':'')+' onchange="osPermSalvar(\''+osEsc(u.id)+'\',this)">'; };
-        return '<tr data-uid="'+osEsc(u.id)+'"><td>'+osEsc(u.nome||u.login)+'</td><td>'+osEsc(u.perfil)+'</td><td style="text-align:center" data-k="ver_lucro">'+cb('ver_lucro')+'</td><td style="text-align:center" data-k="dar_baixa">'+cb('dar_baixa')+'</td><td style="text-align:center" data-k="ver_pend_todos">'+cb('ver_pend_todos')+'</td></tr>'; }).join('')
-        || '<tr><td colspan="5" class="os-vazio">Nenhum funcionário cadastrado.</td></tr>';
+        return '<tr data-uid="'+osEsc(u.id)+'"><td>'+osEsc(u.nome||u.login)+'</td><td>'+osEsc(u.perfil)+'</td><td style="text-align:center" data-k="ver_lucro">'+cb('ver_lucro')+'</td><td style="text-align:center" data-k="dar_baixa">'+cb('dar_baixa')+'</td><td style="text-align:center" data-k="ver_pend_todos">'+cb('ver_pend_todos')+'</td><td style="text-align:center" data-k="ver_despesas">'+cb('ver_despesas')+'</td></tr>'; }).join('')
+        || '<tr><td colspan="6" class="os-vazio">Nenhum funcionário cadastrado.</td></tr>';
     }).catch(osErr);
     osE('osf-prox').textContent='Próxima OS a ser aberta: nº '+c.proximo_numero;
     var blocos=[['tipos','Tipos de processo'],['contas','Contas'],['formas','Formas de pagamento'],['centros','Centros de valores'],['pendencias','Atalhos de pendência']];
@@ -3719,7 +3719,7 @@ function osCadAtivo(t,id,v){ var x=OS.cad[t].filter(function(i){return i.id===id
 function osMeusPadroes(){ osApi('/api/fin/meus-padroes','PUT',{conta_id:osE('osf-mp-conta').value||null,forma_id:osE('osf-mp-forma').value||null}).then(function(){ osMsg('✓ Padrões salvos.'); osCarregarCad(true); }).catch(osErr); }
 function osPermSalvar(uid, el){
   var tr=el.closest('tr'), q=function(k){ return tr.querySelector('[data-k="'+k+'"] input').checked; };
-  osApi('/api/os/permissoes','PUT',{id:uid, ver_lucro:q('ver_lucro'), dar_baixa:q('dar_baixa'), ver_pend_todos:q('ver_pend_todos')}).then(function(){ osMsg('✓ Permissão salva.'); }).catch(osErr);
+  osApi('/api/os/permissoes','PUT',{id:uid, ver_lucro:q('ver_lucro'), dar_baixa:q('dar_baixa'), ver_pend_todos:q('ver_pend_todos'), ver_despesas:q('ver_despesas')}).then(function(){ osMsg('✓ Permissão salva.'); }).catch(osErr);
 }
 var OS_EMP_CAMPOS=['empresa_nome','empresa_fone','empresa_cidade','empresa_endereco','empresa_email','pix_chave','pix_nome','pix_cidade','pix_banco'];
 function osEmpresaSalvar(){

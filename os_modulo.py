@@ -176,6 +176,7 @@ ALTER TABLE IF EXISTS processos ADD COLUMN IF NOT EXISTS os_id BIGINT REFERENCES
 ALTER TABLE IF EXISTS usuarios  ADD COLUMN IF NOT EXISTS conta_padrao_id BIGINT;
 ALTER TABLE IF EXISTS usuarios  ADD COLUMN IF NOT EXISTS ver_lucro BOOLEAN DEFAULT FALSE;
 ALTER TABLE IF EXISTS usuarios  ADD COLUMN IF NOT EXISTS dar_baixa BOOLEAN DEFAULT FALSE;
+ALTER TABLE IF EXISTS usuarios  ADD COLUMN IF NOT EXISTS ver_despesas BOOLEAN DEFAULT FALSE;
 ALTER TABLE IF EXISTS usuarios  ADD COLUMN IF NOT EXISTS ver_pend_todos BOOLEAN DEFAULT FALSE;
 ALTER TABLE os_pendencias ADD COLUMN IF NOT EXISTS user_id TEXT DEFAULT '';
 ALTER TABLE os_recebimentos ADD COLUMN IF NOT EXISTS status TEXT DEFAULT 'confirmado';
@@ -1009,16 +1010,16 @@ def registrar(app, db, login_required):
     def _perms(cur=None):
         """ver_lucro / dar_baixa / ver_pend_todos: admin sempre; outros só se o admin marcar."""
         if _admin():
-            return {"ver_lucro": True, "dar_baixa": True, "ver_pend_todos": True, "admin": True}
+            return {"ver_lucro": True, "dar_baixa": True, "ver_pend_todos": True, "ver_despesas": True, "admin": True}
         def busca(c):
-            c.execute("SELECT ver_lucro, dar_baixa, ver_pend_todos FROM usuarios WHERE id = %s", (str(session.get('user_id')),))
+            c.execute("SELECT ver_lucro, dar_baixa, ver_pend_todos, ver_despesas FROM usuarios WHERE id = %s", (str(session.get('user_id')),))
             return c.fetchone() or {}
         u = busca(cur) if cur is not None else None
         if u is None:
             with db() as c2:
                 u = busca(c2)
         return {"ver_lucro": bool(u.get('ver_lucro')), "dar_baixa": bool(u.get('dar_baixa')),
-                "ver_pend_todos": bool(u.get('ver_pend_todos')), "admin": False}
+                "ver_pend_todos": bool(u.get('ver_pend_todos')), "ver_despesas": bool(u.get('ver_despesas')), "admin": False}
 
     def _pend_filtro(cur, alias='p'):
         """Pendências: cada um vê só as que marcou; admin (ou quem ele liberar) vê de todos."""
@@ -2967,7 +2968,8 @@ def registrar(app, db, login_required):
             return jsonify({"erro": "Sem permissão"}), 403
         with db() as cur:
             cur.execute("""SELECT id, nome, login, perfil, COALESCE(ver_lucro,FALSE) AS ver_lucro,
-                                  COALESCE(dar_baixa,FALSE) AS dar_baixa, COALESCE(ver_pend_todos,FALSE) AS ver_pend_todos
+                                  COALESCE(dar_baixa,FALSE) AS dar_baixa, COALESCE(ver_pend_todos,FALSE) AS ver_pend_todos,
+                                  COALESCE(ver_despesas,FALSE) AS ver_despesas
                            FROM usuarios WHERE ativo AND perfil IN ('admin','funcionario') ORDER BY nome""")
             return jsonify([dict(r) for r in cur.fetchall()])
 
@@ -2978,9 +2980,9 @@ def registrar(app, db, login_required):
             return jsonify({"erro": "Sem permissão"}), 403
         d = request.get_json() or {}
         with db(commit=True) as cur:
-            cur.execute("UPDATE usuarios SET ver_lucro=%s, dar_baixa=%s, ver_pend_todos=%s WHERE id=%s",
+            cur.execute("UPDATE usuarios SET ver_lucro=%s, dar_baixa=%s, ver_pend_todos=%s, ver_despesas=%s WHERE id=%s",
                         (_sim(d.get("ver_lucro"), False), _sim(d.get("dar_baixa"), False),
-                         _sim(d.get("ver_pend_todos"), False), str(d.get("id"))))
+                         _sim(d.get("ver_pend_todos"), False), _sim(d.get("ver_despesas"), False), str(d.get("id"))))
         return jsonify({"ok": True})
 
     # ── ocorrências, pendências, documentos ────────────────────
@@ -4199,8 +4201,9 @@ def registrar(app, db, login_required):
                        WHERE id=%s""", (x['id'],))
 
     def _so_admin_json():
-        if not _admin():
-            return jsonify({"erro": "Só o administrador mexe nas despesas do escritório."}), 403
+        """Despesas do escritório: administrador e quem ele marcar em "Despesas" (hoje só a Cássia)."""
+        if not _perms()['ver_despesas']:
+            return jsonify({"erro": "Sem permissão para as despesas do escritório."}), 403
         return None
 
     @app.route("/api/despesas", methods=["GET"])
