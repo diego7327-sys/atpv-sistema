@@ -1,0 +1,118 @@
+"""
+consultas_auto.py - preenchimento automático do cadastro da OS (API Full)
+
+  GET /api/auto/placa/<placa>  -> chassi, marca/modelo, cor, ano fab./mod.   (Placa Básica, R$ 0,10)
+  GET /api/auto/cpf/<cpf>      -> nome, nascimento, situação na Receita, óbito (Dados Cadastrais Básicos, R$ 0,17)
+
+O token da API Full fica SÓ no Render (variável APIFULL_TOKEN), nunca no código.
+Cada placa/CPF consultado fica guardado na memória por 24h para não pagar duas vezes
+quando o campo é preenchido de novo.
+"""
+import json
+import os
+import re
+import time
+import urllib.request
+
+from flask import jsonify
+
+APIFULL_URL = "https://api.apifull.com.br/api/"
+CACHE_HORAS = 24
+
+
+def _so_dig(s):
+    return re.sub(r"\D", "", str(s or ""))
+
+
+def _achar(obj, *nomes):
+    """Procura a primeira chave com um destes nomes em qualquer nível do JSON."""
+    alvo = {n.lower() for n in nomes}
+    pilha = [obj]
+    while pilha:
+        o = pilha.pop(0)
+        if isinstance(o, dict):
+            for k, v in o.items():
+                if k.lower() in alvo and v not in (None, "", []):
+                    return v
+            pilha.extend(v for v in o.values() if isinstance(v, (dict, list)))
+        elif isinstance(o, list):
+            pilha.extend(o)
+    return None
+
+
+def _desc(v):
+    if isinstance(v, dict):
+        return v.get("descricao") or v.get("bruto") or ""
+    return v or ""
+
+
+def registrar(app, login_required):
+    cache = {}
+
+    def _chamar(link, campo, valor):
+        chave = f"{link}:{valor}"
+        hit = cache.get(chave)
+        if hit and hit[0] > time.time():
+            return hit[1], None
+        token = os.environ.get("APIFULL_TOKEN", "")
+        if not token:
+            return None, "APIFULL_TOKEN não configurado no Render"
+        try:
+            req = urllib.request.Request(
+                APIFULL_URL + link, method="POST",
+                data=json.dumps({"link": link, campo: valor}).encode("utf-8"),
+                headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"})
+            with urllib.request.urlopen(req, timeout=40) as r:
+                j = json.loads(r.read().decode("utf-8"))
+        except Exception as e:
+            return None, f"falha na consulta: {str(e)[:100]}"
+        if str(j.get("status", "")).lower() != "sucesso" or not j.get("dados"):
+            return None, str(j.get("message") or j.get("mensagem") or "não encontrado")[:150]
+        cache[chave] = (time.time() + CACHE_HORAS * 3600, j["dados"])
+        return j["dados"], None
+
+    @app.route("/api/auto/placa/<placa>", methods=["GET"])
+    @login_required
+    def auto_placa(placa):
+        placa = re.sub(r"[^A-Z0-9]", "", placa.upper())
+        if not re.fullmatch(r"[A-Z]{3}[0-9][A-Z0-9][0-9]{2}", placa):
+            return jsonify(ok=False, erro="placa inválida"), 400
+        d, erro = _chamar("agregados-propria", "placa", placa)
+        if erro:
+            return jsonify(ok=False, erro=erro), 200
+        modelo = d.get("modelo") if isinstance(d.get("modelo"), dict) else {}
+        marca = _desc(d.get("marca"))
+        nome_modelo = modelo.get("bruto") or " ".join(x for x in (marca, _desc(modelo)) if x)
+        return jsonify(ok=True, dados={
+            "chassi": _achar(d, "chassi") or "",
+            "modelo": nome_modelo or "",
+            "cor": _desc(d.get("cor")) or _desc(_achar(d, "cor")),
+            "ano_fab": str(modelo.get("anoFabricacao") or _achar(d, "anoFabricacao") or ""),
+            "ano_mod": str(modelo.get("anoModelo") or _achar(d, "anoModelo") or ""),
+        })
+
+    @app.route("/api/auto/cpf/<cpf>", methods=["GET"])
+    @login_required
+    def auto_cpf(cpf):
+        cpf = _so_dig(cpf)
+        if len(cpf) != 11:
+            return jsonify(ok=False, erro="CPF inválido"), 400
+        d, erro = _chamar("pf-dados-cadastrais", "cpf", cpf)
+        if erro:
+            return jsonify(ok=False, erro=erro), 200
+        b = d.get("dados_basicos") if isinstance(d.get("dados_basicos"), dict) else d
+        nasc = str(b.get("data_nascimento") or _achar(d, "data_nascimento") or "")[:10]
+        if re.fullmatch(r"\d{4}-\d{2}-\d{2}", nasc):
+            nasc_br = f"{nasc[8:10]}/{nasc[5:7]}/{nasc[0:4]}"
+        else:
+            nasc_br, nasc = nasc, ""
+        situacao = str(b.get("status_receita_federal") or _achar(d, "status_receita_federal") or "").upper()
+        obito = bool(b.get("indicacao_obito")) or "FALECIDO" in situacao or "OBITO" in situacao
+        return jsonify(ok=True, dados={
+            "nome": b.get("nome_completo") or _achar(d, "nome_completo", "nome") or "",
+            "nasc_iso": nasc,          # AAAA-MM-DD (campo tipo date)
+            "nasc": nasc_br,           # DD/MM/AAAA (campo texto)
+            "situacao": situacao,
+            "obito": obito,
+            "ano_obito": b.get("ano_obito") or "",
+        })
