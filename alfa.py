@@ -97,7 +97,8 @@ FERRAMENTAS = [
     {"name": "preparar_os",
      "description": "PREPARA (não cria) uma Ordem de Serviço ou orçamento para a pessoa conferir e clicar em Confirmar. "
                     "Antes, busque o cliente (buscar_cliente) e os serviços (listar_servicos). "
-                    "Cliente: passe cliente_id se já existe; se for novo, passe nome (obrigatório), cpf e celular. "
+                    "Cliente: passe cliente_id se já existe; se for novo, passe o CPF (o sistema puxa o nome na Receita) ou o nome completo, e o celular se tiver. "
+                    "Placa nova: o sistema puxa chassi, modelo, cor e ano sozinho. "
                     "Itens: use servico_id da tabela; valor só se for diferente do padrão; item fora da tabela precisa de descricao, valor e tipo ('taxa' = repasse a terceiro, 'hon' = honorário). "
                     "Nunca invente CPF, placa ou valor — pergunte o que faltar.",
      "input_schema": {"type": "object", "properties": {
@@ -199,11 +200,31 @@ def registrar(app, db, login_required):
             achou = [x for x in (lst if isinstance(lst, list) else []) if dig(x.get('cpf_cnpj')) == d]
             if achou:
                 cli = achou[0]
+        avisos = []
         if not cli:
             nome = (a.get('cliente_nome') or '').strip().upper()
+            nasc = ''
+            cpf = dig(a.get('cliente_cpf'))
+            if len(cpf) == 11:   # cliente novo com CPF: puxa da Receita (API Full), igual ao cadastro da OS
+                st, j = _interno('GET', '/api/auto/cpf/' + cpf)
+                if st == 200 and j.get('ok'):
+                    dd = j.get('dados') or {}
+                    if dd.get('nome'):
+                        if nome and not set(nome.split()) <= set(dd['nome'].upper().split()):
+                            avisos.append("Nome informado (%s) diferente do nome na Receita — usei o da Receita." % nome)
+                        nome = dd['nome'].upper()
+                    nasc = dd.get('nasc') or ''
+                    if dd.get('obito'):
+                        avisos.append("⚠ CPF com indicação de ÓBITO na Receita.")
+                    elif dd.get('situacao') and 'REGULAR' not in dd['situacao']:
+                        avisos.append("⚠ Situação do CPF na Receita: %s." % dd['situacao'])
+                elif not nome:
+                    return {"erro": "Não achei esse CPF na consulta automática. Peça o nome completo do cliente."}
             if not nome:
-                return {"erro": "Falta o cliente: peça o nome completo (e CPF/celular, se tiver) ou busque um cliente existente."}
+                return {"erro": "Falta o cliente: peça o CPF (o sistema puxa o nome) ou o nome completo, ou busque um cliente existente."}
             novo_cli = {"nome": nome, "cpf_cnpj": a.get('cliente_cpf') or '', "cel": a.get('cliente_cel') or ''}
+            if nasc:
+                novo_cli["nasc"] = nasc
         # ── veículo ──
         placa = ''.join(ch for ch in str(a.get('placa') or '').upper() if ch.isalnum())
         vei, novo_vei = None, None
@@ -216,6 +237,14 @@ def registrar(app, db, login_required):
                 vei = achou[0]
             else:
                 novo_vei = {"placa": placa, "modelo": (a.get('modelo') or '').strip().upper()}
+                st, j = _interno('GET', '/api/auto/placa/' + placa)   # veículo novo: puxa chassi, modelo, cor, anos
+                if st == 200 and j.get('ok'):
+                    dd = j.get('dados') or {}
+                    for k in ('chassi', 'modelo', 'cor', 'ano_fab', 'ano_mod'):
+                        if dd.get(k) and not novo_vei.get(k):
+                            novo_vei[k] = str(dd[k]).upper()
+                else:
+                    avisos.append("Placa %s não encontrada na consulta automática — veículo vai só com a placa." % placa)
         # ── itens ──
         st, servs = _interno('GET', '/api/servicos')
         servs = {x['id']: x for x in (servs if isinstance(servs, list) else [])}
@@ -258,7 +287,11 @@ def registrar(app, db, login_required):
                   "cliente_cpf": (cli or {}).get('cpf_cnpj') or (novo_cli or {}).get('cpf_cnpj') or '',
                   "cliente_novo": bool(novo_cli),
                   "placa": placa or '', "veiculo_novo": bool(novo_vei),
-                  "veiculo": (vei or {}).get('modelo') or (novo_vei or {}).get('modelo') or '',
+                  "veiculo": " ".join(x for x in [(vei or novo_vei or {}).get('modelo') or '', (vei or novo_vei or {}).get('cor') or '',
+                                                    "/".join(y for y in [(vei or novo_vei or {}).get('ano_fab') or '', (vei or novo_vei or {}).get('ano_mod') or ''] if y)] if x),
+                  "chassi": (vei or novo_vei or {}).get('chassi') or '',
+                  "cliente_nasc": (novo_cli or {}).get('nasc') or '',
+                  "avisos": avisos,
                   "itens": linhas, "honorario": round(hon, 2), "total": round(total, 2), "obs": dados['obs']}
         pid = uuid.uuid4().hex[:16]
         with db(commit=True) as cur:
@@ -317,7 +350,7 @@ def registrar(app, db, login_required):
                 "- Se a ferramenta disser 'sem permissão', explique que esse dado é restrito e não tente obter por outro caminho.\n"
                 "- Você pode PREPARAR uma OS ou orçamento novo (ferramenta preparar_os). Quem cria de verdade é a pessoa, clicando em Confirmar no cartão. "
                 "Nunca diga que a OS foi criada — diga que está pronta para conferir. Para preparar: 1) busque o cliente pelo CPF ou nome; "
-                "2) veja a tabela de serviços; 3) se faltar algo essencial (nome do cliente novo, qual serviço), PERGUNTE antes — no máximo 2 perguntas curtas por vez. "
+                "2) veja a tabela de serviços; 3) se faltar algo essencial (CPF ou nome do cliente novo, qual serviço), PERGUNTE antes — no máximo 2 perguntas curtas por vez. "
                 "Placa, CPF e celular são opcionais; não invente.\n"
                 "- Fora isso você SÓ CONSULTA: não altera, não apaga e não dá baixa em nada. Se pedirem outra ação, "
                 "diga onde fazer no sistema (ex.: 'abra a OS 40029 → Recebimentos → Receber').\n"

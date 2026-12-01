@@ -4596,11 +4596,12 @@ function alfaR(v){ return 'R$ '+Number(v||0).toLocaleString('pt-BR',{minimumFrac
 function alfaCard(p,mi,pi){
   var r=p.resumo||{}, h='<div class="alfa-card"><h5>📋 '+alfaEsc((r.tipo||'').toUpperCase())+' — CONFIRA</h5>';
   h+='<div class="lin"><span>Cliente</span><b>'+alfaEsc(r.cliente||'')+(r.cliente_novo?'<span class="novo">NOVO</span>':'')+'</b></div>';
-  if(r.cliente_cpf) h+='<div class="lin"><span>CPF/CNPJ</span><span>'+alfaEsc(r.cliente_cpf)+'</span></div>';
-  if(r.placa) h+='<div class="lin"><span>Veículo</span><span>'+alfaEsc(r.placa)+(r.veiculo?' — '+alfaEsc(r.veiculo):'')+(r.veiculo_novo?'<span class="novo">NOVO</span>':'')+'</span></div>';
+  if(r.cliente_cpf) h+='<div class="lin"><span>CPF/CNPJ</span><span>'+alfaEsc(r.cliente_cpf)+(r.cliente_nasc?' · nasc. '+alfaEsc(r.cliente_nasc):'')+'</span></div>';
+  if(r.placa) h+='<div class="lin"><span>Veículo</span><span>'+alfaEsc(r.placa)+(r.veiculo?' — '+alfaEsc(r.veiculo):'')+(r.veiculo_novo?'<span class="novo">NOVO</span>':'')+'</span></div>'+(r.chassi?'<div class="lin"><span>Chassi</span><span>'+alfaEsc(r.chassi)+'</span></div>':'');
   if((r.itens||[]).length){ h+='<table>'; r.itens.forEach(function(i){ h+='<tr><td>'+(i.qtd>1?i.qtd+'× ':'')+alfaEsc(i.item)+'</td><td>'+alfaR(i.subtotal)+'</td></tr>'; });
     if(r.honorario>0) h+='<tr><td>Honorário</td><td>'+alfaR(r.honorario)+'</td></tr>'; h+='</table>'; }
   else if(r.honorario>0) h+='<div class="lin"><span>Honorário</span><span>'+alfaR(r.honorario)+'</span></div>';
+  (r.avisos||[]).forEach(function(a){ h+='<div style="color:#ffa502;font-size:12px;margin:3px 0">'+alfaEsc(a)+'</div>'; });
   h+='<div class="tot"><span>Total</span><span>'+alfaR(r.total)+'</span></div>';
   if(r.obs) h+='<div class="lin"><span>Obs.</span><span>'+alfaEsc(r.obs)+'</span></div>';
   if(p.estado==='feita') h+='<div class="est" style="color:var(--acc)">✓ Criada: <a class="alfa-os" onclick="alfaIrOS('+p.numero+')">OS '+p.numero+'</a></div>';
