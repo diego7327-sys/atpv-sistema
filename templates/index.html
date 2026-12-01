@@ -172,6 +172,19 @@ tr:hover td{background:var(--surf2)}
 .ag-drop.on{background:rgba(0,153,255,.15);border-color:var(--acc2)}
 .ag-fs{border:1px solid var(--bord);border-radius:8px;padding:4px 10px 10px;margin:8px 0}
 .ag-fs legend{font-size:11px;color:var(--mut);padding:0 4px}
+/* formulário de Recursos: rótulos e campos mais visíveis */
+#fc-agenda .ag-form .fg label{color:#c7d2e3;font-size:11px;font-weight:700}
+#fc-agenda .ag-form .fg label span{color:#8d9bb0!important}
+#fc-agenda .ag-form .fg input,#fc-agenda .ag-form .fg select,#fc-agenda .ag-form textarea{background:#1b2130;border:1px solid #3a4560;color:#f1f5fb}
+#fc-agenda .ag-form .fg input::placeholder,#fc-agenda .ag-form textarea::placeholder{color:#7d8aa0}
+#fc-agenda .ag-form .fg input:focus,#fc-agenda .ag-form .fg select:focus,#fc-agenda .ag-form textarea:focus{border-color:var(--acc);box-shadow:0 0 0 2px rgba(0,212,170,.18)}
+#fc-agenda .ag-form .ag-fs legend{color:#dbe4f2;font-size:12px;font-weight:700}
+.ag-dobra{cursor:pointer;user-select:none}
+.ag-dobra .seta{display:inline-block;transition:transform .15s;margin-right:4px}
+.ag-dobra.aberta .seta{transform:rotate(90deg)}
+.ag-salvo{border:1px solid var(--acc);background:rgba(0,212,170,.1);border-radius:10px;padding:12px 14px;margin:8px 0 10px;position:relative}
+.ag-salvo b.big{font-size:16px;color:var(--acc)}
+.ag-salvo .x{position:absolute;top:6px;right:10px;cursor:pointer;color:var(--mut);font-size:16px}
 .ag-ta{width:100%;min-height:56px;background:var(--surf);border:1px solid var(--bord);border-radius:7px;padding:8px 11px;font-size:13px;color:var(--txt);font-family:var(--font);resize:vertical}
 .ag-note{font-size:11px;color:var(--mut);margin-top:10px;line-height:1.5}
 .ag-al{margin-top:8px;padding:9px 10px;border-radius:7px;font-size:12px;line-height:1.5}
@@ -746,8 +759,9 @@ tr:hover td{background:var(--surf2)}
   <div id="fc-agenda" class="ftc fields">
     <div class="ag-wrap">
       <!-- formulário -->
-      <div class="ag-card">
+      <div class="ag-card ag-form">
         <div class="fb-title" id="ag-titulo">⚖️ Novo processo (recurso de multa / suspensão de CNH)</div>
+        <div id="ag-salvo"></div>
         <div class="ag-drop" id="ag-drop" onclick="document.getElementById('ag-arq').click()">📄 <b>Arraste aqui o PDF da OS do BitDesp</b><br>ou clique para escolher — preenche os campos sozinho</div>
         <input type="file" id="ag-arq" accept="application/pdf" style="display:none" onchange="agImportar(this.files[0]);this.value=''">
         <div id="ag-imp"></div>
@@ -791,7 +805,8 @@ tr:hover td{background:var(--surf2)}
             <div class="fg"><label>WhatsApp</label><input id="ag_fresp" placeholder="(62) 9xxxx-xxxx"></div>
           </div>
         </fieldset>
-        <fieldset class="ag-fs" style="border-color:rgba(108,155,255,.45)"><legend>📄 Dados para a procuração do cliente</legend>
+        <fieldset class="ag-fs" style="border-color:rgba(108,155,255,.45)"><legend class="ag-dobra" id="agp-leg" onclick="agpDobra()"><span class="seta">▶</span>📄 Dados para a procuração do cliente <span id="agp-qtd" style="font-weight:400;color:var(--mut)"></span></legend>
+          <div id="agp-corpo" style="display:none">
           <div class="g2">
             <div class="fg"><label>Sexo</label><select id="agp_sexo"><option value="">—</option><option value="F">Feminino (brasileira, portadora...)</option><option value="M">Masculino (brasileiro, portador...)</option></select></div>
             <div class="fg"><label>E-mail</label><input id="agp_email" placeholder="cliente@email.com"></div>
@@ -819,6 +834,8 @@ tr:hover td{background:var(--surf2)}
             <button type="button" class="btn-sec" style="flex:1;min-width:150px;padding:9px;border-color:rgba(0,212,170,.55);color:var(--acc)" id="ag-btn-assin" onclick="agAssinar()">✍ Enviar para assinatura (link)</button>
           </div>
           <div id="ag-assin-box"></div>
+          </div>
+          <div id="agp-fechado" class="ag-small" style="padding:4px 2px 0;cursor:pointer" onclick="agpDobra()">Clique para abrir (endereço, RG, CNH, gerar procuração e link de assinatura).</div>
         </fieldset>
         <fieldset class="ag-fs" style="border-color:rgba(255,165,2,.45)"><legend>🔎 Pesquisa automática</legend>
           <label style="display:flex;gap:8px;align-items:center;text-transform:none;font-size:13px;color:var(--txt);margin:6px 0"><input type="checkbox" id="ag_pesq" style="width:18px;height:18px;accent-color:var(--acc)" onchange="agPesqUI()"> Agendar pesquisa automática do andamento deste processo</label>
@@ -3393,7 +3410,7 @@ function agLimparForm(){
   ['ag_id','ag_os','ag_cli','ag_tel','ag_proc','ag_protoc','ag_resp','ag_fresp','ag_obs','ag_data','ag_cpf','ag_placa','ag_valor','ag_entrada','ag_vinc','ag_dprot','ag_dvenc','ag_orgao','ag_ait_novo','ag_pesq_prox'].concat(AGP_CAMPOS.map(function(k){ return 'agp_'+k; })).forEach(function(i){ agG(i).value=''; });
   AG.aits=[]; agAitDesenha(); AG.assin={}; agAssinBox(); agG('ag_pesq').checked=false; agG('ag_pesq_freq').value='semanal'; agG('ag-pesq-res').innerHTML=''; agPesqUI();
   agOsBox(null);
-  agG('ag_quem').value='cli'; agG('ag-imp').innerHTML=''; agG('ag-aviso').innerHTML='';
+  agG('ag_quem').value='cli'; agG('ag-imp').innerHTML=''; agG('ag-aviso').innerHTML=''; agpDobra(false);
   agG('ag-salvar').textContent='Salvar processo'; agG('ag-salvar').disabled=false; agG('ag-cancelar').style.display='none';
 }
 function agSalvar(){
@@ -3413,9 +3430,20 @@ function agSalvar(){
   agExtraDados(dados);
   var as=AG.assin||{}; dados.assinatura_token=as.token||''; dados.assinatura_url=as.url||''; dados.assinatura_status=as.status||'';
   if(semOS){ dados.valor_servico=agG('ag_valor').value; dados.os_vincular=agG('ag_vinc').value; }
+  var antes = id && AG.itens[id] ? AG.itens[id].os_numero : null, vinc = semOS ? agG('ag_vinc').value.trim() : '';
+  var cliNome = agG('ag_cli').value.trim(), valTxt = semOS ? agG('ag_valor').value.trim() : '';
   agApi('/api/agenda'+(id?'/'+id:''), id?'PUT':'POST', dados).then(function(r){
     var n=r&&r.os_numero;
     showAlert((id?'✓ Processo atualizado!':'✓ Processo salvo — lembrete para '+agBr(data)+'!')+(n?' OS '+n+'.':''),'ok');
+    var osTxt = !n ? '<span class="ag-small">Sem Ordem de Serviço (processo antigo do BitDesp).</span>' :
+      (n===antes ? '🧾 Ordem de Serviço <b>nº '+n+'</b>' :
+       vinc ? '🔗 Ligado à Ordem de Serviço <b class="big">nº '+n+'</b>' :
+       '🧾 <b class="big">Ordem de Serviço nº '+n+' criada</b>'+(/cortes/i.test(valTxt)?' — cortesia':valTxt?' — valor R$ '+agEsc(valTxt.replace(/^R\$\s*/,'')):''));
+    agSalvoBox('<div style="font-size:14px;margin-bottom:6px">✅ <b>'+(id?'Processo atualizado':'Processo salvo')+'</b> — '+agEsc(cliNome)+' · lembrete '+agBr(data)+'</div>'+
+      '<div style="margin-bottom:'+(n?'8':'0')+'px">'+osTxt+'</div>'+
+      (n?'<button class="ag-bt" style="color:var(--acc);border-color:rgba(0,212,170,.55);font-weight:700" onclick="agAbrirOS('+n+')">Abrir OS '+n+'</button>'+
+         '<button class="ag-bt" onclick="agAbrirOS('+n+',true)">💰 Receber</button>':''));
+    var sb=agG('ag-salvo'); if(sb) sb.scrollIntoView({behavior:'smooth',block:'center'});
     AG.sel=data; agLimparForm(); AG.aba=2;
     if(n && entrada>0){ agAbrirOS(n,true,entrada); return; }
     return agCarregar();
@@ -3423,6 +3451,16 @@ function agSalvar(){
 }
 function osNumBr(v){ v=String(v||'').replace(/[^0-9,.-]/g,''); if(v.indexOf(',')>=0) v=v.replace(/\./g,'').replace(',','.'); return parseFloat(v)||0; }
 var AGP_CAMPOS=['sexo','rg','rg_org','cnh','cnh_uf','cep','end','num','compl','bairro','cidade','email'];
+function agpDobra(abrir){
+  var c=agG('agp-corpo'), ab = abrir===undefined ? c.style.display==='none' : abrir;
+  c.style.display=ab?'block':'none'; agG('agp-fechado').style.display=ab?'none':'block';
+  agG('agp-leg').classList.toggle('aberta',ab); agpQtd();
+}
+function agpQtd(){
+  var n=AGP_CAMPOS.filter(function(k){ return (agG('agp_'+k).value||'').trim(); }).length, el=agG('agp-qtd');
+  if(el) el.textContent = n ? '— '+n+' campo(s) preenchido(s)' : '— vazio';
+}
+function agSalvoBox(html){ var b=agG('ag-salvo'); if(!b) return; b.innerHTML = html ? '<div class="ag-salvo"><span class="x" title="Fechar" onclick="agSalvoBox(\'\')">✕</span>'+html+'</div>' : ''; }
 function agExtraDados(d){
   d.data_protocolo=agG('ag_dprot').value; d.data_vencimento=agG('ag_dvenc').value; d.orgao=agG('ag_orgao').value;
   AGP_CAMPOS.forEach(function(k){ d['cli_'+k]=agG('agp_'+k).value; });
@@ -3613,7 +3651,7 @@ function agAcBuscar(el){
           var p=AG_AC.l[Number(it.getAttribute('data-agi'))]||{};
           agG('ag_cli').value=p.nome||''; agG('ag_cpf').value=p.cpf||''; if(p.cel) agG('ag_tel').value=p.cel;
           var mp={rg:p.rg,rg_org:p.rg_org,cnh:p.cnh,cep:p.cep,end:p.rua||p.end,num:p.num,compl:p.compl,bairro:p.bairro,cidade:p.cidade,email:p.email};
-          Object.keys(mp).forEach(function(k){ if(mp[k]&&!agG('agp_'+k).value) agG('agp_'+k).value=mp[k]; });
+          Object.keys(mp).forEach(function(k){ if(mp[k]&&!agG('agp_'+k).value) agG('agp_'+k).value=mp[k]; }); agpQtd();
           drop.classList.remove('open'); showAlert('✓ Cliente carregado: '+(p.nome||''),'ok'); });
       });
       drop.classList.add('open');
@@ -3629,7 +3667,7 @@ function agEditar(id){
   agG('ag_cpf').value=r.cliente_cpf||''; agG('ag_placa').value=r.placa||''; agG('ag_valor').value=''; agG('ag_entrada').value=''; agG('ag_vinc').value='';
   agOsBox(r.os_numero||null);
   agG('ag_dprot').value=r.data_protocolo||''; agG('ag_dvenc').value=r.data_vencimento||''; agG('ag_orgao').value=r.orgao||'';
-  AGP_CAMPOS.forEach(function(k){ agG('agp_'+k).value=r['cli_'+k]||''; });
+  AGP_CAMPOS.forEach(function(k){ agG('agp_'+k).value=r['cli_'+k]||''; }); agpDobra(false); agSalvoBox('');
   AG.aits=(r.aits||[]).slice(); agAitDesenha();
   AG.assin={token:r.assinatura_token||'', url:r.assinatura_url||'', status:r.assinatura_status||''}; agAssinBox();
   agG('ag_pesq').checked=!!r.pesq_auto; agG('ag_pesq_freq').value=r.pesq_freq||'semanal'; agG('ag_pesq_prox').value=r.pesq_proxima||'';
