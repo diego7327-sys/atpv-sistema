@@ -2933,6 +2933,14 @@ from os_modulo import registrar as _registrar_os
 if DATABASE_URL:
     _registrar_os(app, db, login_required)
 
+# ── ALFA: assistente do escritório (só consulta) ──────────────
+try:
+    from alfa import registrar as _registrar_alfa
+    if DATABASE_URL:
+        _registrar_alfa(app, db, login_required)
+except Exception as _e_alfa:
+    print("Alfa não carregou: %s" % _e_alfa)
+
 
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", 5000))
