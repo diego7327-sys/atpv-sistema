@@ -3234,7 +3234,6 @@ function osSimTexto(){
   t.push('Valor: *'+osR(SIM.valor)+'*','');
   l.forEach(function(x){ t.push('*'+x.n+'x* de *'+osR(x.parcela)+'* — total a pagar: *'+osR(x.total)+'*'); });
   t.push('','_Simulação de '+osSimHoje()+', sujeita à aprovação do cartão._');
-  var fone=(emp.empresa_fone||'(62) 99110-1506').split('·')[0].trim(); t.push('Dúvidas: '+fone);
   return t.join('\n');
 }
 function osSimDocHtml(){
