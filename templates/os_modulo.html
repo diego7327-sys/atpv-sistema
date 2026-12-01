@@ -334,8 +334,10 @@ input[type=date].os-dt,.fg input[type=date]{color-scheme:dark}
     <div class="fb-title">💳 Simulador de parcelamento no cartão <span id="sim-maq" class="os-small" style="text-transform:none;letter-spacing:0"></span></div>
     <div class="os-box sim-topo">
       <div class="fg"><label>Valor a simular (R$)</label><input id="sim-valor" placeholder="1.000,00" inputmode="decimal" oninput="osSimCalc()" style="font-size:20px;font-weight:800;max-width:220px"></div>
-      <div class="fg"><label>Retorno</label><div id="sim-ret" class="os-vei-fin"></div></div>
-      <div class="fg"><label>Nota fiscal</label><select id="sim-nf" onchange="osSimCalc()" style="max-width:280px"><option value="embutida">Embutir 12% da nota</option><option value="somada">Somar 12% por fora</option><option value="nao">Sem nota</option></select></div>
+      <div class="fg"><label>Retorno</label><div id="sim-ret" style="font-size:20px;font-weight:800;color:var(--acc);font-family:var(--mono);padding:6px 0">R6</div></div>
+      <div class="fg"><label>Imposto da nota (%) <span id="sim-nf-quando" style="font-weight:400;text-transform:none"></span></label>
+        <div style="display:flex;gap:6px;align-items:center"><input id="sim-nf-pct" inputmode="decimal" style="font-size:20px;font-weight:800;width:90px;text-align:center" oninput="osSimCalc()">
+        <button type="button" class="os-b pri" id="sim-nf-salvar" style="display:none" onclick="osSimNfSalvar()">Salvar %</button></div></div>
     </div>
     <div class="table-wrap"><table class="sim-tab"><thead><tr><th>Parcelas</th><th style="text-align:right">Total (maquininha)</th><th style="text-align:right" class="sim-nfc">Nota</th><th style="text-align:right">Total a cobrar</th><th style="text-align:right">Valor da parcela</th><th style="text-align:right">Digitar na maquininha</th></tr></thead>
       <tbody id="sim-tbody"></tbody></table></div>
@@ -3163,19 +3165,20 @@ function osSimAbrir(){
   osApi('/api/config').then(function(c){
     try{ SIM.cfg=JSON.parse(c.sim_parc||'{}'); }catch(e){ SIM.cfg={}; }
     var t=SIM.cfg.taxas||{}, rs=Object.keys(t).filter(function(k){ return (t[k]||[]).length; }).sort();
-    if(!SIM.ret || rs.indexOf(SIM.ret)<0) SIM.ret = rs.indexOf(SIM.cfg.retorno_padrao)>=0 ? SIM.cfg.retorno_padrao : rs[0];
-    osE('sim-ret').innerHTML=rs.map(function(r){ return '<button type="button" class="'+(r===SIM.ret?'on':'')+'" onclick="SIM.ret=\''+r+'\';osSimAbrir()">'+osEsc(r)+'</button>'; }).join('');
+    SIM.ret = rs.indexOf(SIM.cfg.retorno_padrao||'R6')>=0 ? (SIM.cfg.retorno_padrao||'R6') : rs[0];
+    osE('sim-ret').textContent=SIM.ret||'—';
     osE('sim-maq').textContent='— '+(SIM.cfg.maquininha||'')+(SIM.cfg.bandeira?' · '+SIM.cfg.bandeira:'');
-    var pct=osN(Number(SIM.cfg.nf_pct||12)).replace(',00',''), nf=osE('sim-nf');
-    if(!nf.dataset.ok){ nf.value=SIM.cfg.nf_modo||'embutida'; nf.dataset.ok='1'; }
-    nf.options[0].text='Embutir '+pct+'% da nota (dentro do total)'; nf.options[1].text='Somar '+pct+'% da nota por fora';
+    var ip=osE('sim-nf-pct'); ip.value=String(SIM.cfg.nf_pct!=null?SIM.cfg.nf_pct:12).replace('.',',');
+    ip.readOnly=!osAdm(); osE('sim-nf-salvar').style.display=osAdm()?'':'none';
+    osE('sim-nf-quando').textContent=SIM.cfg.nf_atualizado?'(desde '+SIM.cfg.nf_atualizado+')':'';
     if(osAdm()) osSimCfgTela();
     osSimCalc();
   }).catch(osErr);
 }
 function osSimCalc(){
   if(!SIM.cfg) return;
-  var V=osSimNum(osE('sim-valor').value), tx=(SIM.cfg.taxas||{})[SIM.ret]||[], pct=Number(SIM.cfg.nf_pct||12)/100, modo=osE('sim-nf').value;
+  var V=osSimNum(osE('sim-valor').value), tx=(SIM.cfg.taxas||{})[SIM.ret]||[], pct=osSimNum(osE('sim-nf-pct').value)/100, modo=pct>0?'embutida':'nao';
+  if(pct>=0.9){ osE('sim-tbody').innerHTML='<tr><td colspan="6" class="os-vazio">% da nota inválido.</td></tr>'; return; }
   document.querySelectorAll('.sim-nfc').forEach(function(el){ el.style.display=modo==='nao'?'none':''; });
   if(!V){ osE('sim-tbody').innerHTML='<tr><td colspan="6" class="os-vazio">Digite o valor a simular.</td></tr>'; osE('sim-expl').innerHTML=''; return; }
   var h='';
@@ -3192,8 +3195,15 @@ function osSimCalc(){
   osE('sim-tbody').innerHTML=h||'<tr><td colspan="6" class="os-vazio">Sem taxas cadastradas para '+osEsc(SIM.ret||'')+'.</td></tr>';
   var p100=osN(pct*100).replace(',00','');
   osE('sim-expl').innerHTML='<b>Total (maquininha)</b> = o que a maquininha cobra no '+osEsc(SIM.ret||'')+' para você receber '+osR(V)+' (igual à tela da '+osEsc(SIM.cfg.maquininha||'maquininha')+'). '+
-    (modo==='embutida'?'<b>Total a cobrar</b> = total ÷ (1 − '+p100+'%): os '+p100+'% da nota ficam dentro do valor cobrado. ':modo==='somada'?'<b>Total a cobrar</b> = total + '+p100+'%. ':'')+
-    '<b>Digitar na maquininha</b> = o valor que você digita para o cliente pagar exatamente o total a cobrar. Clique numa linha para destacar a opção do cliente.';
+    (modo==='embutida'?'<b>Total a cobrar</b> = total ÷ (1 − '+p100+'%): os '+p100+'% da nota já ficam dentro do valor cobrado. ':'')+
+    '<b>Digitar na maquininha</b> = o valor que você digita'+(modo==='embutida'?' ('+osR(Math.round(V/(1-pct)*100)/100)+')':'')+' e escolhe as parcelas: o cliente paga exatamente o total a cobrar. Clique numa linha para destacar a opção do cliente.';
+}
+function osSimNfSalvar(){
+  var v=osSimNum(osE('sim-nf-pct').value);
+  if(!(v>=0 && v<90)){ osMsg('Digite o % do imposto (ex.: 12 ou 15).','err'); return; }
+  var c=Object.assign({}, SIM.cfg||{}); c.nf_pct=v; c.nf_modo='embutida';
+  var d=new Date(); c.nf_atualizado=('0'+d.getDate()).slice(-2)+'/'+('0'+(d.getMonth()+1)).slice(-2)+'/'+d.getFullYear();
+  osApi('/api/config','POST',{sim_parc:JSON.stringify(c)}).then(function(){ osMsg('✓ Imposto da nota agora é '+osN(v).replace(',00','')+'%'); osE('sim-cfg').innerHTML=''; osSimAbrir(); }).catch(osErr);
 }
 function osSimCfgTela(){
   var c=SIM.cfg||{}, t=c.taxas||{}, box=osE('sim-cfg'); box.style.display='';
@@ -3201,7 +3211,7 @@ function osSimCfgTela(){
   var lin=function(k){ return (t[k]||[]).map(function(x){ return String(x).replace('.',','); }).join('; '); };
   box.innerHTML='<details><summary style="cursor:pointer;font-weight:700">⚙ Taxas da maquininha (só o administrador vê)</summary>'+
     '<p class="cfg-note">Taxa em % por nº de parcelas (1x, 2x, 3x…), separadas por ponto e vírgula. Vieram das telas da LISTO (Visa, crédito, custo cliente). Pode criar outro retorno (ex.: R3) numa linha nova.</p>'+
-    '<div class="g3"><div class="fg"><label>Maquininha</label><input id="simc-maq" value="'+osEsc(c.maquininha||'')+'"></div><div class="fg"><label>Bandeira / tipo</label><input id="simc-band" value="'+osEsc(c.bandeira||'')+'"></div><div class="fg"><label>% da nota fiscal</label><input id="simc-nf" value="'+osEsc(String(c.nf_pct||12).replace('.',','))+'"></div></div>'+
+    '<div class="g2"><div class="fg"><label>Maquininha</label><input id="simc-maq" value="'+osEsc(c.maquininha||'')+'"></div><div class="fg"><label>Bandeira / tipo</label><input id="simc-band" value="'+osEsc(c.bandeira||'')+'"></div></div>'+
     '<div class="fg"><label>Taxas por retorno (uma linha por retorno — ex.: R6: 10,0873; 11,183; …)</label><textarea id="simc-tx" rows="5" style="width:100%;font-family:var(--mono);font-size:12px">'+
       osEsc(Object.keys(t).sort().map(function(k){ return k+': '+lin(k); }).join('\n'))+'</textarea></div>'+
     '<div class="g3"><div class="fg"><label>Retorno que abre marcado</label><input id="simc-pad" value="'+osEsc(c.retorno_padrao||'')+'"></div></div>'+
@@ -3217,8 +3227,8 @@ function osSimCfgSalvar(){
   });
   if(erro){ osMsg(erro,'err'); return; }
   if(!Object.keys(tx).length){ osMsg('Informe pelo menos um retorno com taxas.','err'); return; }
-  var c={maquininha:osE('simc-maq').value.trim(), bandeira:osE('simc-band').value.trim(), nf_pct:osSimNum(osE('simc-nf').value)||12,
-         nf_modo:(SIM.cfg&&SIM.cfg.nf_modo)||'embutida', retorno_padrao:osE('simc-pad').value.trim().toUpperCase(), taxas:tx};
+  var c=Object.assign({}, SIM.cfg||{}, {maquininha:osE('simc-maq').value.trim(), bandeira:osE('simc-band').value.trim(),
+         retorno_padrao:osE('simc-pad').value.trim().toUpperCase()||'R6', taxas:tx});
   osApi('/api/config','POST',{sim_parc:JSON.stringify(c)}).then(function(){ osMsg('✓ Taxas salvas'); osE('sim-cfg').innerHTML=''; osSimAbrir(); }).catch(osErr);
 }
 
