@@ -364,7 +364,10 @@ input[type=date].os-dt,.fg input[type=date]{color-scheme:dark}
     <div class="os-box" id="sim-os" style="border-left:4px solid var(--acc)">
       <h4 style="margin:0 0 4px">🧾 Cliente aceitou? Gerar a Ordem de Serviço</h4>
       <p class="os-small" style="margin:0 0 10px">Clique na linha das parcelas que o cliente escolheu, preencha os dados e gere. A OS já sai com os débitos, o parcelamento no cartão e o <b>valor da nota fiscal</b> calculado — pronta para emitir.</p>
-      <div id="sim-os-op" class="os-small" style="margin-bottom:8px"></div>
+      <div style="display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap;margin-bottom:8px">
+        <div class="fg" style="margin:0;width:170px"><label>Parcelas escolhidas</label><input id="simo-parc" inputmode="numeric" maxlength="2" placeholder="Ex.: 10" style="font-size:20px;font-weight:800;text-align:center" oninput="osSimParcDigitada(this)"></div>
+        <div id="sim-os-op" class="os-small" style="padding-bottom:10px"></div>
+      </div>
       <div class="g3">
         <div class="fg"><label>CPF / CNPJ</label><input id="simo-cpf" placeholder="000.000.000-00" onblur="osSimCliBusca()"></div>
         <div class="fg"><label>Placa</label><input id="simo-placa" placeholder="ABC1D23" style="text-transform:uppercase"></div>
@@ -3361,9 +3364,18 @@ function osSimImprimir(){
 }
 function osSimOpTxt(){
   var el=osE('sim-os-op'); if(!el) return;
+  var ip=osE('simo-parc'); if(ip && document.activeElement!==ip) ip.value=SIM.sel?String(SIM.sel):'';
   var x=(SIM.linhas||[]).filter(function(l){ return l.n===SIM.sel; })[0];
   el.innerHTML = x ? '<b style="color:var(--acc)">Opção escolhida: '+x.n+'x de '+osR(x.parcela)+' — total '+osR(x.total)+'</b> (valor simulado '+osR(SIM.valor)+')'
-                   : '<span style="color:var(--warn)">⚠ Clique na parcela que o cliente escolheu — na tabela de cima ou no papel do cliente.</span>';
+                   : '<span style="color:var(--warn)">⚠ Digite ao lado quantas parcelas o cliente escolheu, ou clique na parcela (tabela de cima ou papel do cliente).</span>';
+}
+function osSimParcDigitada(el){
+  var n=Number(el.value.replace(/\D/g,'')); el.value=n?String(n):'';
+  if(!n){ SIM.sel=null; osSimCalc(); return; }
+  var max=(SIM.linhas||[]).length;
+  if(n>12 && !osE('sim-mais12').checked && n<=18){ osE('sim-mais12').checked=true; }
+  SIM.sel=n; osSimCalc();
+  if(!(SIM.linhas||[]).some(function(x){ return x.n===n; })) osE('sim-os-op').innerHTML='<span style="color:var(--red)">Não tem opção de '+n+'x (vai até '+(osE('sim-mais12').checked?18:12)+'x).</span>';
 }
 function osSimCliBusca(){
   var d=(osE('simo-cpf').value||'').replace(/\D/g,''); if(d.length!==11&&d.length!==14) return;
