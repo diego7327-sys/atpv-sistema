@@ -3831,3 +3831,4 @@ function osNfCritSalvar(){ var r=document.querySelector('input[name=osf-nfc]:che
 function osNumIni(){ osApi('/api/os-config','POST',{os_numero_inicial:osE('osf-numini').value}).then(function(){ osMsg('✓ Numeração salva.'); osFinCads(); }).catch(osErr); }
 </script>
 {% endraw %}
+<script src="/static/auto_preenche.js"></script>
