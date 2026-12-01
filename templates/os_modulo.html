@@ -2170,6 +2170,14 @@ var OS_REQS=[
   {id:'resid', nome:'Declaração de residência', sub:'Anexo I da Portaria 122/2015', campos:[]},
   {id:'copia', nome:'Cópia de processo — suspensão de CNH', sub:'Requerimento de usuário à CPASCNH (envio para diego7327@hotmail.com)',
    campos:[['email','E-mail do interessado'],['registro','Nº de registro da CNH'],['processo','Nº do processo'],['auto','Nº do auto (opcional)']]},
+  {id:'defesa', nome:'Requerimento de defesa / recurso', sub:'Defesa prévia, recurso de infração ou suspensão/cassação da CNH (petição anexa)',
+   checks:[['d1','Defesa prévia / de autuação'],['d2','Recurso de infração'],['d3','Suspensão do direito de dirigir / cassação da CNH'],['p1','Proprietário / requerente'],['p2','Condutor / requerente']],
+   campos:[['auto','Nº do auto de infração / processo (opcional)'],['fund','Fundamentos (vazio = "conforme petição anexa")','area']]},
+  {id:'renach', nome:'Gerência de RENAVAM / RENACH', sub:'Requerimento de serviço com motivação (CPB art. 342)',
+   campos:[['serv','Serviço requerido *'],['espec','Especificação (ou "anexa — PA2")'],['mot','Motivação do requerimento *','area']]},
+  {id:'segvia', nome:'2ª via de CRV / CRLV', sub:'Anexo único — requerimento à Gerência de Veículos / Vapt Vupt / CIRETRAN', vei:true,
+   checks:[['crv','CRV — Certificado de Registro de Veículo',true],['crlv','CRLV — Certificado de Registro e Licenciamento']],
+   campos:[['ciretran','CIRETRAN / unidade de (opcional)'],['natural','Naturalidade (opcional)'],['razoes','Razão(ões) da 2ª via *','area']]},
   {id:'proc', nome:'Procuração (serviços)', sub:'DETRAN, JARI, DNIT, GOINFRA, PRF, SMT, SEFAZ e CIRETRANs + termo de endereço', vei:true,
    campos:[['servicos','Serviços de (digite) *']]}
 ];
@@ -2192,7 +2200,7 @@ function osReqAbrir(id){
   var m=OS_REQS.filter(function(x){ return x.id===id; })[0], c=(OS.atual.cliente||{});
   var h='<p class="os-small" style="margin:-4px 0 12px">'+osEsc(m.sub)+'</p>';
   if(m.checks) h+='<div class="fg"><label>Marque</label><div style="display:flex;gap:16px;flex-wrap:wrap">'+m.checks.map(function(k){
-      return '<label class="os-chk" style="margin:0"><input type="checkbox" id="rq-'+k[0]+'"> '+osEsc(k[1])+'</label>'; }).join('')+'</div></div>';
+      return '<label class="os-chk" style="margin:0"><input type="checkbox" id="rq-'+k[0]+'"'+(k[2]?' checked':'')+'> '+osEsc(k[1])+'</label>'; }).join('')+'</div></div>';
   m.campos.forEach(function(k){
     var val=k[0]==='email'?(c.email||''):'';
     h+='<div class="fg"><label>'+osEsc(k[1])+'</label>'+(k[2]==='area'?'<textarea class="os-ta" id="rq-'+k[0]+'" style="min-height:70px"></textarea>':'<input id="rq-'+k[0]+'" value="'+osEsc(val)+'" style="text-transform:uppercase">')+'</div>';
@@ -2228,6 +2236,11 @@ function osReqGerar(id, modo){
   if(id==='proc' && !C.servicos){ osMsg('Digite os serviços da procuração.','err'); osE('rq-servicos').focus(); return; }
   if(id==='leilao' && !C.mot){ osMsg('Digite o motivo da solicitação.','err'); osE('rq-mot').focus(); return; }
   if(id==='gerencia' && !C.mot1){ osMsg('Digite o motivo da solicitação.','err'); osE('rq-mot1').focus(); return; }
+  if(id==='defesa' && !(C.d1||C.d2||C.d3)){ osMsg('Marque o tipo: defesa prévia, recurso ou suspensão/cassação.','err'); return; }
+  if(id==='renach' && !C.serv){ osMsg('Digite o serviço requerido.','err'); osE('rq-serv').focus(); return; }
+  if(id==='renach' && !C.mot){ osMsg('Digite a motivação do requerimento.','err'); osE('rq-mot').focus(); return; }
+  if(id==='segvia' && !(C.crv||C.crlv)){ osMsg('Marque CRV ou CRLV.','err'); return; }
+  if(id==='segvia' && !C.razoes){ osMsg('Digite a razão da 2ª via.','err'); osE('rq-razoes').focus(); return; }
   if(id==='copia' && !C.registro && !C.processo){ osMsg('Informe o nº de registro da CNH ou o nº do processo.','err'); osE('rq-registro').focus(); return; }
   if(!window.jspdf){ osMsg('Gerador de PDF ainda carregando, tente de novo em instantes.','err'); return; }
   var D=osReqDados(); D.carimbo=osE('rq-carimbo').checked;
@@ -2822,9 +2835,45 @@ var OS_REQ_PDF={
       ', a ser enviada para o e-mail **diego7327@hotmail.com**.',{esp:3});
     rqPar(S,'Responsabilizo-me, sob as penas da Lei Civil e Penal, pela presente requisição. Nestes termos, pede deferimento.',{esp:6});
     rqData(S,D); rqFim(S,D,D.nome,'Interessado(a) · CPF '+(D.doc||'__________'),RQ_ATESTO_REQ);
-    rqTitulo(S,'OBSERVAÇÕES IMPORTANTES');
-    rqLista(S,['Caso necessário, anexar cópia de toda a documentação que deu causa à solicitação e/ou que seja importante para a apreciação do pedido;',
-      'Autuar o processo no Protocolo Geral do DETRAN/GO ou CIRETRAN;','Todos os campos deverão ser devidamente preenchidos, sob pena de recusa do requerimento.'],{sz:8.8,nums:['a)','b)','c)']});
+    rqRodape(S);
+  },
+  defesa:function(S,D,C){
+    rqTopo(S,RQ_ORG,'REQUERIMENTO DE DEFESA / RECURSO',null);
+    rqChecks(S,[['Defesa prévia / de autuação',C.d1],['Recurso de infração',C.d2],['Suspensão do direito de dirigir / cassação da CNH',C.d3]],'Tipo:');
+    rqPar(S,'O(A) requerente abaixo qualificado(a), amparado(a) na **Lei nº 9.503, de 23 de setembro de 1997**, que instituiu o Código de Trânsito Brasileiro, vem apresentar defesa ou recurso, com os fundamentos expostos no presente formulário ou na petição anexa.',{esp:4});
+    rqChecks(S,[['Proprietário / requerente',C.p1],['Condutor / requerente',C.p2]],'Qualidade:');
+    rqCard(S,'REQUERENTE',[rqTxtPessoa(D)]);
+    if(D.placa) rqCard(S,'VEÍCULO',[rqTxtVeiculo(D)]);
+    if(C.auto){ rqTitulo(S,'AUTO DE INFRAÇÃO / PROCESSO'); rqPar(S,'**'+C.auto+'**',{nj:true,esp:3}); }
+    rqTitulo(S,'FUNDAMENTOS'); rqPar(S,C.fund?'**'+C.fund+'**':'Conforme **petição anexa**, que integra o presente requerimento.',{nj:!!C.fund,esp:3});
+    rqPar(S,'Nestes termos, pede deferimento.',{esp:5});
+    rqData(S,D); rqFim(S,D,D.nome,'Requerente · CPF/CNPJ '+(D.doc||'__________'),RQ_ATESTO_REQ);
+    rqRodape(S);
+  },
+  renach:function(S,D,C){
+    rqTopo(S,RQ_ORG,'REQUERIMENTO','À Gerência de RENAVAM / RENACH');
+    rqCard(S,'INTERESSADO(A)',[rqTxtPessoa(D)]);
+    if(D.placa) rqCard(S,'VEÍCULO',[rqTxtVeiculo(D)]);
+    rqTitulo(S,'SERVIÇO REQUERIDO'); rqPar(S,'Solicita dessa Gerência de RENAVAM/RENACH: **'+C.serv+'**',{nj:true,esp:2});
+    if(C.espec) rqPar(S,'Especificação: **'+C.espec+'**',{nj:true,esp:2});
+    rqTitulo(S,'MOTIVAÇÃO DO REQUERIMENTO'); rqPar(S,'**'+C.mot+'**',{nj:true,esp:3});
+    rqPar(S,'Responsabilizo-me, sob as penas da lei civil e criminal, pela presente requisição. Nestes termos, atestando serem verdadeiras as afirmações acima (CPB, art. 342), pede deferimento.',{esp:5});
+    rqData(S,D); rqFim(S,D,D.nome,'Requerente (ou seu procurador)',RQ_ATESTO_REQ);
+    rqRodape(S);
+  },
+  segvia:function(S,D,C){
+    rqTopo(S,RQ_ORG,'REQUERIMENTO','Anexo único — 2ª via de documento do veículo');
+    rqPar(S,'À Gerência de Veículos / Gerência de Atendimento Regional / Unidade Vapt Vupt / CIRETRAN de '+(C.ciretran?'**'+C.ciretran+'**':'______________________________')+'.',{esp:4,nj:true});
+    var end=[D.end,D.num?'nº '+D.num:'',D.compl,D.bairro].filter(Boolean).join(', ');
+    rqPar(S,'Eu, '+rqB(D.nome,40)+(C.natural?', natural de **'+C.natural+'**':'')+', portador(a) da C.I. nº '+rqB(D.rg)+', inscrito(a) no CPF/CNPJ sob o nº '+rqB(D.doc)+
+      ', residente e domiciliado(a) à '+(end?'**'+end+'**':Array(40).join('_'))+', '+(D.mun?'**'+D.mun+(D.uf?'/'+D.uf:'')+'**':'__________')+', CEP '+rqB(D.cep,12)+', proprietário(a) do veículo:',{esp:3});
+    rqCard(S,'VEÍCULO',[rqTxtVeiculo(D)]);
+    rqPar(S,'vem, respeitosamente, à presença de V.Sª. solicitar a expedição da **2ª via** do:',{esp:2});
+    rqChecks(S,[['CRV — Certificado de Registro de Veículo',C.crv],['CRLV — Certificado de Registro e Licenciamento de Veículo',C.crlv]]);
+    rqPar(S,'do citado veículo, assumindo civil e criminalmente a responsabilidade pela presente solicitação, pela(s) seguinte(s) razão(ões):',{esp:2});
+    rqPar(S,'**'+C.razoes+'**',{nj:true,esp:3});
+    rqPar(S,'Nestes termos, pede e espera deferimento.',{esp:5});
+    rqData(S,D); rqFim(S,D,D.nome,'Requerente · CPF/CNPJ '+(D.doc||'__________'),RQ_ATESTO_REQ);
     rqRodape(S);
   },
   proc:function(S,D,C){
