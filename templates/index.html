@@ -169,8 +169,13 @@ tr:hover td{background:var(--surf2)}
 ::-webkit-scrollbar-thumb{background:var(--bord);border-radius:3px}
 @media(max-width:900px){.app{grid-template-columns:1fr}.modbtn{padding:12px 13px;font-size:12px}.left{max-height:none;position:static;border-right:none;border-bottom:1px solid var(--bord)}.g2,.g3{grid-template-columns:1fr}}
 /* ── AGENDA DE PRAZOS ── */
-.ag-wrap{display:grid;grid-template-columns:380px 1fr;gap:16px;align-items:start}
+.ag-wrap{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:16px;align-items:start}
+@media(max-width:1350px){.ag-wrap{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
 @media(max-width:1000px){.ag-wrap{grid-template-columns:1fr}}
+/* formulário de Recursos: blocos lado a lado (2 colunas) quando a tela é larga — menos rolagem */
+.ags-cols{column-count:2;column-gap:14px}
+.ags-cols>.ags{break-inside:avoid;page-break-inside:avoid;display:inline-block;width:100%;vertical-align:top}
+@media(max-width:1350px){.ags-cols{column-count:1}}
 .ag-card{background:var(--surf);border:1px solid var(--bord);border-radius:12px;padding:16px}
 .ag-drop{border:2px dashed rgba(0,153,255,.45);border-radius:9px;padding:12px;text-align:center;background:rgba(0,153,255,.06);cursor:pointer;font-size:12px;color:var(--acc2);line-height:1.5}
 .ag-drop.on{background:rgba(0,153,255,.15);border-color:var(--acc2)}
@@ -218,10 +223,10 @@ tr:hover td{background:var(--surf2)}
 .ag-calhead b{font-size:15px;text-transform:capitalize}
 .ag-cal{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
 .ag-dow{text-align:center;font-size:10px;color:var(--mut);padding:4px 0;font-weight:600;text-transform:uppercase}
-.ag-day{min-height:58px;border:1px solid var(--bord);border-radius:7px;padding:5px;cursor:pointer;background:var(--surf2);display:flex;flex-direction:column;justify-content:space-between}
+.ag-day{min-height:40px;border:1px solid var(--bord);border-radius:6px;padding:3px 5px;cursor:pointer;background:var(--surf2);display:flex;flex-direction:column;justify-content:space-between}
 .ag-day:hover{border-color:var(--acc2)}
 .ag-day .n{font-size:12px;font-weight:600}
-.ag-day .c{font-size:12px;font-weight:700;border-radius:5px;padding:1px 6px;align-self:flex-end;font-family:var(--mono)}
+.ag-day .c{font-size:11px;font-weight:700;border-radius:5px;padding:0 5px;align-self:flex-end;font-family:var(--mono)}
 .ag-day.g .c{background:rgba(0,212,170,.18);color:var(--acc)}
 .ag-day.y{border-color:rgba(255,165,2,.5)}.ag-day.y .c{background:rgba(255,165,2,.18);color:var(--warn)}
 .ag-day.r{border-color:rgba(255,71,87,.6)}.ag-day.r .c{background:rgba(255,71,87,.2);color:var(--red)}
@@ -795,6 +800,7 @@ tr:hover td{background:var(--surf2)}
         <div class="ag-drop" id="ag-drop" onclick="document.getElementById('ag-arq').click()">📄 <b>Arraste aqui: OS do BitDesp, consultas do DETRAN, CNH digital e comprovante de endereço</b> (PDF ou foto)<br>pode soltar vários de uma vez — preenche cliente, CPF, CNH, RG, endereço, processo, autos e prazo sozinho</div>
         <input type="file" id="ag-arq" accept="application/pdf,image/*" multiple style="display:none" onchange="agImportar(this.files);this.value=''">
         <div id="ag-imp"></div>
+        <div class="ags-cols">
         <div class="ags ags-c2">
           <div class="ags-h"><span class="ags-n">1</span>Cliente</div>
         <div class="fg"><label>Cliente (proprietário / condutor)</label><input id="ag_cli" placeholder="Digite nome ou CPF para buscar no cadastro..." autocomplete="off" oninput="agAcBuscar(this)"><div class="ac-drop" id="ac-ag_cli"></div></div>
@@ -932,6 +938,7 @@ tr:hover td{background:var(--surf2)}
         <div class="fg"><label>Quem avisar nesse dia</label>
           <select id="ag_quem"><option value="cli">Cliente</option><option value="resp">Responsável (despachante parceiro)</option><option value="ambos">Os dois</option><option value="nin">Ninguém — só conferir</option></select></div>
         </div>
+        </div><!-- /ags-cols -->
         <input type="hidden" id="ag_id">
         <div style="margin-top:14px;display:flex;gap:8px">
           <button class="btn-main" id="ag-salvar" onclick="agSalvar()">Salvar processo</button>
