@@ -360,6 +360,28 @@ input[type=date].os-dt,.fg input[type=date]{color-scheme:dark}
       </div>
       <div id="sim-previa" style="margin-top:12px"></div>
     </div>
+    <div class="os-box" id="sim-os" style="border-left:4px solid var(--acc)">
+      <h4 style="margin:0 0 4px">🧾 Cliente aceitou? Gerar a Ordem de Serviço</h4>
+      <p class="os-small" style="margin:0 0 10px">Clique na linha das parcelas que o cliente escolheu, preencha os dados e gere. A OS já sai com os débitos, o parcelamento no cartão e o <b>valor da nota fiscal</b> calculado — pronta para emitir.</p>
+      <div id="sim-os-op" class="os-small" style="margin-bottom:8px"></div>
+      <div class="g3">
+        <div class="fg"><label>CPF / CNPJ</label><input id="simo-cpf" placeholder="000.000.000-00" onblur="osSimCliBusca()"></div>
+        <div class="fg"><label>Placa</label><input id="simo-placa" placeholder="ABC1D23" style="text-transform:uppercase"></div>
+        <div class="fg"><label>Honorário incluso no valor (R$) <span style="font-weight:400;text-transform:none">— se tiver</span></label><input id="simo-hon" placeholder="0,00" inputmode="decimal"></div>
+      </div>
+      <div class="os-small" style="margin:-4px 0 8px">Nome e WhatsApp: os do quadro “Para o cliente” acima.</div>
+      <div class="g3">
+        <div class="fg"><label>CEP</label><input id="simo-cep" placeholder="00000-000" oninput="osSimCep(this)"></div>
+        <div class="fg" style="grid-column:span 2"><label>Endereço (rua / avenida)</label><input id="simo-end"></div>
+      </div>
+      <div class="g3">
+        <div class="fg"><label>Nº</label><input id="simo-num"></div>
+        <div class="fg"><label>Complemento</label><input id="simo-compl" placeholder="Qd, Lt, Apto..."></div>
+        <div class="fg"><label>Bairro</label><input id="simo-bairro"></div>
+      </div>
+      <div class="g3"><div class="fg"><label>Cidade / UF</label><input id="simo-cidade" placeholder="ANÁPOLIS/GO"></div></div>
+      <button type="button" class="os-b pri" id="simo-btn" onclick="osSimGerarOS()">🧾 Gerar Ordem de Serviço</button>
+    </div>
     <div id="sim-cfg" class="os-box" style="display:none"></div>
   </div>
 
@@ -3264,7 +3286,7 @@ function osSimCalc(){
        '<td style="text-align:right" class="pc">'+n+'x '+osR(parc)+'</td><td style="text-align:right">'+osR(dig)+'</td></tr>';
   });
   osE('sim-tbody').innerHTML=h||'<tr><td colspan="6" class="os-vazio">Sem taxas cadastradas para '+osEsc(SIM.ret||'')+'.</td></tr>';
-  osSimPrevia();
+  osSimPrevia(); osSimOpTxt();
   var p100=osN(pct*100).replace(',00','');
   osE('sim-expl').innerHTML='<b>Total (maquininha)</b> = o que a maquininha cobra no '+osEsc(SIM.ret||'')+' para você receber '+osR(V)+' (igual à tela da '+osEsc(SIM.cfg.maquininha||'maquininha')+'). '+
     (modo==='embutida'?'<b>Total a cobrar</b> = total ÷ (1 − '+p100+'%): os '+p100+'% da nota já ficam dentro do valor cobrado. ':'')+
@@ -3329,6 +3351,49 @@ function osSimImprimir(){
     '.nao-imp{text-align:center;padding:10px}.nao-imp button{font-size:15px;padding:8px 22px;cursor:pointer}</style></head><body>'+
     '<div class="nao-imp"><button onclick="window.print()">🖨 Imprimir / salvar PDF</button></div>'+osSimDocHtml()+'</body></html>');
   w.document.close();
+}
+function osSimOpTxt(){
+  var el=osE('sim-os-op'); if(!el) return;
+  var x=(SIM.linhas||[]).filter(function(l){ return l.n===SIM.sel; })[0];
+  el.innerHTML = x ? '<b style="color:var(--acc)">Opção escolhida: '+x.n+'x de '+osR(x.parcela)+' — total '+osR(x.total)+'</b> (valor simulado '+osR(SIM.valor)+')'
+                   : '<span style="color:var(--warn)">⚠ Clique na linha das parcelas que o cliente escolheu.</span>';
+}
+function osSimCliBusca(){
+  var d=(osE('simo-cpf').value||'').replace(/\D/g,''); if(d.length!==11&&d.length!==14) return;
+  osApi('/api/pessoas?q='+d).then(function(l){
+    var p=(l||[]).filter(function(x){ return (x.cpf||'').replace(/\D/g,'')===d; })[0]; if(!p) return;
+    var set=function(id,v){ if(v && !osE(id).value) osE(id).value=v; };
+    set('sim-cli-nome',p.nome); set('sim-cli-tel',p.cel); set('simo-cep',p.cep); set('simo-end',p.rua||p.end); set('simo-num',p.num);
+    set('simo-compl',p.compl); set('simo-bairro',p.bairro); set('simo-cidade',p.cidade);
+    osMsg('✓ Cliente já cadastrado: '+(p.nome||'')); osSimPrevia();
+  }).catch(function(){});
+}
+function osSimCep(el){
+  var d=el.value.replace(/\D/g,'').slice(0,8); el.value=d.length>5?d.slice(0,5)+'-'+d.slice(5):d; if(d.length!==8) return;
+  fetch('https://viacep.com.br/ws/'+d+'/json/').then(function(r){ return r.json(); }).then(function(v){
+    if(v.erro) return; var set=function(id,x){ if(x && !osE(id).value) osE(id).value=x.toUpperCase(); };
+    set('simo-end',v.logradouro); set('simo-bairro',v.bairro); set('simo-cidade',v.localidade?v.localidade+'/'+v.uf:'');
+  }).catch(function(){});
+}
+function osSimGerarOS(){
+  var x=(SIM.linhas||[]).filter(function(l){ return l.n===SIM.sel; })[0];
+  if(!x){ osMsg('Clique primeiro na linha das parcelas que o cliente escolheu.','err'); return; }
+  var nome=osE('sim-cli-nome').value.trim(); if(!nome){ osMsg('Preencha o nome do cliente (quadro Para o cliente).','err'); osE('sim-cli-nome').focus(); return; }
+  var body={valor:SIM.valor, honorario:dspNum(osE('simo-hon').value), placa:osE('simo-placa').value, ref:osE('sim-cli-ref').value,
+    cliente:{nome:nome, cpf:osE('simo-cpf').value, cel:osE('sim-cli-tel').value, cep:osE('simo-cep').value, end:osE('simo-end').value,
+             num:osE('simo-num').value, compl:osE('simo-compl').value, bairro:osE('simo-bairro').value, cidade:osE('simo-cidade').value}};
+  if(!confirm('Gerar a OS de '+nome+' — '+x.n+'x de '+osR(x.parcela)+' (total '+osR(x.total)+')?')) return;
+  var b=osE('simo-btn'); b.disabled=true; b.textContent='⏳ Gerando…';
+  var num;
+  osApi('/api/os/de-simulacao','POST',body).then(function(r){
+    num=r.numero;
+    return osApi('/api/os/'+num+'/parcelamento','POST',{valor_cartao:x.total, maquininha:(SIM.cfg.maquininha||'LISTO').toUpperCase(), parcelas:x.n,
+      retorno_tipo:SIM.ret||'', hon_no_cartao:true, lancar_recebimento:false});
+  }).then(function(){
+    osMsg('✓ OS '+num+' gerada — '+x.n+'x de '+osR(x.parcela)+'. Quando passar o cartão, lance o recebimento (NSU) na OS.');
+    osAbrir(num,'recebimentos');
+  }).catch(function(e){ osErr(e); if(num) osAbrir(num,'itens'); })
+    .then(function(){ b.disabled=false; b.textContent='🧾 Gerar Ordem de Serviço'; });
 }
 function osSimNfSalvar(){
   var v=osSimNum(osE('sim-nf-pct').value);

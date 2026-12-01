@@ -2336,6 +2336,68 @@ def registrar(app, db, login_required):
             _toca(cur, o['id'])
         return jsonify({"ok": True})
 
+    # ── OS a partir do simulador de parcelamento (cliente aceitou a simulação) ──
+    @app.route("/api/os/de-simulacao", methods=["POST"])
+    @equipe
+    def os_de_simulacao():
+        """Cria cliente (ou completa o cadastro), veículo e a OS com os débitos e o honorário; o parcelamento
+        no cartão é gravado em seguida pela rota /parcelamento (mesmo cálculo da nota fiscal)."""
+        d = request.get_json() or {}
+        c = d.get("cliente") or {}
+        nome = (c.get("nome") or "").strip().upper()
+        doc = _so_dig(c.get("cpf"))
+        placa = re.sub(r'[^A-Z0-9]', '', (d.get("placa") or "").upper())
+        valor, hon = _num(d.get("valor")), _num(d.get("honorario"))
+        if not nome:
+            return jsonify({"erro": "Informe o nome do cliente."}), 400
+        if doc and len(doc) not in (11, 14):
+            return jsonify({"erro": "CPF/CNPJ incompleto."}), 400
+        if valor <= 0:
+            return jsonify({"erro": "Sem valor simulado."}), 400
+        if hon < 0 or hon >= valor:
+            return jsonify({"erro": "O honorário tem que ser menor que o valor simulado."}), 400
+        with db(commit=True) as cur:
+            cid = _cli_achar_criar(cur, nome, doc, c.get("cel") or '',
+                                   extra={"end": c.get("end"), "bairro": c.get("bairro"), "cidade": c.get("cidade"), "cep": c.get("cep")})
+            # completa o que estiver vazio no cadastro (nunca apaga o que já existe)
+            cur.execute("""UPDATE clientes SET
+                             cel = CASE WHEN COALESCE(cel,'') = '' THEN %s ELSE cel END,
+                             endereco = CASE WHEN COALESCE(endereco,'') = '' THEN %s ELSE endereco END,
+                             numero = CASE WHEN COALESCE(numero,'') = '' THEN %s ELSE numero END,
+                             complemento = CASE WHEN COALESCE(complemento,'') = '' THEN %s ELSE complemento END,
+                             bairro = CASE WHEN COALESCE(bairro,'') = '' THEN %s ELSE bairro END,
+                             cidade = CASE WHEN COALESCE(cidade,'') = '' THEN %s ELSE cidade END,
+                             cep = CASE WHEN COALESCE(cep,'') = '' THEN %s ELSE cep END,
+                             atualizado = NOW() WHERE id = %s""",
+                        ((c.get("cel") or '').strip(), (c.get("end") or '').strip().upper(), (c.get("num") or '').strip().upper(),
+                         (c.get("compl") or '').strip().upper(), (c.get("bairro") or '').strip().upper(),
+                         (c.get("cidade") or '').strip().upper(), (c.get("cep") or '').strip(), cid))
+            vid = None
+            if placa:
+                cur.execute("SELECT id FROM veiculos WHERE upper(regexp_replace(placa,'[^A-Za-z0-9]','','g')) = %s LIMIT 1", (placa,))
+                v_ = cur.fetchone()
+                if v_:
+                    vid = v_['id']
+                    cur.execute("UPDATE veiculos SET proprietario_id = COALESCE(proprietario_id, %s) WHERE id = %s", (cid, vid))
+                else:
+                    cur.execute("INSERT INTO veiculos (placa, proprietario_id) VALUES (%s,%s) RETURNING id", (placa, cid))
+                    vid = cur.fetchone()['id']
+            numero = _proximo_numero(cur)
+            ref = (d.get("ref") or "").strip()
+            cur.execute("""INSERT INTO ordens_servico (numero, tipo, cliente_id, veiculo_id, user_id, user_nome, status,
+                               honorario, obs, empresa_id, processo_tipo_id)
+                           VALUES (%s,'os',%s,%s,%s,%s,'andamento',%s,%s,%s,
+                                   (SELECT id FROM processo_tipos WHERE upper(nome) = upper(%s) LIMIT 1)) RETURNING id""",
+                        (numero, cid, vid, str(session.get('user_id') or ''), _eu(), hon,
+                         ("Simulação aceita: %s" % ref) if ref else "Gerada pelo simulador de parcelamento",
+                         session.get('empresa_id'), TIPO_PARCELAMENTO))
+            oid = cur.fetchone()['id']
+            _ocorrencia(cur, oid, 'outras', 'OS gerada pelo simulador de parcelamento por %s' % _eu())
+            deb = valor - hon
+            _add_item(cur, oid, {"descricao": "DÉBITOS DO VEÍCULO" + (" " + placa if placa else "") + ((" — " + ref.upper()) if ref else ""),
+                                 "valor": str(deb), "custo": str(deb), "natureza": "repasse"})
+        return jsonify({"ok": True, "numero": numero})
+
     # ── atendimento avulso rápido (sem placa, sempre com honorário) ──
     @app.route("/api/os/avulso", methods=["POST"])
     @equipe
