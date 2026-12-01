@@ -9,7 +9,7 @@ import os, json, time
 from datetime import datetime, timedelta, timezone
 from functools import wraps
 
-import uuid
+import uuid, re
 import requests
 from flask import request, jsonify, session, g
 
@@ -19,6 +19,10 @@ MODELO_RESERVA = os.environ.get("ALFA_MODELO_RESERVA", "claude-sonnet-5-5")
 LIMITE_DIA = int(os.environ.get("ALFA_LIMITE_DIA", "150"))      # perguntas por pessoa por dia
 MAX_VOLTAS = 6                                                  # ferramentas por pergunta
 _TZ = timezone(timedelta(hours=-3))
+
+RE_RECURSO = re.compile(r'RECURSO|DEFESA|SUSPENS|CASSA|JARI|CETRAN|PROCESSO JUDICIAL', re.I)
+TIPOS_PROC = ['Defesa prévia – suspensão CNH', 'Defesa suspensão CNH – JARI', 'Defesa suspensão CNH – CETRAN', 'Processo judicial – suspensão CNH',
+              'Multa – defesa prévia', 'Multa – JARI', 'Multa – CETRAN', 'Cassação', 'Aguardando Diário Oficial', 'Outro']
 
 DESCARTA = ('id', 'criado', 'atualizado', 'empresa_id', 'codigo_web', 'excluida_em', 'excluida_por', 'pesq_auto',
             'arquivada', 'foi_orcamento', 'lancamento_id', 'atendimento_id', 'cancel_devolvido', 'cancel_retido')
@@ -110,8 +114,33 @@ FERRAMENTAS = [
              "servico_id": {"type": "integer"}, "descricao": {"type": "string"}, "valor": {"type": "number"},
              "qtd": {"type": "number"}, "tipo": {"type": "string", "enum": ["taxa", "hon"]}}}},
          "honorario": {"type": "number", "description": "honorário do despachante (R$), se houver"},
-         "obs": {"type": "string", "description": "observação interna"}},
+         "obs": {"type": "string", "description": "observação interna"},
+         "forcar_os": {"type": "boolean", "description": "só true se a pessoa confirmar que NÃO é processo de recurso/defesa"}},
          "required": ["tipo"]}},
+    {"name": "preparar_processo",
+     "description": "PREPARA (não cria) um PROCESSO no módulo Recursos de Multa e Suspensão de CNH — recurso, defesa prévia, JARI, CETRAN, "
+                    "suspensão, cassação, processo judicial. Ao confirmar, o processo é criado E a OS sai junto (ou liga a uma OS que já existe). "
+                    "Use SEMPRE esta ferramenta (e não preparar_os) para esses serviços. "
+                    "Obrigatório: tipo, cliente (cliente_id, ou CPF, ou nome), lembrete_data (dia útil, hoje ou depois) e o valor do serviço "
+                    "(ou cortesia, ou os_vincular quando a OS já existe). Pergunte o que faltar; não invente número de processo, AIT, prazo ou valor.",
+     "input_schema": {"type": "object", "properties": {
+         "tipo": {"type": "string", "enum": TIPOS_PROC},
+         "cliente_id": {"type": "integer"},
+         "cliente_nome": {"type": "string"}, "cliente_cpf": {"type": "string"}, "cliente_cel": {"type": "string"},
+         "placa": {"type": "string", "description": "placa do veículo (multa)"},
+         "processo": {"type": "string", "description": "nº do processo (instauração)"},
+         "protocolo": {"type": "string"},
+         "orgao": {"type": "string", "description": "órgão autuador (ex.: DETRAN/GO, GOINFRA – GO, PRF)"},
+         "aits": {"type": "array", "items": {"type": "string"}, "description": "números dos autos de infração"},
+         "data_protocolo": {"type": "string", "description": "AAAA-MM-DD"},
+         "data_vencimento": {"type": "string", "description": "prazo final AAAA-MM-DD"},
+         "lembrete_data": {"type": "string", "description": "AAAA-MM-DD — quando olhar o processo de novo"},
+         "acao": {"type": "string", "description": "o que fazer no dia do lembrete (padrão: Olhar andamento do processo)"},
+         "valor": {"type": "number", "description": "valor do serviço (honorário) em R$"},
+         "cortesia": {"type": "boolean"},
+         "os_vincular": {"type": "integer", "description": "nº de OS do sistema (40000+) que já existe para este processo"},
+         "obs": {"type": "string"}},
+         "required": ["tipo", "lembrete_data"]}},
     {"name": "despesas",
      "description": "Despesas do escritório de um mês (água, luz, aluguel, funcionários, SINDEGO...), pagas e a pagar. Só para quem tem permissão.",
      "input_schema": {"type": "object", "properties": {
@@ -182,25 +211,23 @@ def registrar(app, db, login_required):
     def _br(v):
         return ("%.2f" % (v or 0)).replace('.', '#').replace(',', '.').replace('#', ',')
 
-    def _preparar_os(a):
+    def _cliente(a):
+        """Resolve o cliente: id, CPF já cadastrado ou cliente novo (puxa nome/nasc. da Receita). Devolve (cli, novo_cli, avisos, erro)."""
         dig = lambda x: ''.join(ch for ch in str(x or '') if ch.isdigit())
-        tipo = 'orcamento' if a.get('tipo') == 'orcamento' else 'os'
-        # ── cliente ──
-        cli, novo_cli = None, None
+        cli, novo_cli, avisos = None, None, []
         if a.get('cliente_id'):
             st, j = _interno('GET', '/api/clientes/%d' % int(a['cliente_id']))
             if st != 200:
-                return {"erro": "Cliente %s não encontrado. Busque de novo com buscar_cliente." % a['cliente_id']}
+                return None, None, [], "Cliente %s não encontrado. Busque de novo com buscar_cliente." % a['cliente_id']
             cli = j.get('cliente') if isinstance(j.get('cliente'), dict) else j
         elif dig(a.get('cliente_cpf')):
             d = dig(a.get('cliente_cpf'))
             if len(d) not in (11, 14):
-                return {"erro": "CPF/CNPJ incompleto (%s dígitos). Peça o número completo." % len(d)}
+                return None, None, [], "CPF/CNPJ incompleto (%s dígitos). Peça o número completo." % len(d)
             st, lst = _interno('GET', '/api/clientes', {"q": d})
             achou = [x for x in (lst if isinstance(lst, list) else []) if dig(x.get('cpf_cnpj')) == d]
             if achou:
                 cli = achou[0]
-        avisos = []
         if not cli:
             nome = (a.get('cliente_nome') or '').strip().upper()
             nasc = ''
@@ -219,12 +246,30 @@ def registrar(app, db, login_required):
                     elif dd.get('situacao') and 'REGULAR' not in dd['situacao']:
                         avisos.append("⚠ Situação do CPF na Receita: %s." % dd['situacao'])
                 elif not nome:
-                    return {"erro": "Não achei esse CPF na consulta automática. Peça o nome completo do cliente."}
+                    return None, None, [], "Não achei esse CPF na consulta automática. Peça o nome completo do cliente."
             if not nome:
-                return {"erro": "Falta o cliente: peça o CPF (o sistema puxa o nome) ou o nome completo, ou busque um cliente existente."}
+                return None, None, [], "Falta o cliente: peça o CPF (o sistema puxa o nome) ou o nome completo, ou busque um cliente existente."
             novo_cli = {"nome": nome, "cpf_cnpj": a.get('cliente_cpf') or '', "cel": a.get('cliente_cel') or ''}
             if nasc:
                 novo_cli["nasc"] = nasc
+        return cli, novo_cli, avisos, None
+
+    def servs_nome(sid):
+        try:
+            st, lst = _interno('GET', '/api/servicos')
+            return next((x['nome'] for x in lst if x.get('id') == int(sid)), '')
+        except Exception:
+            return ''
+
+    def _preparar_os(a):
+        dig = lambda x: ''.join(ch for ch in str(x or '') if ch.isdigit())
+        tipo = 'orcamento' if a.get('tipo') == 'orcamento' else 'os'
+        cli, novo_cli, avisos, erro = _cliente(a)
+        if erro:
+            return {"erro": erro}
+        recurso = [str(it.get('descricao') or (servs_nome(it.get('servico_id')) if it.get('servico_id') else '')) for it in (a.get('itens') or [])]
+        if any(RE_RECURSO.search(x or '') for x in recurso) and not a.get('forcar_os'):
+            return {"erro": "Serviço de recurso/defesa/suspensão/cassação: use preparar_processo (cria o processo em Recursos e a OS junto)."}
         # ── veículo ──
         placa = ''.join(ch for ch in str(a.get('placa') or '').upper() if ch.isalnum())
         vei, novo_vei = None, None
@@ -302,7 +347,80 @@ def registrar(app, db, login_required):
                 "aviso": "AINDA NÃO FOI CRIADA. Aparece um cartão com o botão Confirmar para a pessoa conferir. "
                          "Diga em 1-2 linhas o que preparou e peça para conferir e clicar em Confirmar."}
 
+    def _preparar_processo(a):
+        dig = lambda x: ''.join(ch for ch in str(x or '') if ch.isdigit())
+        tipo = a.get('tipo') if a.get('tipo') in TIPOS_PROC else None
+        if not tipo:
+            return {"erro": "Tipo inválido. Use um destes: " + "; ".join(TIPOS_PROC)}
+        try:
+            dl = datetime.strptime(str(a.get('lembrete_data') or '')[:10], '%Y-%m-%d').date()
+        except ValueError:
+            return {"erro": "Falta a data do lembrete (quando olhar o processo de novo). Pergunte."}
+        hoje = datetime.now(_TZ).date()
+        if dl < hoje:
+            return {"erro": "A data do lembrete não pode estar no passado."}
+        if dl.weekday() >= 5:
+            return {"erro": "%s cai no fim de semana — peça um dia útil." % dl.strftime('%d/%m/%Y')}
+        vinc = dig(a.get('os_vincular'))
+        valor = _num(a.get('valor'))
+        if not vinc and not a.get('cortesia') and not (valor and valor > 0):
+            return {"erro": "Falta o valor do serviço (ou dizer que é cortesia, ou o nº da OS que já existe para ligar)."}
+        if vinc:
+            st, j = _interno('GET', '/api/os/%s' % vinc)
+            if st != 200:
+                return {"erro": "A OS %s não existe no sistema." % vinc}
+            st2, b = _interno('GET', '/api/agenda/busca', {"q": vinc, "situacao": "todos"})
+            if any(str(x.get('os_numero') or '') == vinc for x in (b.get('itens') or [])):
+                return {"erro": "A OS %s já está ligada a um processo em Recursos." % vinc}
+            if not a.get('cliente_id') and not a.get('cliente_cpf') and not a.get('cliente_nome') and (j.get('cliente') or {}).get('id'):
+                a['cliente_id'] = j['cliente']['id']
+        cli, novo_cli, avisos, erro = _cliente(a)
+        if erro:
+            return {"erro": erro}
+        c = cli or {}
+        nome = (c.get('nome') or (novo_cli or {}).get('nome') or '').upper()
+        aits = [re.sub(r'\s+', '', str(x)).upper() for x in (a.get('aits') or []) if str(x).strip()]
+        dados = {"data": dl.isoformat(), "tipo": tipo, "cliente_nome": nome,
+                 "cliente_cpf": c.get('cpf_cnpj') or (novo_cli or {}).get('cpf_cnpj') or '',
+                 "cliente_tel": c.get('cel') or c.get('fone') or (novo_cli or {}).get('cel') or '',
+                 "placa": ''.join(ch for ch in str(a.get('placa') or '').upper() if ch.isalnum()),
+                 "processo": dig(a.get('processo')) or (a.get('processo') or '').strip(), "protocolo": (a.get('protocolo') or '').strip(),
+                 "orgao": (a.get('orgao') or '').strip(), "aits": aits,
+                 "data_protocolo": (a.get('data_protocolo') or '')[:10], "data_vencimento": (a.get('data_vencimento') or '')[:10],
+                 "acao": (a.get('acao') or 'Olhar andamento do processo').strip(), "obs": ((a.get('obs') or '') + ' (criado pelo Alfa)').strip(),
+                 "quem": "cli",
+                 "cli_rg": c.get('rg') or '', "cli_rg_org": c.get('rg_org') or '', "cli_cnh": c.get('cnh') or '',
+                 "cli_cep": c.get('cep') or '', "cli_end": c.get('endereco') or '', "cli_num": c.get('numero') or '',
+                 "cli_compl": c.get('complemento') or '', "cli_bairro": c.get('bairro') or '', "cli_cidade": c.get('cidade') or '',
+                 "cli_email": c.get('email') or ''}
+        if vinc:
+            dados["os_vincular"] = vinc
+        elif a.get('cortesia'):
+            dados["valor_servico"] = "CORTESIA"
+        else:
+            dados["valor_servico"] = _br(valor)
+        br = lambda x: (x[8:10] + '/' + x[5:7] + '/' + x[:4]) if x and len(x) >= 10 else ''
+        resumo = {"tipo_proc": tipo, "cliente": nome, "cliente_cpf": dados['cliente_cpf'], "cliente_novo": bool(novo_cli),
+                  "placa": dados['placa'], "processo": dados['processo'], "protocolo": dados['protocolo'], "orgao": dados['orgao'],
+                  "aits": aits, "data_protocolo": br(dados['data_protocolo']), "data_vencimento": br(dados['data_vencimento']),
+                  "lembrete": dl.strftime('%d/%m/%Y'), "acao": dados['acao'],
+                  "valor": None if (vinc or a.get('cortesia')) else valor, "cortesia": bool(a.get('cortesia')),
+                  "os_vincular": int(vinc) if vinc else None, "avisos": avisos}
+        pid = uuid.uuid4().hex[:16]
+        with db(commit=True) as cur:
+            cur.execute("INSERT INTO alfa_propostas (id, user_id, tipo, dados, resumo) VALUES (%s,%s,'criar_processo',%s,%s)",
+                        (pid, str(session.get('user_id')), json.dumps({"agenda": dados, "novo_cliente": novo_cli}, ensure_ascii=False),
+                         json.dumps(resumo, ensure_ascii=False)))
+        PROPOSTAS_TURNO.append({"id": pid, "tipo": "criar_processo", "resumo": resumo})
+        return {"ok": True, "proposta_id": pid, "resumo": resumo,
+                "aviso": "AINDA NÃO FOI CRIADO. Aparece um cartão com Confirmar. Diga em 1-2 linhas o que preparou e peça para conferir e confirmar."}
+
     def _ferramenta(nome, args):
+        if nome == 'preparar_processo':
+            try:
+                return _preparar_processo(args or {})
+            except Exception as e:
+                return {"erro": "Não consegui preparar: %s" % e}
         if nome == 'preparar_os':
             try:
                 return _preparar_os(args or {})
@@ -348,7 +466,10 @@ def registrar(app, db, login_required):
                 "Se não achou, diga que não achou.\n"
                 "- Valores em R$ no formato 1.234,56. Datas em DD/MM/AAAA.\n"
                 "- Se a ferramenta disser 'sem permissão', explique que esse dado é restrito e não tente obter por outro caminho.\n"
-                "- Você pode PREPARAR uma OS ou orçamento novo (ferramenta preparar_os). Quem cria de verdade é a pessoa, clicando em Confirmar no cartão. "
+                "- Serviço de recurso de multa, defesa prévia, JARI, CETRAN, suspensão ou cassação de CNH, processo judicial: use preparar_processo "
+                "(cria o processo no módulo Recursos E a OS junto). Pergunte a data do lembrete (quando olhar de novo) e o valor, se não disserem; "
+                "nº do processo, protocolo, AITs e prazos são opcionais. Se a OS já existe (ex.: criada antes), use os_vincular com o número dela.\n"
+                "- Você pode PREPARAR uma OS ou orçamento novo para os outros serviços (ferramenta preparar_os). Quem cria de verdade é a pessoa, clicando em Confirmar no cartão. "
                 "Nunca diga que a OS foi criada — diga que está pronta para conferir. Para preparar: 1) busque o cliente pelo CPF ou nome; "
                 "2) veja a tabela de serviços; 3) se faltar algo essencial (CPF ou nome do cliente novo, qual serviço), PERGUNTE antes — no máximo 2 perguntas curtas por vez. "
                 "Placa, CPF e celular são opcionais; não invente.\n"
@@ -483,6 +604,25 @@ def registrar(app, db, login_required):
                 return jsonify({"ok": True, "cancelada": True})
             cur.execute("UPDATE alfa_propostas SET status='executando' WHERE id=%s", (pid,))
         d = json.loads(p['dados'])
+        if p['tipo'] == 'criar_processo':
+            try:
+                if d.get('novo_cliente'):        # cadastra o cliente novo (com nascimento da Receita) antes; o processo acha pelo CPF
+                    st, j = _interno('POST', '/api/clientes', corpo=d['novo_cliente'])
+                    if st != 200:
+                        raise ValueError(j.get('erro') or 'falha ao cadastrar o cliente')
+                    d['novo_cliente'] = None
+                st, j = _interno('POST', '/api/agenda', corpo=d['agenda'])
+                if st != 200:
+                    raise ValueError(j.get('erro') or 'falha ao criar o processo')
+                numero, aid = j.get('os_numero'), j.get('id')
+            except Exception as e:
+                with db(commit=True) as cur:
+                    cur.execute("UPDATE alfa_propostas SET status='pendente', resultado=%s, dados=%s WHERE id=%s",
+                                ("erro: %s" % e, json.dumps(d, ensure_ascii=False), pid))
+                return jsonify({"erro": "Não criei: %s" % e}), 400
+            with db(commit=True) as cur:
+                cur.execute("UPDATE alfa_propostas SET status='feita', resultado=%s WHERE id=%s", (str(numero or ''), pid))
+            return jsonify({"ok": True, "numero": numero, "processo_id": aid})
         try:
             cid = d.get('cliente_id')
             if not cid and d.get('novo_cliente'):
