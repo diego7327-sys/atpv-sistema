@@ -778,7 +778,13 @@ tr:hover td{background:var(--surf2)}
     <div class="ag-wrap">
       <!-- formulário -->
       <div class="ag-card ag-form">
-        <div class="fb-title" id="ag-titulo">⚖️ Novo processo (recurso de multa / suspensão de CNH)</div>
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;flex-wrap:wrap">
+          <div class="fb-title" id="ag-titulo" style="flex:1;min-width:200px">⚖️ Novo processo (recurso de multa / suspensão de CNH)</div>
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin:2px 0 8px">
+          <button type="button" class="ag-bt ok" style="font-weight:700;padding:7px 12px" onclick="agNovo(false)" title="Limpa tudo para cadastrar outro processo">➕ Novo processo</button>
+          <button type="button" class="ag-bt" style="padding:7px 12px;border-color:rgba(176,124,255,.55);color:#cfb0ff" onclick="agNovo(true)" title="Mantém os dados do cliente (bloco 1) e limpa o resto">➕ Novo processo deste cliente</button>
+        </div>
         <div id="ag-salvo"></div>
         <div class="ag-drop" id="ag-drop" onclick="document.getElementById('ag-arq').click()">📄 <b>Arraste aqui: OS do BitDesp, consultas do DETRAN, CNH digital e comprovante de endereço</b> (PDF ou foto)<br>pode soltar vários de uma vez — preenche cliente, CPF, CNH, RG, endereço, processo, autos e prazo sozinho</div>
         <input type="file" id="ag-arq" accept="application/pdf,image/*" multiple style="display:none" onchange="agImportar(this.files);this.value=''">
@@ -3451,7 +3457,19 @@ function agSugerir(){
 // ── formulário ──
 function agG(id){ return document.getElementById(id); }
 function agAutoQuem(){ agG('ag_quem').value = agG('ag_resp').value.trim() ? 'resp' : 'cli'; }
+function agNovo(manterCliente){
+  var ids=['ag_cli','ag_cpf','ag_tel','ag_placa'].concat(AGP_CAMPOS.map(function(k){ return 'agp_'+k; }));
+  var guarda={}; if(manterCliente) ids.forEach(function(i){ guarda[i]=agG(i).value; });
+  var nome=agG('ag_cli').value.trim();
+  if(manterCliente && !nome){ showAlert('Preencha o cliente primeiro (bloco 1).','warn'); return; }
+  agLimparForm(); agSalvoBox(''); AG.sel=null;
+  if(manterCliente){ ids.forEach(function(i){ agG(i).value=guarda[i]||''; }); }
+  agG('ag-titulo').textContent = manterCliente ? '⚖️ Novo processo — '+nome : '⚖️ Novo processo (recurso de multa / suspensão de CNH)';
+  showAlert(manterCliente ? '✓ Novo processo para '+nome+' — preencha o bloco 2 em diante' : '✓ Formulário limpo — cadastre o novo processo','ok');
+  var alvo=agG(manterCliente?'ag_proc':'ag_cli'); window.scrollTo({top:0,behavior:'smooth'}); setTimeout(function(){ alvo.focus(); },350);
+}
 function agLimparForm(){
+  var tt=agG('ag-titulo'); if(tt) tt.textContent='⚖️ Novo processo (recurso de multa / suspensão de CNH)';
   ['ag_id','ag_os','ag_cli','ag_tel','ag_proc','ag_protoc','ag_resp','ag_fresp','ag_obs','ag_data','ag_cpf','ag_placa','ag_valor','ag_entrada','ag_vinc','ag_dprot','ag_dvenc','ag_orgao','ag_ait_novo','ag_pesq_prox'].concat(AGP_CAMPOS.map(function(k){ return 'agp_'+k; })).forEach(function(i){ agG(i).value=''; });
   AG.aits=[]; agAitDesenha(); AG.fases=[]; agFaseDesenha(); AG.assin={}; agAssinBox(); agG('ag_pesq').checked=false; agG('ag_pesq_freq').value='semanal'; agG('ag-pesq-res').innerHTML=''; agPesqUI();
   agOsBox(null);
@@ -3740,6 +3758,7 @@ function agEditar(id){
   agG('ag-pesq-res').innerHTML=r.pesq_ultima?('Última pesquisa: <b>'+agEsc(r.pesq_ultima)+'</b>'+(r.pesq_resultado?' — '+agEsc(r.pesq_resultado):'')):(r.pesq_auto?'Ainda não pesquisado.':'');
   agPesqUI();
   agG('ag-salvar').textContent='Salvar alterações'; agG('ag-cancelar').style.display='inline-block';
+  agG('ag-titulo').textContent='✏️ Editando processo — '+(r.cliente_nome||'');
   agValidar(r.data,true); window.scrollTo({top:0,behavior:'smooth'});
 }
 function agChecaOS(os){
