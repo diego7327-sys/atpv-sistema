@@ -51,6 +51,7 @@
 .sim-tab td{font-family:var(--mono);font-size:14px}
 .sim-tab tr.sel td{background:rgba(0,212,170,.14)}
 .sim-tab tbody tr{cursor:pointer}
+.sim-tab tbody tr:hover td{background:rgba(0,212,170,.08)!important}
 .sim-tab td.tc{color:var(--acc);font-weight:800}
 .sim-tab td.pc{font-weight:800}
 .os-vei-fin button{min-width:38px;padding:7px 10px;border-radius:7px;border:1px solid var(--bord);background:var(--surf);color:var(--txt);font-weight:800;font-family:var(--mono);font-size:14px;cursor:pointer}
@@ -3324,7 +3325,7 @@ function osSimDocHtml(){
     '<div class="bd-tot" style="margin-top:14px"><span>VALOR</span><b>'+osR(SIM.valor)+'</b></div>'+
     '<div class="bd-sec"><div class="bd-tit">OPÇÕES DE PARCELAMENTO</div>'+
       '<table class="bd-t"><thead><tr><th>PARCELAS</th><th class="r">VALOR DE CADA PARCELA</th><th class="r" style="color:#b42318!important">TOTAL A PAGAR</th></tr></thead><tbody>'+
-      l.map(function(x){ return '<tr'+(x.n===SIM.sel&&l.length>1?' style="background:#fff6d6"':'')+'><td class="b">'+x.n+'x</td><td class="r b">'+osR(x.parcela)+'</td><td class="r" style="color:#b42318;font-weight:900;font-size:14px">'+osR(x.total)+'</td></tr>'; }).join('')+
+      l.map(function(x){ return '<tr class="sim-pv'+(x.n===SIM.sel&&l.length>1?' sim-pv-sel':'')+'" data-n="'+x.n+'"><td class="b">'+x.n+'x</td><td class="r b">'+osR(x.parcela)+'</td><td class="r" style="color:#b42318;font-weight:900;font-size:14px">'+osR(x.total)+'</td></tr>'; }).join('')+
       '</tbody></table></div>'+
     '<div class="bd-sec" style="padding-bottom:16px;font-size:11.5px;color:#4a5876">Simulação de '+osSimHoje()+', sujeita à aprovação do cartão. Valores podem mudar em outra data.</div>'+
   '</div>';
@@ -3332,7 +3333,10 @@ function osSimDocHtml(){
 function osSimPrevia(){
   var box=osE('sim-previa'); if(!box) return;
   if(!(SIM.linhas||[]).length){ box.innerHTML=''; return; }
-  box.innerHTML='<div class="os-small" style="margin-bottom:6px">Prévia do que o cliente recebe:</div><div style="background:#0b1016;padding:14px;border-radius:10px;overflow-x:auto"><style>'+BD_CSS+'</style>'+osSimDocHtml()+'</div>';
+  box.innerHTML='<div class="os-small" style="margin-bottom:6px">Prévia do que o cliente recebe — <b>clique na parcela que o cliente escolheu</b>:</div><div style="background:#0b1016;padding:14px;border-radius:10px;overflow-x:auto"><style>'+BD_CSS+
+    '#sim-previa .bd-t tr.sim-pv{cursor:pointer}#sim-previa .bd-t tr.sim-pv:hover td{background:#e8f0ff!important;color:#111!important}#sim-previa .bd-t tr.sim-pv-sel td{background:#fff3c4!important;color:#111!important}#sim-previa .bd-t tr.sim-pv-sel td:last-child{color:#b42318!important}</style>'+osSimDocHtml()+'</div>';
+  Array.prototype.forEach.call(box.querySelectorAll('tr.sim-pv'),function(tr){ tr.addEventListener('click',function(){ SIM.sel=Number(tr.getAttribute('data-n')); osSimCalc();
+    var op=osE('sim-os-op'); if(op) op.scrollIntoView({behavior:'smooth',block:'center'}); }); });
 }
 function osSimPronto(){ if(!(SIM.linhas||[]).length){ osMsg('Digite o valor a simular primeiro.','err'); return false; } return true; }
 function osSimWhats(){
@@ -3359,7 +3363,7 @@ function osSimOpTxt(){
   var el=osE('sim-os-op'); if(!el) return;
   var x=(SIM.linhas||[]).filter(function(l){ return l.n===SIM.sel; })[0];
   el.innerHTML = x ? '<b style="color:var(--acc)">Opção escolhida: '+x.n+'x de '+osR(x.parcela)+' — total '+osR(x.total)+'</b> (valor simulado '+osR(SIM.valor)+')'
-                   : '<span style="color:var(--warn)">⚠ Clique na linha das parcelas que o cliente escolheu.</span>';
+                   : '<span style="color:var(--warn)">⚠ Clique na parcela que o cliente escolheu — na tabela de cima ou no papel do cliente.</span>';
 }
 function osSimCliBusca(){
   var d=(osE('simo-cpf').value||'').replace(/\D/g,''); if(d.length!==11&&d.length!==14) return;
