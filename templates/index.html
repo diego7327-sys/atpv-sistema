@@ -23,6 +23,10 @@ header{display:flex;align-items:center;justify-content:space-between;padding:12p
 .hstat{text-align:center}
 .hstat-v{font-size:17px;font-weight:600;font-family:var(--mono);color:var(--acc)}
 .hstat-l{font-size:9px;color:var(--mut);text-transform:uppercase;letter-spacing:.08em}
+.hstat-bx{cursor:pointer;border:1px solid rgba(255,165,2,.6);background:rgba(255,165,2,.12);border-radius:9px;padding:3px 12px;animation:bxpulse 2s infinite}
+.hstat-bx .hstat-v{color:#ffa502}.hstat-bx .hstat-l{color:#ffc46b}
+.hstat-bx:hover{background:rgba(255,165,2,.22)}
+@keyframes bxpulse{0%,100%{box-shadow:0 0 0 0 rgba(255,165,2,.0)}50%{box-shadow:0 0 0 4px rgba(255,165,2,.25)}}
 .user-badge{font-size:11px;background:var(--surf2);border:1px solid var(--bord);border-radius:6px;padding:4px 10px;color:var(--mut);font-family:var(--mono)}
 .user-info{display:flex;align-items:center;gap:10px}
 .perfil-badge{font-size:10px;padding:3px 8px;border-radius:5px;font-weight:600;font-family:var(--mono)}
@@ -265,6 +269,8 @@ tr:hover td{background:var(--surf2)}
   <div class="hstats">
     <div class="hstat"><div class="hstat-v" id="st-hoje">0</div><div class="hstat-l">Hoje</div></div>
     <div class="hstat"><div class="hstat-v" id="st-total">0</div><div class="hstat-l">Histórico</div></div>
+    <div class="hstat hstat-bx" id="hdr-baixas" style="display:none" onclick="hdrBaixasAbrir()" title="Recebimentos informados pelos funcionários esperando você confirmar">
+      <div class="hstat-v" id="hdr-baixas-n">0</div><div class="hstat-l">⏳ Aguardando baixa</div></div>
   </div>
   <div class="user-info">
     <span id="user-nome" style="font-size:13px;font-weight:500"></span>
@@ -3397,6 +3403,19 @@ function agBadgeSet(p){
   if(f){ f.style.display = na>0 ? 'flex' : 'none';
     document.getElementById('ag-faixa-txt').textContent = na+' lembrete(s) ATRASADO(S) em Recursos de Multa e Suspensão de CNH — passou do dia de olhar e ninguém marcou como feito.'; }
 }
+// ── topo: recebimentos aguardando baixa (só para quem dá baixa) ──
+function hdrBaixasSet(r){
+  var el=document.getElementById('hdr-baixas'); if(!el) return;
+  var l=(r&&r.itens)||[], ok=r&&r.pode_dar_baixa&&l.length>0;
+  el.style.display=ok?'':'none'; if(!ok) return;
+  var tot=l.reduce(function(t,x){ return t+(Number(x.valor)||0); },0);
+  document.getElementById('hdr-baixas-n').textContent=l.length+' · '+tot.toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
+}
+function hdrBaixas(){
+  fetch('/api/os-recebimentos/pendentes').then(function(r){ return r.ok?r.json():null; }).then(hdrBaixasSet).catch(function(){});
+}
+function hdrBaixasAbrir(){ modulo('os'); setTimeout(function(){ if(typeof osBaixasModal==='function') osBaixasModal(); },250); }
+setTimeout(hdrBaixas,1500); setInterval(hdrBaixas,60000);
 function agBadge(){ agApi('/api/agenda/painel').then(agBadgeSet).catch(function(){}); }
 
 // ── calendário ──

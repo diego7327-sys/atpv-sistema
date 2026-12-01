@@ -1842,12 +1842,13 @@ function osBaixa(rid, aceitar, depois){
   if(!aceitar){ motivo=prompt('Motivo da recusa (aparece no histórico da OS):',''); if(motivo===null) return; }
   else if(!confirm('Confirmar que este dinheiro entrou? A OS passa a contar como paga nesse valor e entra no extrato.')) return;
   osApi('/api/os-recebimentos/'+rid+'/baixa','POST',{acao:aceitar?'aceitar':'recusar',motivo:motivo}).then(function(){
-    osMsg(aceitar?'✓ Baixa dada.':'Recebimento recusado.');
+    osMsg(aceitar?'✓ Baixa dada.':'Recebimento recusado.'); if(typeof hdrBaixas==='function') hdrBaixas();
     if(typeof depois==='function') depois(); else osRecarregar('recebimentos');
   }).catch(osErr);
 }
 function osBaixasModal(){
   osApi('/api/os-recebimentos/pendentes').then(function(r){
+    if(typeof hdrBaixasSet==='function') hdrBaixasSet(r);
     var h='<p class="os-small" style="margin-bottom:10px">Recebimentos informados pelos funcionários. Confira se o dinheiro entrou (PIX no extrato do banco, dinheiro no caixa) antes de dar a baixa.</p>'+
       '<div class="table-wrap"><table><thead><tr><th>OS</th><th>Cliente / placa</th><th>Data</th><th>Forma / conta</th><th>Informado por</th><th style="text-align:right">Valor</th><th></th></tr></thead><tbody>';
     r.itens.forEach(function(x){
