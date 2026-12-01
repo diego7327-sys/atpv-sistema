@@ -2933,6 +2933,13 @@ from os_modulo import registrar as _registrar_os
 if DATABASE_URL:
     _registrar_os(app, db, login_required)
 
+# ── PREENCHIMENTO AUTOMÁTICO DA OS (placa e CPF pela API Full) ──
+try:
+    from consultas_auto import registrar as _registrar_auto
+    _registrar_auto(app, login_required)
+except Exception as _e:
+    print('consultas_auto não carregou:', _e)
+
 
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", 5000))
