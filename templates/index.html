@@ -869,7 +869,7 @@ tr:hover td{background:var(--surf2)}
         <div class="ags ags-c3">
           <div class="ags-h"><span class="ags-n">3</span>Despachante parceiro <span class="ags-dica">(se houver)</span></div>
           <div class="g2">
-            <div class="fg"><label>Nome</label><input id="ag_resp" placeholder="Ex.: Cida Despachante" oninput="agAutoQuem()"></div>
+            <div class="fg"><label>Nome</label><input id="ag_resp" placeholder="Digite para buscar: Cida Despachante..." autocomplete="off" oninput="agAutoQuem();agParcBuscar(this)"><div class="ac-drop" id="ac-ag_resp"></div></div>
             <div class="fg"><label>WhatsApp</label><input id="ag_fresp" placeholder="(62) 9xxxx-xxxx"></div>
           </div>
                 </div>
@@ -3747,6 +3747,26 @@ function agAcBuscar(el){
     }).catch(function(){});
   },220);
 }
+var AG_PC={t:null,l:[]};
+function agParcBuscar(el){
+  var q=el.value.trim(), drop=agG('ac-ag_resp');
+  if(q.length<2){ drop.classList.remove('open'); return; }
+  clearTimeout(AG_PC.t);
+  AG_PC.t=setTimeout(function(){
+    agApi('/api/agenda/parceiros?q='+encodeURIComponent(q)).then(function(l){
+      AG_PC.l=Array.isArray(l)?l:[]; if(!AG_PC.l.length){ drop.classList.remove('open'); return; }
+      drop.innerHTML=AG_PC.l.map(function(p,i){ return '<div class="ac-item" data-pci="'+i+'"><div class="ac-nome">'+agEsc(p.nome)+'</div><div class="ac-meta">'+agEsc(p.tel||'sem telefone')+' · '+agEsc(p.origem)+'</div></div>'; }).join('');
+      Array.prototype.forEach.call(drop.querySelectorAll('[data-pci]'),function(it){
+        it.addEventListener('mousedown',function(e){ e.preventDefault();
+          var p=AG_PC.l[Number(it.getAttribute('data-pci'))]||{};
+          agG('ag_resp').value=p.nome||''; if(p.tel) agG('ag_fresp').value=p.tel; agAutoQuem();
+          drop.classList.remove('open'); showAlert('✓ Parceiro: '+(p.nome||''),'ok'); });
+      });
+      drop.classList.add('open');
+    }).catch(function(){});
+  },220);
+}
+document.addEventListener('click',function(e){ if(!e.target.closest('#ac-ag_resp,#ag_resp')){ var d=document.getElementById('ac-ag_resp'); if(d) d.classList.remove('open'); } });
 document.addEventListener('click',function(e){ if(!e.target.closest('#ac-ag_cli,#ac-ag_cpf,#ag_cli,#ag_cpf')){ ['ac-ag_cli','ac-ag_cpf'].forEach(function(i){ var d=document.getElementById(i); if(d) d.classList.remove('open'); }); } });
 function agEditar(id, depoisDeSalvar){
   var r=AG.itens[id]; if(!r) return;

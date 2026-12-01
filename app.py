@@ -2311,6 +2311,41 @@ def _ag_busca_cond(q, cond, params):
         p += ['%' + d + '%', '%' + d + '%', d]
     return cond + " AND (" + " OR ".join(w) + ")", params + p
 
+@app.route("/api/agenda/parceiros", methods=["GET"])
+@login_required
+def api_ag_parceiros():
+    """Despachantes parceiros / revendas: os já usados nos processos e os responsáveis das OS."""
+    q = (request.args.get("q") or "").strip().lower()
+    if len(q) < 2:
+        return jsonify([])
+    like, d = '%' + q + '%', re.sub(r'\D', '', q)
+    out, vistos = [], set()
+    def add(nome, tel, origem):
+        nome = (nome or '').strip()
+        k = nome.upper()
+        if not nome or k in vistos:
+            return
+        vistos.add(k); out.append({"nome": nome, "tel": (tel or '').strip(), "origem": origem})
+    cond, params = _escopo_proc()
+    with db() as cur:
+        w, p = "lower(resp_nome) LIKE %s", [like]
+        if len(d) >= 4:
+            w += " OR regexp_replace(resp_tel,'\\D','','g') LIKE %s"; p.append('%' + d + '%')
+        cur.execute("SELECT resp_nome, resp_tel, MAX(id) AS ult, COUNT(*) AS n FROM agenda WHERE resp_nome <> '' AND (" + w + ")" + cond +
+                    " GROUP BY resp_nome, resp_tel ORDER BY COUNT(*) DESC, MAX(id) DESC LIMIT 15", p + params)
+        for r in cur.fetchall():
+            add(r['resp_nome'], r['resp_tel'], 'recursos (%s processo%s)' % (r['n'], 's' if r['n'] > 1 else ''))
+        if _tem_tabela(cur, 'clientes') and _tem_tabela(cur, 'ordens_servico'):
+            cur.execute("""SELECT c.nome, COALESCE(NULLIF(c.cel,''), c.fone) AS tel, COUNT(o.id) AS n FROM clientes c
+                           JOIN ordens_servico o ON o.responsavel_id = c.id AND o.excluida_em IS NULL
+                           WHERE lower(c.nome) LIKE %s GROUP BY c.id, c.nome, c.cel, c.fone ORDER BY COUNT(o.id) DESC LIMIT 15""", (like,))
+            for r in cur.fetchall():
+                add(r['nome'], r['tel'], 'responsável em %s OS' % r['n'])
+            cur.execute("SELECT nome, COALESCE(NULLIF(cel,''), fone) AS tel FROM clientes WHERE lower(nome) LIKE %s ORDER BY atualizado DESC LIMIT 10", (like,))
+            for r in cur.fetchall():
+                add(r['nome'], r['tel'], 'cadastro de clientes')
+    return jsonify(out[:20])
+
 @app.route("/api/agenda/<int:aid>", methods=["GET"])
 @login_required
 def api_ag_um(aid):
