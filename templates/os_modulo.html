@@ -45,6 +45,10 @@
 .os-abas button{padding:10px 14px;font-size:12.5px;font-weight:600;background:none;border:none;border-bottom:2px solid transparent;color:var(--mut);cursor:pointer;font-family:var(--font);white-space:nowrap}
 .os-abas button.on{color:var(--acc);border-bottom-color:var(--acc)}
 .os-abas .cnt{font-size:10px;background:var(--surf2);border-radius:8px;padding:1px 6px;margin-left:4px;font-family:var(--mono)}
+.os-vei-fin{display:flex;gap:5px;flex-wrap:wrap}
+.os-vei-fin button{min-width:38px;padding:7px 10px;border-radius:7px;border:1px solid var(--bord);background:var(--surf);color:var(--txt);font-weight:800;font-family:var(--mono);font-size:14px;cursor:pointer}
+.os-vei-fin button:hover{border-color:var(--acc)}
+.os-vei-fin button.on{background:var(--acc);color:#000;border-color:var(--acc)}
 .os-box{background:var(--surf);border:1px solid var(--bord);border-radius:10px;padding:14px;margin-bottom:12px}
 .os-box h4{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--acc);font-family:var(--mono);margin-bottom:10px}
 .os-pick{display:flex;gap:6px;align-items:center}
@@ -311,6 +315,8 @@ input[type=date].os-dt,.fg input[type=date]{color-scheme:dark}
   <div id="osv-veiculos" style="display:none">
     <div class="fb-title">🚗 Veículos <button class="os-b pri" style="float:right" onclick="osVeiModal()">+ Novo veículo</button></div>
     <div class="fg"><label>Buscar</label><input id="os-vei-q" placeholder="Placa, renavam, chassi ou modelo" oninput="osDeb('vei',osVeiLista)"></div>
+    <div class="fg"><label>Final da placa</label><div id="os-vei-fin" class="os-vei-fin"><button type="button" data-f="1" onclick="osVeiFinal('1')">1</button><button type="button" data-f="2" onclick="osVeiFinal('2')">2</button><button type="button" data-f="3" onclick="osVeiFinal('3')">3</button><button type="button" data-f="4" onclick="osVeiFinal('4')">4</button><button type="button" data-f="5" onclick="osVeiFinal('5')">5</button><button type="button" data-f="6" onclick="osVeiFinal('6')">6</button><button type="button" data-f="7" onclick="osVeiFinal('7')">7</button><button type="button" data-f="8" onclick="osVeiFinal('8')">8</button><button type="button" data-f="9" onclick="osVeiFinal('9')">9</button><button type="button" data-f="0" onclick="osVeiFinal('0')">0</button><button type="button" data-f="" class="on" onclick="osVeiFinal('')">Todos</button></div></div>
+    <div id="os-vei-tot" class="os-small" style="margin:2px 0 6px"></div>
     <div class="table-wrap"><table><thead><tr><th>Placa</th><th>Renavam</th><th>Marca/Modelo</th><th>Ano</th><th>Cor</th><th>Proprietário</th><th></th></tr></thead>
       <tbody id="os-vei-tbody"></tbody></table></div>
   </div>
@@ -3127,12 +3133,19 @@ function osVoltaPick(tipo, x){
 }
 
 // ── VEÍCULOS ──
+var OS_VEI_FIN='';
+function osVeiFinal(f){
+  OS_VEI_FIN=f; Array.prototype.forEach.call(document.querySelectorAll('#os-vei-fin button'),function(b){ b.classList.toggle('on', b.getAttribute('data-f')===f); });
+  osVeiLista();
+}
 function osVeiLista(){
-  osApi('/api/os-veiculos?q='+encodeURIComponent(osE('os-vei-q').value.trim())).then(function(l){
+  var q=osE('os-vei-q').value.trim();
+  osApi('/api/os-veiculos?q='+encodeURIComponent(q)+(OS_VEI_FIN?'&final='+OS_VEI_FIN:'')).then(function(l){
+    var tt=osE('os-vei-tot'); if(tt) tt.innerHTML = OS_VEI_FIN ? '<b style="color:var(--acc)">'+l.length+' veículo(s) com placa final '+OS_VEI_FIN+'</b>'+(q?' (filtrando por “'+osEsc(q)+'”)':'') : '';
     var h='';
     l.forEach(function(v){
       h+='<tr><td><b>'+osEsc(v.placa)+'</b></td><td class="os-small">'+osEsc(v.renavam||'')+'</td><td>'+osEsc(v.modelo||'')+'</td><td>'+osEsc([v.ano_fab,v.ano_mod].filter(Boolean).join('/')||v.ano||'')+'</td><td>'+osEsc(v.cor||'')+'</td>'+
-         '<td>'+osEsc(v.proprietario_nome||'')+'</td><td><button class="os-b" onclick="osVeiModal('+v.id+')">✎</button></td></tr>';
+         '<td>'+osEsc(v.proprietario_nome||'')+(v.proprietario_cel?'<br><span class="os-small">'+osEsc(v.proprietario_cel)+'</span>':'')+'</td><td><button class="os-b" onclick="osVeiModal('+v.id+')">✎</button></td></tr>';
     });
     osE('os-vei-tbody').innerHTML=h||'<tr><td colspan="7" class="os-vazio">Nenhum veículo.</td></tr>';
   }).catch(osErr);

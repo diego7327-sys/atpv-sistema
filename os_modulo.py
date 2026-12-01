@@ -1270,9 +1270,19 @@ def registrar(app, db, login_required):
     @equipe
     def os_veiculos_get():
         q = (request.args.get("q") or "").strip().lower()
+        final = re.sub(r'\D', '', request.args.get("final") or "")[:1]
         with db() as cur:
-            base = """SELECT v.*, c.nome AS proprietario_nome, c.cpf_cnpj AS proprietario_doc
+            base = """SELECT v.*, c.nome AS proprietario_nome, c.cpf_cnpj AS proprietario_doc,
+                             COALESCE(NULLIF(c.cel,''), c.fone) AS proprietario_cel
                       FROM veiculos v LEFT JOIN clientes c ON c.id = v.proprietario_id"""
+            if final:   # final da placa (calendário de licenciamento): todos os veículos com esse final
+                w, args = ["right(regexp_replace(upper(v.placa),'[^A-Z0-9]','','g'), 1) = %s"], [final]
+                if q:
+                    qq = q.replace('-', '')
+                    w.append("(replace(lower(v.placa),'-','') LIKE %s OR lower(v.modelo) LIKE %s OR lower(COALESCE(c.nome,'')) LIKE %s)")
+                    args += ['%' + qq + '%', '%' + q + '%', '%' + q + '%']
+                cur.execute(base + " WHERE " + " AND ".join(w) + " ORDER BY v.placa LIMIT 3000", args)
+                return jsonify([_veiculo_saida(r) for r in cur.fetchall()])
             if q:
                 qq = q.replace('-', '')
                 cur.execute(base + """ WHERE replace(lower(v.placa),'-','') LIKE %s OR lower(v.renavam) LIKE %s
