@@ -787,8 +787,28 @@ tr:hover td{background:var(--surf2)}
         </div>
         <div class="g2">
           <div class="fg"><label>Placa <span style="font-weight:400;text-transform:none;color:var(--mut)">(se for multa)</span></label><input id="ag_placa" placeholder="ABC1D23" oninput="this.value=this.value.toUpperCase()"></div>
-          <div></div>
+          <div class="fg"><label>Sexo</label><select id="agp_sexo"><option value="">—</option><option value="F">Feminino (brasileira, portadora...)</option><option value="M">Masculino (brasileiro, portador...)</option></select></div>
         </div>
+        <div class="g2">
+          <div class="fg"><label>RG</label><input id="agp_rg" placeholder="Nº do RG"></div>
+          <div class="fg"><label>Órgão exp. / UF</label><input id="agp_rg_org" placeholder="SSP/GO"></div>
+        </div>
+        <div class="g2">
+          <div class="fg"><label>Nº registro CNH</label><input id="agp_cnh" placeholder="Nº de registro"></div>
+          <div class="fg"><label>UF da CNH</label><input id="agp_cnh_uf" placeholder="GO" maxlength="2" oninput="this.value=this.value.toUpperCase()"></div>
+        </div>
+        <div class="fg"><label>E-mail</label><input id="agp_email" placeholder="cliente@email.com"></div>
+        <div class="g2">
+          <div class="fg"><label>CEP <span id="agp_cep_spin" style="display:none">⏳</span></label><input id="agp_cep" placeholder="00000-000" oninput="maskCep(this,'agp')"></div>
+          <div class="fg"><label>Nº</label><input id="agp_num" placeholder="Nº"></div>
+        </div>
+        <div class="fg"><label>Endereço (rua / avenida)</label><input id="agp_end" placeholder="Rua / Avenida"></div>
+        <div class="g2">
+          <div class="fg"><label>Complemento</label><input id="agp_compl" placeholder="Qd, Lt, Apto..."></div>
+          <div class="fg"><label>Bairro</label><input id="agp_bairro" placeholder="Bairro"></div>
+        </div>
+        <div class="fg"><label>Cidade / UF</label><input id="agp_cidade" placeholder="Cidade/UF"></div>
+
         </div>
         <div class="ags ags-c1">
           <div class="ags-h"><span class="ags-n">2</span>Processo</div>
@@ -826,37 +846,13 @@ tr:hover td{background:var(--surf2)}
           </div>
                 </div>
         <div class="ags ags-c5">
-          <div class="ags-h ag-dobra" id="agp-leg" onclick="agpDobra()"><span class="ags-n">4</span><span class="seta">▶</span><span>📄 Procuração <span id="agp-qtd" class="ags-dica"></span></span></div>
-          <div id="agp-corpo" style="display:none">
-          <div class="g2">
-            <div class="fg"><label>Sexo</label><select id="agp_sexo"><option value="">—</option><option value="F">Feminino (brasileira, portadora...)</option><option value="M">Masculino (brasileiro, portador...)</option></select></div>
-            <div class="fg"><label>E-mail</label><input id="agp_email" placeholder="cliente@email.com"></div>
-          </div>
-          <div class="g2">
-            <div class="fg"><label>RG</label><input id="agp_rg" placeholder="Nº do RG"></div>
-            <div class="fg"><label>Órgão exp. / UF</label><input id="agp_rg_org" placeholder="SSP/GO"></div>
-          </div>
-          <div class="g2">
-            <div class="fg"><label>Nº registro CNH</label><input id="agp_cnh" placeholder="Nº de registro"></div>
-            <div class="fg"><label>UF da CNH</label><input id="agp_cnh_uf" placeholder="GO" maxlength="2" oninput="this.value=this.value.toUpperCase()"></div>
-          </div>
-          <div class="g2">
-            <div class="fg"><label>CEP <span id="agp_cep_spin" style="display:none">⏳</span></label><input id="agp_cep" placeholder="00000-000" oninput="maskCep(this,'agp')"></div>
-            <div class="fg"><label>Nº</label><input id="agp_num" placeholder="Nº"></div>
-          </div>
-          <div class="fg"><label>Endereço (rua / avenida)</label><input id="agp_end" placeholder="Rua / Avenida"></div>
-          <div class="g2">
-            <div class="fg"><label>Complemento</label><input id="agp_compl" placeholder="Qd, Lt, Apto..."></div>
-            <div class="fg"><label>Bairro</label><input id="agp_bairro" placeholder="Bairro"></div>
-          </div>
-          <div class="fg"><label>Cidade / UF</label><input id="agp_cidade" placeholder="Cidade/UF"></div>
+          <div class="ags-h"><span class="ags-n">4</span>📄 Procuração <span class="ags-dica">usa os dados do bloco 1 · Cliente</span></div>
           <div style="display:flex;gap:8px;margin-top:4px;flex-wrap:wrap">
             <button type="button" class="btn-sec" style="flex:1;min-width:150px;padding:9px;border-color:rgba(108,155,255,.6)" onclick="agProcuracao()">📄 Gerar procuração em PDF</button>
             <button type="button" class="btn-sec" style="flex:1;min-width:150px;padding:9px;border-color:rgba(0,212,170,.55);color:var(--acc)" id="ag-btn-assin" onclick="agAssinar()">✍ Enviar para assinatura (link)</button>
           </div>
           <div id="ag-assin-box"></div>
-          </div>
-          <div id="agp-fechado" class="ag-small" style="padding:4px 2px 0;cursor:pointer" onclick="agpDobra()">Clique para abrir (endereço, RG, CNH, gerar procuração e link de assinatura).</div>
+          
                 </div>
         <div class="ags ags-c6">
           <div class="ags-h"><span class="ags-n">5</span>🔎 Pesquisa automática</div>
@@ -3477,15 +3473,8 @@ function agSalvar(){
 }
 function osNumBr(v){ v=String(v||'').replace(/[^0-9,.-]/g,''); if(v.indexOf(',')>=0) v=v.replace(/\./g,'').replace(',','.'); return parseFloat(v)||0; }
 var AGP_CAMPOS=['sexo','rg','rg_org','cnh','cnh_uf','cep','end','num','compl','bairro','cidade','email'];
-function agpDobra(abrir){
-  var c=agG('agp-corpo'), ab = abrir===undefined ? c.style.display==='none' : abrir;
-  c.style.display=ab?'block':'none'; agG('agp-fechado').style.display=ab?'none':'block';
-  agG('agp-leg').classList.toggle('aberta',ab); agpQtd();
-}
-function agpQtd(){
-  var n=AGP_CAMPOS.filter(function(k){ return (agG('agp_'+k).value||'').trim(); }).length, el=agG('agp-qtd');
-  if(el) el.textContent = n ? '— '+n+' campo(s) preenchido(s)' : '— vazio';
-}
+function agpDobra(){}   // procuração agora fica aberta: os dados estão no bloco 1 · Cliente
+function agpQtd(){}
 function agSalvoBox(html){ var b=agG('ag-salvo'); if(!b) return; b.innerHTML = html ? '<div class="ag-salvo"><span class="x" title="Fechar" onclick="agSalvoBox(\'\')">✕</span>'+html+'</div>' : ''; }
 function agExtraDados(d){
   d.data_protocolo=agG('ag_dprot').value; d.data_vencimento=agG('ag_dvenc').value; d.orgao=agG('ag_orgao').value;
