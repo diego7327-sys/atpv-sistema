@@ -121,8 +121,9 @@ FERRAMENTAS = [
      "description": "PREPARA (não cria) um PROCESSO no módulo Recursos de Multa e Suspensão de CNH — recurso, defesa prévia, JARI, CETRAN, "
                     "suspensão, cassação, processo judicial. Ao confirmar, o processo é criado E a OS sai junto (ou liga a uma OS que já existe). "
                     "Use SEMPRE esta ferramenta (e não preparar_os) para esses serviços. "
-                    "Obrigatório: tipo, cliente (cliente_id, ou CPF, ou nome), lembrete_data (dia útil, hoje ou depois) e o valor do serviço "
-                    "(ou cortesia, ou os_vincular quando a OS já existe). Pergunte o que faltar; não invente número de processo, AIT, prazo ou valor.",
+                    "Obrigatório: tipo, cliente (cliente_id, ou CPF, ou nome) e o valor do serviço "
+                    "(ou cortesia, ou os_vincular quando a OS já existe). lembrete_data é opcional: se a pessoa não disser, deixe vazio que o sistema põe 3 dias para frente. "
+                    "Pergunte o que faltar; não invente número de processo, AIT, prazo ou valor.",
      "input_schema": {"type": "object", "properties": {
          "tipo": {"type": "string", "enum": TIPOS_PROC},
          "cliente_id": {"type": "integer"},
@@ -134,13 +135,13 @@ FERRAMENTAS = [
          "aits": {"type": "array", "items": {"type": "string"}, "description": "números dos autos de infração"},
          "data_protocolo": {"type": "string", "description": "AAAA-MM-DD"},
          "data_vencimento": {"type": "string", "description": "prazo final AAAA-MM-DD"},
-         "lembrete_data": {"type": "string", "description": "AAAA-MM-DD — quando olhar o processo de novo"},
+         "lembrete_data": {"type": "string", "description": "AAAA-MM-DD — quando olhar o processo de novo (vazio = automático, 3 dias)"},
          "acao": {"type": "string", "description": "o que fazer no dia do lembrete (padrão: Olhar andamento do processo)"},
          "valor": {"type": "number", "description": "valor do serviço (honorário) em R$"},
          "cortesia": {"type": "boolean"},
          "os_vincular": {"type": "integer", "description": "nº de OS do sistema (40000+) que já existe para este processo"},
          "obs": {"type": "string"}},
-         "required": ["tipo", "lembrete_data"]}},
+         "required": ["tipo"]}},
     {"name": "despesas",
      "description": "Despesas do escritório de um mês (água, luz, aluguel, funcionários, SINDEGO...), pagas e a pagar. Só para quem tem permissão.",
      "input_schema": {"type": "object", "properties": {
@@ -352,11 +353,14 @@ def registrar(app, db, login_required):
         tipo = a.get('tipo') if a.get('tipo') in TIPOS_PROC else None
         if not tipo:
             return {"erro": "Tipo inválido. Use um destes: " + "; ".join(TIPOS_PROC)}
+        hoje = datetime.now(_TZ).date()
+        lembrete_auto = False
         try:
             dl = datetime.strptime(str(a.get('lembrete_data') or '')[:10], '%Y-%m-%d').date()
-        except ValueError:
-            return {"erro": "Falta a data do lembrete (quando olhar o processo de novo). Pergunte."}
-        hoje = datetime.now(_TZ).date()
+        except ValueError:      # ninguém disse a data: 3 dias para frente (pula fim de semana) — não deixa esquecer
+            dl, lembrete_auto = hoje + timedelta(days=3), True
+            while dl.weekday() >= 5:
+                dl += timedelta(days=1)
         if dl < hoje:
             return {"erro": "A data do lembrete não pode estar no passado."}
         if dl.weekday() >= 5:
@@ -403,13 +407,13 @@ def registrar(app, db, login_required):
         resumo = {"tipo_proc": tipo, "cliente": nome, "cliente_cpf": dados['cliente_cpf'], "cliente_novo": bool(novo_cli),
                   "placa": dados['placa'], "processo": dados['processo'], "protocolo": dados['protocolo'], "orgao": dados['orgao'],
                   "aits": aits, "data_protocolo": br(dados['data_protocolo']), "data_vencimento": br(dados['data_vencimento']),
-                  "lembrete": dl.strftime('%d/%m/%Y'), "acao": dados['acao'],
+                  "lembrete": dl.strftime('%d/%m/%Y') + (' (automático: 3 dias)' if lembrete_auto else ''), "acao": dados['acao'],
                   "valor": None if (vinc or a.get('cortesia')) else valor, "cortesia": bool(a.get('cortesia')),
                   "os_vincular": int(vinc) if vinc else None, "avisos": avisos}
         pid = uuid.uuid4().hex[:16]
         with db(commit=True) as cur:
             cur.execute("INSERT INTO alfa_propostas (id, user_id, tipo, dados, resumo) VALUES (%s,%s,'criar_processo',%s,%s)",
-                        (pid, str(session.get('user_id')), json.dumps({"agenda": dados, "novo_cliente": novo_cli}, ensure_ascii=False),
+                        (pid, str(session.get('user_id')), json.dumps({"agenda": dados, "novo_cliente": novo_cli, "lembrete_auto": lembrete_auto}, ensure_ascii=False),
                          json.dumps(resumo, ensure_ascii=False)))
         PROPOSTAS_TURNO.append({"id": pid, "tipo": "criar_processo", "resumo": resumo})
         return {"ok": True, "proposta_id": pid, "resumo": resumo,
@@ -467,7 +471,7 @@ def registrar(app, db, login_required):
                 "- Valores em R$ no formato 1.234,56. Datas em DD/MM/AAAA.\n"
                 "- Se a ferramenta disser 'sem permissão', explique que esse dado é restrito e não tente obter por outro caminho.\n"
                 "- Serviço de recurso de multa, defesa prévia, JARI, CETRAN, suspensão ou cassação de CNH, processo judicial: use preparar_processo "
-                "(cria o processo no módulo Recursos E a OS junto). Pergunte a data do lembrete (quando olhar de novo) e o valor, se não disserem; "
+                "(cria o processo no módulo Recursos E a OS junto). Pergunte o valor, se não disserem; a data do lembrete NÃO precisa perguntar — se não disserem, o sistema põe 3 dias para frente; "
                 "nº do processo, protocolo, AITs e prazos são opcionais. Se a OS já existe (ex.: criada antes), use os_vincular com o número dela.\n"
                 "- Você pode PREPARAR uma OS ou orçamento novo para os outros serviços (ferramenta preparar_os). Quem cria de verdade é a pessoa, clicando em Confirmar no cartão. "
                 "Nunca diga que a OS foi criada — diga que está pronta para conferir. Para preparar: 1) busque o cliente pelo CPF ou nome; "
@@ -612,6 +616,13 @@ def registrar(app, db, login_required):
                         raise ValueError(j.get('erro') or 'falha ao cadastrar o cliente')
                     d['novo_cliente'] = None
                 st, j = _interno('POST', '/api/agenda', corpo=d['agenda'])
+                tent = 0
+                while st != 200 and d.get('lembrete_auto') and 'dia útil' in str(j.get('erro') or '') and tent < 7:
+                    dt = datetime.strptime(d['agenda']['data'], '%Y-%m-%d').date() + timedelta(days=1)
+                    while dt.weekday() >= 5:
+                        dt += timedelta(days=1)
+                    d['agenda']['data'] = dt.isoformat(); tent += 1
+                    st, j = _interno('POST', '/api/agenda', corpo=d['agenda'])
                 if st != 200:
                     raise ValueError(j.get('erro') or 'falha ao criar o processo')
                 numero, aid = j.get('os_numero'), j.get('id')
