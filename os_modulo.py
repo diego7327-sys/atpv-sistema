@@ -1663,9 +1663,10 @@ def registrar(app, db, login_required):
             recebido_hoje = _f(cur.fetchone()['v'])
             cur.execute("SELECT COUNT(*) AS n, COALESCE(SUM(valor),0) AS v FROM os_recebimentos WHERE status = 'pendente'")
             pb = cur.fetchone()
+        so_dono = _admin()   # "A receber" e "Recebido hoje": só o administrador (Diego) vê
         return jsonify({"por_status": por_status, "por_tipo": por_tipo, "pendencias": pend, "abertas": abertas,
-                        "devedor_total": _f(dv['dev']), "devedor_qtd": dv['n'],
-                        "recebido_hoje": recebido_hoje,
+                        "devedor_total": _f(dv['dev']) if so_dono else None, "devedor_qtd": dv['n'] if so_dono else None,
+                        "recebido_hoje": recebido_hoje if so_dono else None,
                         "baixa_pendente_qtd": pb['n'], "baixa_pendente_valor": _f(pb['v'])})
 
     # ── ORDEM DE SERVIÇO: uma ──────────────────────────────────

@@ -600,8 +600,8 @@ function osPainel(){
        ((ab.por_usuario||[]).length?'<br><span style="opacity:.8">'+ab.por_usuario.map(function(u){ return osEsc(u.quem.split(' ')[0])+' '+u.os; }).join(' · ')+'</span>':'')+'</div></div>';
     c.forEach(function(x){ h+='<div class="os-card" onclick="osFiltroSt(\''+x[0]+'\')"><div class="v" style="color:'+x[2]+'">'+(s[x[0]]||0)+'</div><div class="l">'+x[1]+'</div></div>'; });
     var venc=(p.pendencias||[]).filter(function(x){return x.dias<0;}).length;
-    h+='<div class="os-card" onclick="osFiltroDev()"><div class="v" style="color:var(--red);font-size:16px">'+osR(p.devedor_total)+'</div><div class="l">A receber ('+p.devedor_qtd+' OS)</div></div>';
-    h+='<div class="os-card"><div class="v" style="color:var(--acc);font-size:16px">'+osR(p.recebido_hoje)+'</div><div class="l">Recebido hoje (com baixa)</div></div>';
+    if(p.devedor_total!=null) h+='<div class="os-card" onclick="osFiltroDev()"><div class="v" style="color:var(--red);font-size:16px">'+osR(p.devedor_total)+'</div><div class="l">A receber ('+p.devedor_qtd+' OS)</div></div>';
+    if(p.recebido_hoje!=null) h+='<div class="os-card"><div class="v" style="color:var(--acc);font-size:16px">'+osR(p.recebido_hoje)+'</div><div class="l">Recebido hoje (com baixa)</div></div>';
     if(p.baixa_pendente_qtd>0) h+='<div class="os-card" style="border-color:rgba(255,165,2,.6)" onclick="osBaixasModal()"><div class="v" style="color:var(--warn);font-size:16px">'+osR(p.baixa_pendente_valor)+'</div><div class="l">⏳ '+p.baixa_pendente_qtd+' aguardando baixa</div></div>';
     var hj=(p.pendencias||[]).filter(function(x){return x.dias===0;}).length;
     h+='<div class="os-card" onclick="osE(\'os-pend-painel\').scrollIntoView({behavior:\'smooth\'})"><div class="v" style="color:'+(venc?'var(--red)':hj?'var(--warn)':'var(--mut)')+'">'+(p.pendencias||[]).length+'</div><div class="l">'+(osPT()?'Pendências':'Minhas pendências')+(hj?' · '+hj+' hoje':'')+(venc?' · '+venc+' vencidas':'')+'</div></div>';
