@@ -483,14 +483,14 @@ input[type=date].os-dt,.fg input[type=date]{color-scheme:dark}
         <input type="file" id="osd-f-arq" accept="application/pdf,image/*" style="display:none" onchange="osDespImportar(this.files);this.value=''">
         <div id="osd-f-arq-st" class="os-small" style="margin:-4px 0 8px"></div>
         <div class="g3">
-          <div class="fg"><label>Categoria *</label><select id="osd-f-cat" onchange="osDespCatMudou()"></select></div>
+          <div class="fg"><label>Categoria * <span style="font-weight:400;text-transform:none">(digite: “alu” → Aluguel)</span></label><input id="osd-f-cat" list="osd-cats" autocomplete="off" placeholder="Digite o começo da despesa" oninput="osDespCatMudou()" onchange="osDespCatMudou(true)"><datalist id="osd-cats"></datalist></div>
           <div class="fg"><label>Valor (R$) *</label><input id="osd-f-valor" placeholder="0,00" inputmode="decimal"></div>
           <div class="fg"><label>Vencimento</label><input type="date" id="osd-f-venc"></div>
         </div>
         <div class="g3">
           <div class="fg" id="osd-f-func-w" style="display:none"><label>Funcionário *</label><select id="osd-f-func"></select></div>
           <div class="fg"><label>Descrição</label><input id="osd-f-desc" placeholder="Ex.: conta de luz de novembro / pagamento da semana"></div>
-          <div class="fg"><label>Favorecido</label><input id="osd-f-fav" placeholder="Ex.: SINDEGO, Equatorial, Saneago"></div>
+          <div class="fg"><label>Favorecido</label><input id="osd-f-fav" list="osd-favs" autocomplete="off" placeholder="Ex.: SINDEGO, Equatorial, Saneago"><datalist id="osd-favs"></datalist></div>
         </div>
         <div class="g3" id="osd-f-per-w" style="display:none">
           <div class="fg"><label>Período — de</label><input type="date" id="osd-f-de"></div>
@@ -502,6 +502,11 @@ input[type=date].os-dt,.fg input[type=date]{color-scheme:dark}
           <div class="fg" style="grid-column:span 2"><label>Linha digitável do boleto</label><input id="osd-f-linha" style="font-family:var(--mono);font-size:12px"></div>
         </div>
         <div class="fg"><label>Observação</label><input id="osd-f-obs"></div>
+        <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:2px 0 10px;padding:9px 12px;border:1px dashed rgba(176,124,255,.5);border-radius:8px">
+          <label class="os-chk" style="margin:0"><input type="checkbox" id="osd-f-rec" onchange="DSP.recManual=true"> 🔁 <b>Despesa recorrente</b> — o sistema lança sozinho as próximas</label>
+          <select id="osd-f-recq" style="max-width:170px" onchange="DSP.recManual=true;osE('osd-f-rec').checked=true"><option value="mensal">Todo mês</option><option value="semanal">Toda semana</option></select>
+          <span class="os-small">Para parar, abra a despesa em ✎ e desmarque.</span>
+        </div>
         <label id="osd-f-pago-w" class="os-chk" style="margin:4px 0 8px"><input type="checkbox" id="osd-f-pago" onchange="osDespPagoMudou()"> Já está paga (lança a saída no extrato agora)</label>
         <div class="g3" id="osd-f-pg" style="display:none">
           <div class="fg"><label>Data do pagamento</label><input type="date" id="osd-f-pgdata"></div>
@@ -3374,7 +3379,9 @@ function osDespLista(){
     DSP.cats=r.categorias||[]; DSP.funcs=r.funcionarios||[];
     var sc=osE('osd-cat'), atual=sc.value;
     sc.innerHTML='<option value="">Todas as categorias</option>'+DSP.cats.map(function(c){ return '<option'+(c.nome===atual?' selected':'')+'>'+osEsc(c.nome)+'</option>'; }).join('');
-    if(!osE('osd-f-cat').options.length) osDespFormOpts();
+    osE('osd-cats').innerHTML=DSP.cats.map(function(c){ return '<option value="'+osEsc(c.nome)+'">'; }).join('');
+    osE('osd-favs').innerHTML=(r.favorecidos||[]).map(function(f){ return '<option value="'+osEsc(f)+'">'; }).join('');
+    if(!DSP.formOk){ DSP.formOk=true; osDespFormOpts(); }
     var s=r.resumo, card=function(t,v,cor,sub){ return '<div class="os-card" style="border-color:'+cor+'"><div class="v" style="color:'+cor+';font-size:16px">'+v+'</div><div class="l">'+t+(sub?'<br><span style="opacity:.8">'+sub+'</span>':'')+'</div></div>'; };
     var h='<div class="os-cards" style="margin:4px 0 10px">'+
       card('Pagas no mês',osR(s.pagas_mes),'var(--acc)',s.pagas_qtd+' despesa(s)')+
@@ -3386,7 +3393,8 @@ function osDespLista(){
       DSP.itens[x.id]=x;
       var st = x.pago ? '<span class="os-st st-entregue">PAGA</span><div class="os-small">'+osBr(x.pago_em)+' · '+osEsc(x.conta||'')+(x.forma?' · '+osEsc(x.forma):'')+'</div>'
              : x.situacao==='vencida' ? '<span class="os-st st-cancelada">VENCIDA</span>' : '<span class="os-st st-andamento">A PAGAR</span>';
-      h+='<tr><td>'+osBr(x.vencimento)+'</td><td><span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:'+osDespGrupoCor(x.grupo)+';margin-right:6px"></span>'+osEsc(x.categoria)+'</td>'+
+      h+='<tr><td>'+osBr(x.vencimento)+'</td><td><span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:'+osDespGrupoCor(x.grupo)+';margin-right:6px"></span>'+osEsc(x.categoria)+
+        (x.recorrencia?'<div class="os-small" style="color:#cfb0ff">🔁 '+(x.recorrencia==='semanal'?'toda semana':'todo mês')+'</div>':'')+'</td>'+
         '<td>'+osEsc(x.descricao||'')+(x.favorecido||x.funcionario?'<div class="os-small">'+osEsc(x.funcionario||x.favorecido)+'</div>':'')+
           (x.periodo_de?'<div class="os-small">período '+osBr(x.periodo_de)+(x.periodo_ate?' a '+osBr(x.periodo_ate):'')+(x.qtd_processos?' · '+x.qtd_processos+' processos':'')+'</div>':'')+'</td>'+
         '<td class="os-small">'+osEsc(x.documento||'')+(x.arquivo_id?' <a href="#" onclick="osArquivoAbrir('+x.arquivo_id+');return false" title="Boleto / conta" style="color:var(--acc2)">📎</a>':'')+(x.comprovante_id?' <a href="#" onclick="osArquivoAbrir('+x.comprovante_id+');return false" title="Comprovante de pagamento" style="color:var(--acc)">🧾</a>':'')+'</td>'+
@@ -3400,16 +3408,18 @@ function osDespLista(){
   }).catch(osErr);
 }
 function osDespFormOpts(){
-  var grupos={processos:'Despesas de processos',funcionarios:'Funcionários',escritorio:'Escritório',impostos:'Impostos',outros:'Outros'}, h='';
-  Object.keys(grupos).forEach(function(g){ var l=DSP.cats.filter(function(c){ return c.grupo===g; }); if(l.length) h+='<optgroup label="'+grupos[g]+'">'+l.map(function(c){ return '<option>'+osEsc(c.nome)+'</option>'; }).join('')+'</optgroup>'; });
-  osE('osd-f-cat').innerHTML=h;
   osE('osd-f-func').innerHTML='<option value="">— escolha —</option>'+DSP.funcs.map(function(n){ return '<option>'+osEsc(n)+'</option>'; }).join('');
   var c=OS.cad||{};
   osE('osd-f-conta').innerHTML=osOpts(c.contas,'','— conta —'); osE('osd-f-forma').innerHTML=osOpts(c.formas,'','— forma —');
   osDespCatMudou();
 }
-function osDespCatMudou(){
+function osDespCatMudou(escolheu){
   var c=osE('osd-f-cat').value, func=/funcion/i.test(c), proc=/process/i.test(c);
+  // sugestão de recorrência (só em despesa nova e se você ainda não mexeu)
+  if(escolheu && !DSP.edit && !DSP.recManual){
+    var mensal=/aluguel|[áa]gua|luz|energia|telefone|internet|contador|sistema|assinatura/i.test(c), semanal=/pagamento de funcion/i.test(c);
+    osE('osd-f-rec').checked=mensal||semanal; if(mensal||semanal) osE('osd-f-recq').value=semanal?'semanal':'mensal';
+  }
   osE('osd-f-func-w').style.display=func?'':'none';
   osE('osd-f-per-w').style.display=(func||proc)?'':'none';
   osE('osd-f-qp-w').style.display=proc?'':'none';
@@ -3417,14 +3427,17 @@ function osDespCatMudou(){
 function osDespPagoMudou(){ osE('osd-f-pg').style.display=osE('osd-f-pago').checked?'':'none'; if(osE('osd-f-pago').checked && !osE('osd-f-pgdata').value) osE('osd-f-pgdata').value=osHoje(); }
 function osDespLimpar(){
   ['osd-f-desc','osd-f-fav','osd-f-doc','osd-f-linha','osd-f-valor','osd-f-venc','osd-f-de','osd-f-ate','osd-f-qp','osd-f-obs','osd-f-pgdata'].forEach(function(i){ osE(i).value=''; });
-  osE('osd-f-func').value=''; osE('osd-f-pago').checked=false; osDespPagoMudou(); DSP.arq=null; DSP.edit=null; osE('osd-f-arq-st').innerHTML=''; osE('osd-f-tit').textContent='➕ Lançar despesa';
+  osE('osd-f-func').value=''; osE('osd-f-cat').value=''; osE('osd-f-rec').checked=false; osE('osd-f-recq').value='mensal'; DSP.recManual=false; osDespCatMudou();
+  osE('osd-f-pago').checked=false; osDespPagoMudou(); DSP.arq=null; DSP.edit=null; osE('osd-f-arq-st').innerHTML=''; osE('osd-f-tit').textContent='➕ Lançar despesa';
   osE('osd-f-salvar').textContent='Salvar despesa'; osE('osd-f-pago-w').style.display='';
 }
 function osDespSalvar(){
   var d={categoria:osE('osd-f-cat').value, descricao:osE('osd-f-desc').value, favorecido:osE('osd-f-fav').value, documento:osE('osd-f-doc').value,
     linha_digitavel:osE('osd-f-linha').value, valor:dspNum(osE('osd-f-valor').value), vencimento:osE('osd-f-venc').value||osHoje(),
     periodo_de:osE('osd-f-de').value, periodo_ate:osE('osd-f-ate').value, qtd_processos:osE('osd-f-qp').value,
-    funcionario:/funcion/i.test(osE('osd-f-cat').value)?osE('osd-f-func').value:'', obs:osE('osd-f-obs').value};
+    funcionario:/funcion/i.test(osE('osd-f-cat').value)?osE('osd-f-func').value:'', obs:osE('osd-f-obs').value,
+    recorrencia:osE('osd-f-rec').checked?osE('osd-f-recq').value:''};
+  if(!d.categoria.trim()){ osMsg('Digite a categoria (ex.: Aluguel).','err'); osE('osd-f-cat').focus(); return; }
   if(!/process|funcion/i.test(d.categoria)){ d.periodo_de=''; d.periodo_ate=''; d.qtd_processos=''; }
   if(!(d.valor>0)){ osMsg('Informe o valor.','err'); osE('osd-f-valor').focus(); return; }
   if(/funcion/i.test(d.categoria) && !d.funcionario){ osMsg('Escolha o funcionário.','err'); return; }
@@ -3435,9 +3448,9 @@ function osDespSalvar(){
   req.then(function(){ osMsg(DSP.edit?'✓ Despesa atualizada':(d.pagar?'✓ Despesa lançada como paga (saiu no extrato)':'✓ Despesa lançada — fica em A pagar')); osDespLimpar(); osDespLista(); }).catch(osErr);
 }
 function osDespEditar(id){
-  var x=DSP.itens[id]; if(!x) return; DSP.edit=id; DSP.arq=null;
-  if(!Array.prototype.some.call(osE('osd-f-cat').options,function(o){ return o.text===x.categoria; })) osE('osd-f-cat').insertAdjacentHTML('beforeend','<option>'+osEsc(x.categoria)+'</option>');
+  var x=DSP.itens[id]; if(!x) return; DSP.edit=id; DSP.arq=null; DSP.recManual=true;
   osE('osd-f-cat').value=x.categoria; osDespCatMudou();
+  osE('osd-f-rec').checked=!!x.recorrencia; osE('osd-f-recq').value=x.recorrencia||'mensal';
   osE('osd-f-desc').value=x.descricao||''; osE('osd-f-fav').value=x.favorecido||''; osE('osd-f-doc').value=x.documento||''; osE('osd-f-linha').value=x.linha_digitavel||'';
   osE('osd-f-valor').value=osN(x.valor); osE('osd-f-venc').value=x.vencimento||''; osE('osd-f-de').value=x.periodo_de||''; osE('osd-f-ate').value=x.periodo_ate||'';
   osE('osd-f-qp').value=x.qtd_processos||''; osE('osd-f-func').value=x.funcionario||''; osE('osd-f-obs').value=x.obs||'';

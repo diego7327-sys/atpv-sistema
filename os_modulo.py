@@ -332,6 +332,9 @@ CREATE TABLE IF NOT EXISTS despesas (
     excluido_em TIMESTAMPTZ, excluido_por TEXT DEFAULT '');
 CREATE INDEX IF NOT EXISTS despesas_venc_idx ON despesas (vencimento);
 CREATE INDEX IF NOT EXISTS despesas_pago_idx ON despesas (pago_em);
+-- despesa recorrente (aluguel todo mês, funcionário toda semana): o sistema lança as próximas sozinho
+ALTER TABLE despesas ADD COLUMN IF NOT EXISTS recorrencia TEXT DEFAULT '';
+ALTER TABLE despesas ADD COLUMN IF NOT EXISTS serie_id BIGINT;
 """
 
 # Despesas do escritório: categoria → grupo (o relatório do contador soma por grupo)
@@ -4172,7 +4175,8 @@ def registrar(app, db, login_required):
                 "vencimento": _data(d.get("vencimento")) or _hoje(), "valor": valor,
                 "periodo_de": _data(d.get("periodo_de")) if d.get("periodo_de") else None,
                 "periodo_ate": _data(d.get("periodo_ate")) if d.get("periodo_ate") else None,
-                "qtd_processos": int(qp) if qp else None, "funcionario": t("funcionario", 120).upper(), "obs": t("obs", 1000)}
+                "qtd_processos": int(qp) if qp else None, "funcionario": t("funcionario", 120).upper(), "obs": t("obs", 1000),
+                "recorrencia": d.get("recorrencia") if d.get("recorrencia") in ("mensal", "semanal") else ""}
 
     def _desp_pagar(cur, x, d):
         """Marca paga e lança a saída no extrato (lancamentos 'pagar')."""
@@ -4200,6 +4204,40 @@ def registrar(app, db, login_required):
         cur.execute("""UPDATE despesas SET pago=FALSE, pago_em=NULL, valor_pago=NULL, lancamento_id=NULL, atualizado=NOW()
                        WHERE id=%s""", (x['id'],))
 
+    def _desp_prox(dt, rec, dia_base=None):
+        if not dt:
+            return None
+        if rec == 'semanal':
+            return dt + timedelta(days=7)
+        import calendar
+        y, mth = (dt.year + 1, 1) if dt.month == 12 else (dt.year, dt.month + 1)
+        return dt.replace(year=y, month=mth, day=min(dia_base or dt.day, calendar.monthrange(y, mth)[1]))
+
+    def _desp_gera_recorrentes(cur, limite):
+        """Lança sozinho as próximas despesas recorrentes até a data limite (não recria a que foi excluída)."""
+        cur.execute("""SELECT DISTINCT ON (serie_id) * FROM despesas WHERE serie_id IS NOT NULL
+                       ORDER BY serie_id, vencimento DESC, id DESC""")
+        n = 0
+        for u in cur.fetchall():
+            if not u['recorrencia'] or not u['vencimento']:
+                continue
+            cur.execute("SELECT vencimento FROM despesas WHERE id = %s", (u['serie_id'],))
+            o = cur.fetchone()
+            dia = o['vencimento'].day if o and o['vencimento'] else u['vencimento'].day
+            v, de, ate = u['vencimento'], u['periodo_de'], u['periodo_ate']
+            for _ in range(60):
+                v2 = _desp_prox(v, u['recorrencia'], dia)
+                if v2 > limite:
+                    break
+                de = _desp_prox(de, u['recorrencia']); ate = _desp_prox(ate, u['recorrencia'])
+                cur.execute("""INSERT INTO despesas (categoria, descricao, favorecido, vencimento, valor, periodo_de, periodo_ate,
+                                   funcionario, obs, recorrencia, serie_id, user_nome)
+                               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,'',%s,%s,'automático')""",
+                            (u['categoria'], u['descricao'], u['favorecido'], v2, u['valor'], de, ate, u['funcionario'],
+                             u['recorrencia'], u['serie_id']))
+                v = v2; n += 1
+        return n
+
     def _so_admin_json():
         """Despesas do escritório: administrador e quem ele marcar em "Despesas" (hoje só a Cássia)."""
         if not _perms()['ver_despesas']:
@@ -4219,16 +4257,21 @@ def registrar(app, db, login_required):
         fim = (ini.replace(day=28) + timedelta(days=4)).replace(day=1) - timedelta(days=1)
         sit = request.args.get("situacao") or "todas"
         cat = (request.args.get("categoria") or "").strip()
-        with db() as cur:
+        with db(commit=True) as cur:
+            _desp_gera_recorrentes(cur, max(fim, _hoje() + timedelta(days=7)))
             # do mês (pelo vencimento ou pelo pagamento) + as não pagas de meses anteriores
             cur.execute("""SELECT d.*, c.nome AS conta, f.nome AS forma FROM despesas d
                            LEFT JOIN contas c ON c.id = d.conta_id LEFT JOIN formas_pgto f ON f.id = d.forma_pgto_id
                            WHERE d.excluido_em IS NULL AND ((d.vencimento BETWEEN %s AND %s) OR (d.pago_em BETWEEN %s AND %s)
                                  OR (NOT d.pago AND d.vencimento < %s))
-                           ORDER BY d.pago, d.vencimento, d.id""", (ini, fim, ini, fim, ini))
+                           ORDER BY d.pago, d.vencimento, d.id""", (ini, fim, ini, fim, min(ini, _hoje())))
             todos = [_desp_saida(x) for x in cur.fetchall()]
             cur.execute("SELECT nome FROM usuarios WHERE ativo AND perfil = 'funcionario' ORDER BY nome")
             funcs = [r['nome'].strip() for r in cur.fetchall() if (r['nome'] or '').strip()]
+            cur.execute("""SELECT categoria, COUNT(*) FROM despesas WHERE excluido_em IS NULL GROUP BY 1 ORDER BY 2 DESC LIMIT 60""")
+            usadas = [r['categoria'] for r in cur.fetchall()]
+            cur.execute("""SELECT favorecido FROM despesas WHERE excluido_em IS NULL AND favorecido <> '' GROUP BY 1 ORDER BY MAX(id) DESC LIMIT 60""")
+            favs = [r['favorecido'] for r in cur.fetchall()]
         itens = [x for x in todos if (sit == 'todas' or (sit == 'apagar' and not x['pago']) or (sit == 'pagas' and x['pago'])
                                       or (sit == 'vencidas' and x['situacao'] == 'vencida')) and (not cat or x['categoria'] == cat)]
         pagas_mes = [x for x in todos if x['pago'] and x['pago_em'] and ini.isoformat() <= x['pago_em'] <= fim.isoformat()]
@@ -4240,8 +4283,10 @@ def registrar(app, db, login_required):
                   "a_pagar": sm([x for x in todos if not x['pago']]), "a_pagar_qtd": len([x for x in todos if not x['pago']]),
                   "vencidas": sm([x for x in todos if x['situacao'] == 'vencida']),
                   "vencidas_qtd": len([x for x in todos if x['situacao'] == 'vencida']), "por_grupo": por_grupo}
-        return jsonify({"mes": m, "itens": itens, "resumo": resumo, "funcionarios": funcs,
-                        "categorias": [{"grupo": g, "nome": n} for g, n in DESP_CATEGORIAS]})
+        base = [n for _g, n in DESP_CATEGORIAS]
+        cats = base + [c for c in usadas if c not in base]
+        return jsonify({"mes": m, "itens": itens, "resumo": resumo, "funcionarios": funcs, "favorecidos": favs,
+                        "categorias": [{"grupo": _desp_grupo(n), "nome": n} for n in cats]})
 
     @app.route("/api/despesas", methods=["POST"])
     @equipe
@@ -4257,11 +4302,14 @@ def registrar(app, db, login_required):
             try:
                 arq = _salvar_arquivo(cur, None, d.get("arquivo")) if d.get("arquivo") else None
                 cur.execute("""INSERT INTO despesas (categoria, descricao, favorecido, documento, linha_digitavel, vencimento, valor,
-                                   periodo_de, periodo_ate, qtd_processos, funcionario, obs, arquivo_id, user_nome)
+                                   periodo_de, periodo_ate, qtd_processos, funcionario, obs, arquivo_id, user_nome, recorrencia)
                                VALUES (%(categoria)s, %(descricao)s, %(favorecido)s, %(documento)s, %(linha_digitavel)s, %(vencimento)s,
-                                   %(valor)s, %(periodo_de)s, %(periodo_ate)s, %(qtd_processos)s, %(funcionario)s, %(obs)s, %(arq)s, %(u)s)
+                                   %(valor)s, %(periodo_de)s, %(periodo_ate)s, %(qtd_processos)s, %(funcionario)s, %(obs)s, %(arq)s, %(u)s,
+                                   %(recorrencia)s)
                                RETURNING *""", dict(v, arq=arq, u=_eu()))
                 x = cur.fetchone()
+                if v['recorrencia']:
+                    cur.execute("UPDATE despesas SET serie_id = id WHERE id = %s", (x['id'],))
                 if d.get("pagar"):
                     _desp_pagar(cur, x, d)
             except ValueError as ex:
@@ -4299,6 +4347,15 @@ def registrar(app, db, login_required):
                                periodo_de=%(periodo_de)s, periodo_ate=%(periodo_ate)s, qtd_processos=%(qtd_processos)s,
                                funcionario=%(funcionario)s, obs=%(obs)s, arquivo_id=COALESCE(%(arq)s, arquivo_id), atualizado=NOW()
                            WHERE id=%(id)s""", dict(v, arq=arq, id=did))
+            if v['recorrencia'] and not x['serie_id']:      # passou a ser recorrente
+                cur.execute("UPDATE despesas SET serie_id=id, recorrencia=%s WHERE id=%s", (v['recorrencia'], did))
+            elif x['serie_id'] and v['recorrencia'] != (x['recorrencia'] or ''):
+                if v['recorrencia']:                          # mudou mensal ↔ semanal: vale para a série
+                    cur.execute("UPDATE despesas SET recorrencia=%s WHERE serie_id=%s", (v['recorrencia'], x['serie_id']))
+                else:                                          # encerrou: para de lançar e tira as futuras ainda não pagas
+                    cur.execute("UPDATE despesas SET recorrencia='' WHERE serie_id=%s", (x['serie_id'],))
+                    cur.execute("""UPDATE despesas SET excluido_em=NOW(), excluido_por=%s WHERE serie_id=%s AND NOT pago
+                                   AND excluido_em IS NULL AND vencimento > %s""", (_eu(), x['serie_id'], v['vencimento']))
         return jsonify({"ok": True})
 
     @app.route("/api/despesas/<int:did>/pagar", methods=["POST"])
