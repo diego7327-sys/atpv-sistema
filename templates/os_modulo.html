@@ -401,6 +401,7 @@ input[type=date].os-dt,.fg input[type=date]{color-scheme:dark}
       <button id="osf-b-cont" class="os-vlp" style="display:none" onclick="osFinAba('cont')">📊 Relatório do contador</button>
       <button id="osf-b-extr" style="display:none" onclick="osFinAba('extr')">🏦 Extrato e conciliação</button>
       <button id="osf-b-func" style="display:none" onclick="osFinAba('func')">👥 Funcionários</button>
+      <button id="osf-b-desp" style="display:none" onclick="osFinAba('desp')">💸 Despesas do escritório</button>
       <button id="osf-b-cad" onclick="osFinAba('cad')">Cadastros (tipos de processo, contas, formas, centros)</button>
     </div>
     <div id="osf-nf" style="display:none">
@@ -474,6 +475,48 @@ input[type=date].os-dt,.fg input[type=date]{color-scheme:dark}
         <button class="os-b" onclick="osCaixaPeriodo('mes')">Este mês</button>
         <button class="os-b" onclick="osCaixaImprimir()">🖨 Imprimir fechamento de caixa</button></div>
       <div id="osf-res"></div>
+    </div>
+    <div id="osf-desp" style="display:none">
+      <div class="os-box" id="osd-form">
+        <h4 id="osd-f-tit" style="margin-top:0">➕ Lançar despesa</h4>
+        <div class="ag-drop" style="margin-bottom:10px;cursor:pointer" onclick="osE('osd-f-arq').click()" ondragover="event.preventDefault()" ondrop="event.preventDefault();osDespImportar(event.dataTransfer.files)">📄 <b>Arraste aqui o boleto (PDF)</b> — SINDEGO, luz, água, internet… ou clique para escolher. Preenche valor, vencimento e, no SINDEGO, o período e os processos.</div>
+        <input type="file" id="osd-f-arq" accept="application/pdf,image/*" style="display:none" onchange="osDespImportar(this.files);this.value=''">
+        <div id="osd-f-arq-st" class="os-small" style="margin:-4px 0 8px"></div>
+        <div class="g3">
+          <div class="fg"><label>Categoria *</label><select id="osd-f-cat" onchange="osDespCatMudou()"></select></div>
+          <div class="fg"><label>Valor (R$) *</label><input id="osd-f-valor" placeholder="0,00" inputmode="decimal"></div>
+          <div class="fg"><label>Vencimento</label><input type="date" id="osd-f-venc"></div>
+        </div>
+        <div class="g3">
+          <div class="fg" id="osd-f-func-w" style="display:none"><label>Funcionário *</label><select id="osd-f-func"></select></div>
+          <div class="fg"><label>Descrição</label><input id="osd-f-desc" placeholder="Ex.: conta de luz de novembro / pagamento da semana"></div>
+          <div class="fg"><label>Favorecido</label><input id="osd-f-fav" placeholder="Ex.: SINDEGO, Equatorial, Saneago"></div>
+        </div>
+        <div class="g3" id="osd-f-per-w" style="display:none">
+          <div class="fg"><label>Período — de</label><input type="date" id="osd-f-de"></div>
+          <div class="fg"><label>até</label><input type="date" id="osd-f-ate"></div>
+          <div class="fg" id="osd-f-qp-w"><label>Qtde de processos</label><input id="osd-f-qp" inputmode="numeric"></div>
+        </div>
+        <div class="g3">
+          <div class="fg"><label>Nº do documento</label><input id="osd-f-doc"></div>
+          <div class="fg" style="grid-column:span 2"><label>Linha digitável do boleto</label><input id="osd-f-linha" style="font-family:var(--mono);font-size:12px"></div>
+        </div>
+        <div class="fg"><label>Observação</label><input id="osd-f-obs"></div>
+        <label id="osd-f-pago-w" class="os-chk" style="margin:4px 0 8px"><input type="checkbox" id="osd-f-pago" onchange="osDespPagoMudou()"> Já está paga (lança a saída no extrato agora)</label>
+        <div class="g3" id="osd-f-pg" style="display:none">
+          <div class="fg"><label>Data do pagamento</label><input type="date" id="osd-f-pgdata"></div>
+          <div class="fg"><label>Conta de onde saiu *</label><select id="osd-f-conta"></select></div>
+          <div class="fg"><label>Forma</label><select id="osd-f-forma"></select></div>
+        </div>
+        <div style="display:flex;gap:8px"><button class="os-b pri" id="osd-f-salvar" onclick="osDespSalvar()">Salvar despesa</button><button class="os-b" onclick="osDespLimpar()">Limpar</button></div>
+      </div>
+      <div class="os-g4" style="margin-top:6px">
+        <div class="fg"><label>Mês</label><input type="month" id="osd-mes" onchange="osDespLista()"></div>
+        <div class="fg"><label>Situação</label><select id="osd-sit" onchange="osDespLista()"><option value="todas">Todas</option><option value="apagar">A pagar</option><option value="vencidas">Vencidas</option><option value="pagas">Pagas</option></select></div>
+        <div class="fg"><label>Categoria</label><select id="osd-cat" onchange="osDespLista()"></select></div>
+      </div>
+      <div id="osd-res"></div>
+      <p class="cfg-note">Despesa paga vira <b>saída no extrato</b> e entra no <b>Relatório do contador</b> (por grupo: despesas de processos, funcionários, escritório, impostos), com o resultado <b>honorários − despesas</b>. A pagar não entra até ser paga. 🔁 lança de novo: funcionários e SINDEGO na semana seguinte, contas do escritório no mês seguinte.</p>
     </div>
     <div id="osf-cad" style="display:none">
       <div class="os-box"><h4>Meus padrões no recebimento</h4>
@@ -2358,11 +2401,13 @@ function osContResumo(){
       card('OS com honorário sem nota',osR(s.sem_nota_valor),'var(--warn)',s.sem_nota_qtd+' OS')+
       card('Parcelamentos no cartão','acréscimo '+osR(s.acrescimos),'var(--acc2)','retorno '+osR(s.retornos)+' · custo maq. '+osR(s.custo_maquininha))+
       card('Adiantamentos para taxas (não é receita)',osR(s.adiantamentos_saldo),s.adiantamentos_parados_qtd?'var(--red)':'#e5b80b',s.adiantamentos_qtd+' OS no fim do mês'+(s.adiantamentos_parados_qtd?' · <b style="color:var(--red)">'+s.adiantamentos_parados_qtd+' parado(s) +'+s.adiant_dias+' dias</b>':''))+
-      (s.devolucoes?card('Devoluções a clientes',osR(s.devolucoes),'var(--warn)',s.devolucoes_qtd+' devolução(ões) no mês'):'')+'</div>';
+      (s.devolucoes?card('Devoluções a clientes',osR(s.devolucoes),'var(--warn)',s.devolucoes_qtd+' devolução(ões) no mês'):'')+
+      card('Despesas do escritório pagas',osR(s.despesas_total||0),'#ff8c42','de processos (SINDEGO): '+osR(s.despesas_processos||0))+
+      card('Resultado (honorários − despesas)',osR(s.resultado||0),(s.resultado||0)>=0?'var(--acc)':'var(--red)','')+'</div>';
     var ad=(r.adiantamentos||[]).filter(function(x){ return x.parado; });
     if(ad.length) h+='<div class="os-box" style="margin-top:10px;border-left:4px solid var(--red)"><h4 style="color:var(--red)">⚠ Adiantamentos de taxa parados há mais de '+s.adiant_dias+' dias ('+ad.length+')</h4><div class="os-small">'+ad.map(function(x){ return '<a href="#" onclick="osAbrir('+x.os+',\'repasses\');return false" style="color:var(--acc2)">'+x.os+'</a> '+osEsc(x.cliente)+' '+osR(x.adiantamento)+' ('+x.dias+' dias)'; }).join(' · ')+'</div></div>';
     var tb=function(tit,obj){ var k=Object.keys(obj); return '<div class="os-box" style="margin:0"><h4>'+tit+'</h4><table><tbody>'+(k.length?k.map(function(x){ return '<tr><td>'+osEsc(x)+'</td><td class="os-money">'+osN(obj[x])+'</td></tr>'; }).join(''):'<tr><td class="os-vazio">—</td></tr>')+'</tbody></table></div>'; };
-    h+='<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:10px">'+tb('Recebido por forma',s.recebido_por_forma)+tb('Repasses pagos por categoria',s.repasses_por_categoria)+'</div>';
+    h+='<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:10px">'+tb('Recebido por forma',s.recebido_por_forma)+tb('Repasses pagos por categoria',s.repasses_por_categoria)+tb('Despesas pagas por grupo',s.despesas_por_grupo||{})+'</div>';
     if(r.sem_nota.length) h+='<div class="os-box" style="margin-top:10px"><h4>OS com honorário sem nota ('+r.sem_nota.length+')</h4><div class="os-small">'+r.sem_nota.map(function(x){ return '<a href="#" onclick="osAbrir('+x.os+',\'recebimentos\');return false" style="color:var(--acc2)">'+x.os+'</a> '+osEsc(x.cliente)+' '+osR(x.nota_sugerida); }).join(' · ')+'</div></div>';
     if(r.hon_zero.length) h+='<div class="os-box" style="margin-top:10px"><h4>OS com honorário zero ('+r.hon_zero.length+')</h4><div class="os-small">'+r.hon_zero.map(function(x){ return x.os+' '+osEsc(x.cliente)+(x.hon_zero_motivo?' ('+osEsc(x.hon_zero_motivo)+')':''); }).join(' · ')+'</div></div>';
     osE('osf-ct-res').innerHTML=h;
@@ -3314,6 +3359,164 @@ function osSimCfgSalvar(){
   osApi('/api/config','POST',{sim_parc:JSON.stringify(c)}).then(function(){ osMsg('✓ Taxas salvas'); osE('sim-cfg').innerHTML=''; osSimAbrir(); }).catch(osErr);
 }
 
+// ── 💸 DESPESAS DO ESCRITÓRIO (só o administrador) ──
+var DSP={itens:{}, arq:null, edit:null, cats:[], funcs:[]};
+function dspNum(v){ v=String(v||'').replace(/[^0-9,.-]/g,''); if(v.indexOf(',')>=0) v=v.replace(/\./g,'').replace(',','.'); return parseFloat(v)||0; }
+function dspIso(br){ var m=(br||'').match(/(\d{2})\/(\d{2})\/(\d{4})/); return m?m[3]+'-'+m[2]+'-'+m[1]:''; }
+function osDespAbrir(){
+  if(!osE('osd-mes').value) osE('osd-mes').value=osHoje().slice(0,7);
+  osDespLista();
+}
+function osDespGrupoCor(g){ return {processos:'#ff8c42',funcionarios:'#b07cff',escritorio:'#4f8bff',impostos:'#ff4757',outros:'#8d9bb0'}[g]||'#8d9bb0'; }
+function osDespLista(){
+  var p=new URLSearchParams({mes:osE('osd-mes').value, situacao:osE('osd-sit').value, categoria:osE('osd-cat').value});
+  osApi('/api/despesas?'+p.toString()).then(function(r){
+    DSP.cats=r.categorias||[]; DSP.funcs=r.funcionarios||[];
+    var sc=osE('osd-cat'), atual=sc.value;
+    sc.innerHTML='<option value="">Todas as categorias</option>'+DSP.cats.map(function(c){ return '<option'+(c.nome===atual?' selected':'')+'>'+osEsc(c.nome)+'</option>'; }).join('');
+    if(!osE('osd-f-cat').options.length) osDespFormOpts();
+    var s=r.resumo, card=function(t,v,cor,sub){ return '<div class="os-card" style="border-color:'+cor+'"><div class="v" style="color:'+cor+';font-size:16px">'+v+'</div><div class="l">'+t+(sub?'<br><span style="opacity:.8">'+sub+'</span>':'')+'</div></div>'; };
+    var h='<div class="os-cards" style="margin:4px 0 10px">'+
+      card('Pagas no mês',osR(s.pagas_mes),'var(--acc)',s.pagas_qtd+' despesa(s)')+
+      card('A pagar',osR(s.a_pagar),'var(--warn)',s.a_pagar_qtd+' boleto(s)/conta(s)')+
+      card('Vencidas',osR(s.vencidas),'var(--red)',s.vencidas_qtd+' vencida(s)')+
+      Object.keys(s.por_grupo||{}).map(function(g){ return card(g,osR(s.por_grupo[g]),'#c7d2e3','pago no mês'); }).join('')+'</div>';
+    h+='<div class="table-wrap"><table><thead><tr><th>Vencimento</th><th>Categoria</th><th>Descrição / favorecido</th><th>Documento</th><th style="text-align:right">Valor</th><th>Situação</th><th></th></tr></thead><tbody>';
+    (r.itens||[]).forEach(function(x){
+      DSP.itens[x.id]=x;
+      var st = x.pago ? '<span class="os-st st-entregue">PAGA</span><div class="os-small">'+osBr(x.pago_em)+' · '+osEsc(x.conta||'')+(x.forma?' · '+osEsc(x.forma):'')+'</div>'
+             : x.situacao==='vencida' ? '<span class="os-st st-cancelada">VENCIDA</span>' : '<span class="os-st st-andamento">A PAGAR</span>';
+      h+='<tr><td>'+osBr(x.vencimento)+'</td><td><span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:'+osDespGrupoCor(x.grupo)+';margin-right:6px"></span>'+osEsc(x.categoria)+'</td>'+
+        '<td>'+osEsc(x.descricao||'')+(x.favorecido||x.funcionario?'<div class="os-small">'+osEsc(x.funcionario||x.favorecido)+'</div>':'')+
+          (x.periodo_de?'<div class="os-small">período '+osBr(x.periodo_de)+(x.periodo_ate?' a '+osBr(x.periodo_ate):'')+(x.qtd_processos?' · '+x.qtd_processos+' processos':'')+'</div>':'')+'</td>'+
+        '<td class="os-small">'+osEsc(x.documento||'')+(x.arquivo_id?' <a href="#" onclick="osArquivoAbrir('+x.arquivo_id+');return false" title="Boleto / conta" style="color:var(--acc2)">📎</a>':'')+(x.comprovante_id?' <a href="#" onclick="osArquivoAbrir('+x.comprovante_id+');return false" title="Comprovante de pagamento" style="color:var(--acc)">🧾</a>':'')+'</td>'+
+        '<td class="os-money"><b>'+osN(x.pago&&x.valor_pago!=null?x.valor_pago:x.valor)+'</b></td><td>'+st+'</td>'+
+        '<td style="white-space:nowrap">'+(x.pago?'<button class="os-b" onclick="osDespDesfazer('+x.id+')" title="Desfazer pagamento">↺</button>':'<button class="os-b pri" onclick="osDespPagarModal('+x.id+')">💸 Pagar</button>')+
+          ' <button class="os-b" onclick="osDespRepetir('+x.id+')" title="Lançar de novo na próxima semana/mês">🔁</button>'+
+          ' <button class="os-b" onclick="osDespEditar('+x.id+')" title="Editar">✎</button>'+(x.pago?'':' <button class="os-b del" onclick="osDespExcluir('+x.id+')" title="Excluir">✕</button>')+'</td></tr>';
+    });
+    if(!(r.itens||[]).length) h+='<tr><td colspan="7" class="os-vazio">Nenhuma despesa neste filtro.</td></tr>';
+    osE('osd-res').innerHTML=h+'</tbody></table></div>';
+  }).catch(osErr);
+}
+function osDespFormOpts(){
+  var grupos={processos:'Despesas de processos',funcionarios:'Funcionários',escritorio:'Escritório',impostos:'Impostos',outros:'Outros'}, h='';
+  Object.keys(grupos).forEach(function(g){ var l=DSP.cats.filter(function(c){ return c.grupo===g; }); if(l.length) h+='<optgroup label="'+grupos[g]+'">'+l.map(function(c){ return '<option>'+osEsc(c.nome)+'</option>'; }).join('')+'</optgroup>'; });
+  osE('osd-f-cat').innerHTML=h;
+  osE('osd-f-func').innerHTML='<option value="">— escolha —</option>'+DSP.funcs.map(function(n){ return '<option>'+osEsc(n)+'</option>'; }).join('');
+  var c=OS.cad||{};
+  osE('osd-f-conta').innerHTML=osOpts(c.contas,'','— conta —'); osE('osd-f-forma').innerHTML=osOpts(c.formas,'','— forma —');
+  osDespCatMudou();
+}
+function osDespCatMudou(){
+  var c=osE('osd-f-cat').value, func=/funcion/i.test(c), proc=/process/i.test(c);
+  osE('osd-f-func-w').style.display=func?'':'none';
+  osE('osd-f-per-w').style.display=(func||proc)?'':'none';
+  osE('osd-f-qp-w').style.display=proc?'':'none';
+}
+function osDespPagoMudou(){ osE('osd-f-pg').style.display=osE('osd-f-pago').checked?'':'none'; if(osE('osd-f-pago').checked && !osE('osd-f-pgdata').value) osE('osd-f-pgdata').value=osHoje(); }
+function osDespLimpar(){
+  ['osd-f-desc','osd-f-fav','osd-f-doc','osd-f-linha','osd-f-valor','osd-f-venc','osd-f-de','osd-f-ate','osd-f-qp','osd-f-obs','osd-f-pgdata'].forEach(function(i){ osE(i).value=''; });
+  osE('osd-f-func').value=''; osE('osd-f-pago').checked=false; osDespPagoMudou(); DSP.arq=null; DSP.edit=null; osE('osd-f-arq-st').innerHTML=''; osE('osd-f-tit').textContent='➕ Lançar despesa';
+  osE('osd-f-salvar').textContent='Salvar despesa'; osE('osd-f-pago-w').style.display='';
+}
+function osDespSalvar(){
+  var d={categoria:osE('osd-f-cat').value, descricao:osE('osd-f-desc').value, favorecido:osE('osd-f-fav').value, documento:osE('osd-f-doc').value,
+    linha_digitavel:osE('osd-f-linha').value, valor:dspNum(osE('osd-f-valor').value), vencimento:osE('osd-f-venc').value||osHoje(),
+    periodo_de:osE('osd-f-de').value, periodo_ate:osE('osd-f-ate').value, qtd_processos:osE('osd-f-qp').value,
+    funcionario:/funcion/i.test(osE('osd-f-cat').value)?osE('osd-f-func').value:'', obs:osE('osd-f-obs').value};
+  if(!/process|funcion/i.test(d.categoria)){ d.periodo_de=''; d.periodo_ate=''; d.qtd_processos=''; }
+  if(!(d.valor>0)){ osMsg('Informe o valor.','err'); osE('osd-f-valor').focus(); return; }
+  if(/funcion/i.test(d.categoria) && !d.funcionario){ osMsg('Escolha o funcionário.','err'); return; }
+  if(DSP.arq) d.arquivo=DSP.arq;
+  if(!DSP.edit && osE('osd-f-pago').checked){ d.pagar=true; d.pago_em=osE('osd-f-pgdata').value; d.conta_id=osE('osd-f-conta').value; d.forma_pgto_id=osE('osd-f-forma').value;
+    if(!d.conta_id){ osMsg('Escolha a conta de onde saiu o pagamento.','err'); return; } }
+  var req = DSP.edit ? osApi('/api/despesas/'+DSP.edit,'PUT',d) : osApi('/api/despesas','POST',d);
+  req.then(function(){ osMsg(DSP.edit?'✓ Despesa atualizada':(d.pagar?'✓ Despesa lançada como paga (saiu no extrato)':'✓ Despesa lançada — fica em A pagar')); osDespLimpar(); osDespLista(); }).catch(osErr);
+}
+function osDespEditar(id){
+  var x=DSP.itens[id]; if(!x) return; DSP.edit=id; DSP.arq=null;
+  if(!Array.prototype.some.call(osE('osd-f-cat').options,function(o){ return o.text===x.categoria; })) osE('osd-f-cat').insertAdjacentHTML('beforeend','<option>'+osEsc(x.categoria)+'</option>');
+  osE('osd-f-cat').value=x.categoria; osDespCatMudou();
+  osE('osd-f-desc').value=x.descricao||''; osE('osd-f-fav').value=x.favorecido||''; osE('osd-f-doc').value=x.documento||''; osE('osd-f-linha').value=x.linha_digitavel||'';
+  osE('osd-f-valor').value=osN(x.valor); osE('osd-f-venc').value=x.vencimento||''; osE('osd-f-de').value=x.periodo_de||''; osE('osd-f-ate').value=x.periodo_ate||'';
+  osE('osd-f-qp').value=x.qtd_processos||''; osE('osd-f-func').value=x.funcionario||''; osE('osd-f-obs').value=x.obs||'';
+  osE('osd-f-pago').checked=false; osDespPagoMudou(); osE('osd-f-pago-w').style.display='none';
+  osE('osd-f-tit').textContent='✏️ Editando despesa'; osE('osd-f-salvar').textContent='Salvar alterações';
+  osE('osd-form').scrollIntoView({behavior:'smooth'});
+}
+function osDespPagarModal(id){
+  var x=DSP.itens[id]; if(!x) return; var c=OS.cad||{};
+  osModal('Pagar despesa — '+x.categoria,
+    '<div class="os-ficha" style="margin-bottom:10px">'+osEsc(x.descricao||x.favorecido||'')+' · vence '+osBr(x.vencimento)+' · <b>'+osR(x.valor)+'</b></div>'+
+    '<div class="g2"><div class="fg"><label>Data do pagamento</label><input type="date" id="osdp-data" value="'+osHoje()+'"></div>'+
+    '<div class="fg"><label>Valor pago (R$) — com juros/multa se tiver</label><input id="osdp-valor" value="'+osN(x.valor)+'"></div>'+
+    '<div class="fg"><label>Conta de onde saiu *</label><select id="osdp-conta">'+osOpts(c.contas,'','— escolha —')+'</select></div>'+
+    '<div class="fg"><label>Forma</label><select id="osdp-forma">'+osOpts(c.formas,'','— escolha —')+'</select></div></div>'+
+    '<div class="fg"><label>Comprovante (opcional)</label><input type="file" id="osdp-comp" accept="application/pdf,image/*"></div>'+
+    '<div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn-sec" onclick="osFechar()">Cancelar</button><button class="btn-main" onclick="osDespPagar('+id+')">Confirmar pagamento</button></div>');
+}
+function osDespPagar(id){
+  var d={pago_em:osE('osdp-data').value, valor_pago:dspNum(osE('osdp-valor').value), conta_id:osE('osdp-conta').value, forma_pgto_id:osE('osdp-forma').value};
+  if(!d.conta_id){ osMsg('Escolha a conta.','err'); return; }
+  osLerArquivo(osE('osdp-comp')).then(function(a){ if(a) d.comprovante=a; return osApi('/api/despesas/'+id+'/pagar','POST',d); })
+    .then(function(){ osFechar(); osMsg('✓ Despesa paga — saiu no extrato'); osDespLista(); }).catch(osErr);
+}
+function osDespDesfazer(id){ if(!confirm('Desfazer o pagamento? A saída sai do extrato e a despesa volta para A pagar.')) return;
+  osApi('/api/despesas/'+id+'/pagar','POST',{desfazer:true}).then(function(){ osMsg('Pagamento desfeito'); osDespLista(); }).catch(osErr); }
+function osDespExcluir(id){ var x=DSP.itens[id]; if(!confirm('Excluir a despesa '+(x?x.categoria+' '+osR(x.valor):'')+'?')) return;
+  osApi('/api/despesas/'+id,'DELETE').then(function(){ osMsg('Despesa excluída'); osDespLista(); }).catch(osErr); }
+function osDespRepetir(id){
+  osApi('/api/despesas/'+id+'/repetir','POST',{}).then(function(r){ osMsg('✓ Lançada de novo para '+(r.semanal?'a próxima semana':'o próximo mês')+' — confira o valor'); osDespLista(); }).catch(osErr);
+}
+// boleto em PDF: lê a linha digitável (valor e vencimento exatos) e, no SINDEGO, o período e os processos
+function dspBoleto(linha){
+  var d=(linha||'').replace(/\D/g,''), o={};
+  if(d.length===47){   // boleto bancário: campo 5 = fator de vencimento (4) + valor (10)
+    var fat=Number(d.slice(33,37)), v=Number(d.slice(37,47))/100; o.valor=v;
+    if(fat>0){ var hoje=new Date(), b1=new Date(1997,9,7), b2=new Date(2025,1,22);
+      var c1=new Date(b1.getTime()+fat*864e5), c2=new Date(b2.getTime()+(fat-1000)*864e5);
+      var vc=Math.abs(c1-hoje)<Math.abs(c2-hoje)?c1:c2; o.vencimento=vc.getFullYear()+'-'+('0'+(vc.getMonth()+1)).slice(-2)+'-'+('0'+vc.getDate()).slice(-2); }
+  } else if(d.length===48 && d[0]==='8'){   // conta de consumo (água, luz, telefone): tira os dígitos verificadores de cada bloco
+    var s=d.slice(0,11)+d.slice(12,23)+d.slice(24,35)+d.slice(36,47);
+    if(s[2]==='6'||s[2]==='8') o.valor=Number(s.slice(4,15))/100;
+  }
+  return o;
+}
+function osDespImportar(files){
+  var f=files&&files[0], st=osE('osd-f-arq-st'); if(!f) return;
+  osLerUm(f).then(function(a){ DSP.arq=a; st.innerHTML='📎 '+osEsc(f.name)+' — vai junto com a despesa'; });
+  if(!/pdf/i.test(f.type||'') || !window.pdfjsLib){ st.innerHTML='📎 '+osEsc(f.name)+' — preencha os campos'; return; }
+  pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+  f.arrayBuffer().then(function(buf){ return pdfjsLib.getDocument({data:new Uint8Array(buf)}).promise; }).then(function(doc){
+    var ps=[]; for(var i=1;i<=Math.min(doc.numPages,3);i++) ps.push(doc.getPage(i).then(function(pg){ return pg.getTextContent(); }));
+    return Promise.all(ps);
+  }).then(function(tcs){
+    var T=tcs.map(function(tc){ return tc.items.map(function(i){ return i.str; }).join(' '); }).join('\n'), U=T.toUpperCase();
+    var lm=T.replace(/\s+/g,' ').match(/(\d{5}[.\s]?\d{5}\s+\d{5}[.\s]?\d{6}\s+\d{5}[.\s]?\d{6}\s+\d\s+\d{14})/) || T.replace(/\s+/g,' ').match(/(8\d{10}[\s-]?\d\s+\d{11}[\s-]?\d\s+\d{11}[\s-]?\d\s+\d{11}[\s-]?\d)/);
+    var b=lm?dspBoleto(lm[1]):{}, msg=[];
+    if(lm) osE('osd-f-linha').value=lm[1].replace(/\s+/g,' ');
+    if(b.valor) osE('osd-f-valor').value=osN(b.valor); else { var vm=T.match(/R\$\s*([\d.]+,\d{2})/); if(vm) osE('osd-f-valor').value=vm[1]; }
+    if(b.vencimento) osE('osd-f-venc').value=b.vencimento;
+    else { var vv=T.match(/Vencimento[\s\S]{0,80}?(\d{2}\/\d{2}\/\d{4})/i); if(vv) osE('osd-f-venc').value=dspIso(vv[1]); }
+    if(/SINDEGO|SINDICATO DOS DESPACHANTES/.test(U)){
+      osE('osd-f-cat').value='Despesas de processos (SINDEGO)'; osDespCatMudou();
+      osE('osd-f-fav').value='SINDEGO';
+      var ap=T.match(/APURA[ÇC][ÃA]O[^\n]*?DE\s+(\d{2}\/\d{2}\/\d{4})\s+A\s+(\d{2}\/\d{2}\/\d{4})/i);
+      if(ap){ osE('osd-f-de').value=dspIso(ap[1]); osE('osd-f-ate').value=dspIso(ap[2]); osE('osd-f-desc').value='Contribuições por processo — '+ap[1].slice(0,5)+' a '+ap[2].slice(0,5); }
+      var procs={}; (T.match(/\b\d{9}\b(?=\s*\/|\s*$|\s)/g)||[]).forEach(function(n){ if(/^1[0-9]{8}$/.test(n)) procs[n]=1; });
+      var np=Object.keys(procs).length; if(np) osE('osd-f-qp').value=np;
+      var nd=T.match(/N[ºo°]\s*Documento[\s\S]{0,120}?\b(\d{4,8})\b/i); var nn=T.match(/\b(\d{5})\s+DM\b/);
+      osE('osd-f-doc').value=(nn&&nn[1])||'';
+      msg.push('SINDEGO'+(ap?' · período '+ap[1]+' a '+ap[2]:'')+(np?' · '+np+' processos':''));
+    } else {
+      var ce=T.match(/(?:Cedente|Benefici[áa]rio)\s*:?\s*([A-ZÀ-Ú0-9 .&\-]{4,60})/); if(ce && !osE('osd-f-fav').value) osE('osd-f-fav').value=ce[1].trim();
+    }
+    msg.unshift(b.valor?'valor '+osR(b.valor):'valor lido do texto'); if(b.vencimento) msg.push('vence '+osBr(b.vencimento));
+    st.innerHTML='📎 '+osEsc(f.name)+' — <b style="color:var(--acc)">lido:</b> '+osEsc(msg.join(' · '))+'. Confira e salve.';
+  }).catch(function(e){ st.innerHTML='📎 '+osEsc(f.name)+' — não consegui ler o PDF ('+osEsc(e.message)+'), preencha os campos'; });
+}
+
 var OS_VEI_FIN='';
 function osVeiFinal(f){
   OS_VEI_FIN=f; Array.prototype.forEach.call(document.querySelectorAll('#os-vei-fin button'),function(b){ b.classList.toggle('on', b.getAttribute('data-f')===f); });
@@ -3423,13 +3626,14 @@ function osSvEditSalvar(id){
 // ── FINANCEIRO ──
 function osFinAba(a){
   OS.finAba=a;
-  osE('osf-b-nf').style.display=(osVL()||osBX())?'':'none'; osE('osf-b-cont').style.display=osVL()?'':'none'; osE('osf-b-extr').style.display=(osVL()||osBX())?'':'none'; osE('osf-b-func').style.display=osVL()?'':'none';
-  ['extrato','nf','cont','extr','func','cad'].forEach(function(k){ osE('osf-b-'+k).classList.toggle('on',a===k); osE('osf-'+k).style.display=a===k?'':'none'; });
+  osE('osf-b-nf').style.display=(osVL()||osBX())?'':'none'; osE('osf-b-cont').style.display=osVL()?'':'none'; osE('osf-b-extr').style.display=(osVL()||osBX())?'':'none'; osE('osf-b-func').style.display=osVL()?'':'none'; osE('osf-b-desp').style.display=osAdm()?'':'none';
+  ['extrato','nf','cont','extr','func','desp','cad'].forEach(function(k){ osE('osf-b-'+k).classList.toggle('on',a===k); osE('osf-'+k).style.display=a===k?'':'none'; });
   var c=OS.cad;
   osAdiantAlerta();
   if(a==='nf'){ osNfLista(); return; }
   if(a==='extr'){ osExtrPrep(); return; }
   if(a==='func'){ if(!osE('osfu-de').value) osFuncPer('mes',true); osFuncLista(); return; }
+  if(a==='desp'){ osDespAbrir(); return; }
   if(a==='cont'){ if(!osE('osf-ct-mes').value) osE('osf-ct-mes').value=osHoje().slice(0,7); osContResumo(); return; }
   if(a==='extrato'){
     if(!osE('osf-de').value){ var h=osHoje(); osE('osf-de').value=h.slice(0,8)+'01'; osE('osf-ate').value=h; }

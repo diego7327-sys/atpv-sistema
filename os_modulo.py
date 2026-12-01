@@ -317,7 +317,45 @@ ALTER TABLE cliente_documentos ADD COLUMN IF NOT EXISTS excluido_por TEXT DEFAUL
 ALTER TABLE arquivos ADD COLUMN IF NOT EXISTS storage TEXT DEFAULT 'db';
 ALTER TABLE arquivos ADD COLUMN IF NOT EXISTS chave TEXT DEFAULT '';
 ALTER TABLE arquivos ADD COLUMN IF NOT EXISTS excluido_em TIMESTAMPTZ;
+-- despesas do escritório (boleto SINDEGO por processo, água, luz, internet, funcionários...). Paga = vira saída no extrato.
+CREATE TABLE IF NOT EXISTS despesas (
+    id BIGSERIAL PRIMARY KEY,
+    categoria TEXT NOT NULL DEFAULT 'Outros', descricao TEXT DEFAULT '', favorecido TEXT DEFAULT '',
+    documento TEXT DEFAULT '', linha_digitavel TEXT DEFAULT '',
+    vencimento DATE, valor NUMERIC(12,2) NOT NULL DEFAULT 0,
+    periodo_de DATE, periodo_ate DATE, qtd_processos INT, funcionario TEXT DEFAULT '',
+    pago BOOLEAN DEFAULT FALSE, pago_em DATE, valor_pago NUMERIC(12,2), conta_id BIGINT REFERENCES contas(id),
+    forma_pgto_id BIGINT REFERENCES formas_pgto(id), lancamento_id BIGINT,
+    arquivo_id BIGINT REFERENCES arquivos(id) ON DELETE SET NULL, comprovante_id BIGINT REFERENCES arquivos(id) ON DELETE SET NULL,
+    obs TEXT DEFAULT '', user_nome TEXT DEFAULT '', criado TIMESTAMPTZ DEFAULT NOW(), atualizado TIMESTAMPTZ DEFAULT NOW(),
+    excluido_em TIMESTAMPTZ, excluido_por TEXT DEFAULT '');
+CREATE INDEX IF NOT EXISTS despesas_venc_idx ON despesas (vencimento);
+CREATE INDEX IF NOT EXISTS despesas_pago_idx ON despesas (pago_em);
 """
+
+# Despesas do escritório: categoria → grupo (o relatório do contador soma por grupo)
+DESP_CATEGORIAS = [("processos", "Despesas de processos (SINDEGO)"), ("processos", "Despesas de processos — outras"),
+                   ("funcionarios", "Pagamento de funcionário"), ("funcionarios", "Vale / adiantamento de funcionário"),
+                   ("escritorio", "Água"), ("escritorio", "Luz / energia"), ("escritorio", "Telefone"), ("escritorio", "Internet"),
+                   ("escritorio", "Aluguel"), ("escritorio", "Manutenção"), ("escritorio", "Material de escritório"),
+                   ("escritorio", "Contador"), ("escritorio", "Sistemas / assinaturas"), ("impostos", "Impostos (ISS, DAS...)"),
+                   ("outros", "Outros")]
+DESP_GRUPOS = {"processos": "Despesas de processos", "funcionarios": "Funcionários", "escritorio": "Escritório",
+               "impostos": "Impostos", "outros": "Outros"}
+
+def _desp_grupo(cat):
+    c = (cat or '').strip().lower()
+    for g, n in DESP_CATEGORIAS:
+        if n.lower() == c:
+            return g
+    if 'process' in c or 'sindego' in c:
+        return 'processos'
+    if 'funcion' in c or 'salár' in c or 'salar' in c or 'vale' in c:
+        return 'funcionarios'
+    if 'impost' in c or re.search(r'\b(iss|das|simples)\b', c):
+        return 'impostos'
+    return 'escritorio' if c else 'outros'
+
 
 # Cadastros iniciais — tirados das telas do BitDesp (levantamento de 13/11/2026)
 SEED_CONTAS = ["SICRED", "BRADESCO", "CAIXA"]
@@ -450,7 +488,12 @@ def xlsx_contador(r, m, ini, fim):
                ("REPASSES PAGOS NO MÊS (DUA/guias)", None, True)]
     linhas += [("   " + k, v, False) for k, v in rs['repasses_por_categoria'].items()]
     linhas += [("Total de repasses pagos", rs['repasses_pagos'], False),
-               ("Pagamentos sem comprovante anexado", rs['repasses_sem_comprovante'], False)]
+               ("Pagamentos sem comprovante anexado", rs['repasses_sem_comprovante'], False), ("", None, False),
+               ("DESPESAS DO ESCRITÓRIO PAGAS NO MÊS", None, True)]
+    linhas += [("   " + k, v, False) for k, v in (rs.get('despesas_por_grupo') or {}).items()]
+    linhas += [("Total de despesas pagas", rs.get('despesas_total', 0), False),
+               ("   das quais: despesas de processos (SINDEGO e outras)", rs.get('despesas_processos', 0), False),
+               ("(=) Resultado: honorários − despesas", rs.get('resultado', 0), False)]
     qtds = ("Quantidade de OS", "NFS-e emitidas no mês — quantidade", "OS com honorário sem nota — quantidade",
             "OS com honorário zero", "Pagamentos sem comprovante anexado", "OS com adiantamento",
             "PARADOS há mais de %s dias — quantidade" % rs.get('adiant_dias', 60))
@@ -504,6 +547,10 @@ def xlsx_contador(r, m, ini, fim):
                       ("Nota sugerida", "nota_sugerida", 12, 'm'), ("NFS-e", "nf_status", 11, ''), ("Nº NFS-e", "nf_numero", 10, ''),
                       ("Valor NFS-e", "nf_valor", 12, 'm'), ("Recebido no mês", "recebido_mes", 12, 'm'), ("Recebido (total)", "recebido", 12, 'm'), ("Em aberto", "devedor", 12, 'm'),
                       ("Motivo hon. zero", "hon_zero_motivo", 22, '')], r['os'])
+    aba("Despesas pagas", [("Data", "data", 11, 'd'), ("Grupo", "grupo", 20, ''), ("Categoria", "categoria", 30, ''),
+                           ("Descrição", "descricao", 34, ''), ("Favorecido / funcionário", "favorecido", 28, ''),
+                           ("Documento", "documento", 12, ''), ("Qtde processos", "processos", 10, ''), ("Conta", "conta", 14, ''),
+                           ("Valor", "valor", 13, 'm')], r.get('despesas') or [])
     aba("Conferência DIMP", [("Maquininha", "maquininha", 16, ''), ("Pagamentos", "qtd", 11, ''), ("Bruto no cartão", "bruto", 15, 'm'),
                              ("Repasse/devolução documentado", "repasse_doc", 17, 'm'), ("Adiantamento (DUA não pago)", "adiantamento", 17, 'm'),
                              ("Receita com NFS-e", "receita_nota", 16, 'm'),
@@ -4097,6 +4144,234 @@ def registrar(app, db, login_required):
         fim = date(a + (mm == 12), (mm % 12) + 1, 1) - timedelta(days=1)
         return m, ini, fim
 
+    # ── 💸 DESPESAS DO ESCRITÓRIO (só o administrador) ───────────────
+    def _desp_saida(x):
+        x = dict(x)
+        for k in ('valor', 'valor_pago'):
+            x[k] = _f(x[k]) if x.get(k) is not None else None
+        for k in ('vencimento', 'pago_em', 'periodo_de', 'periodo_ate'):
+            x[k] = x[k].isoformat() if x.get(k) else ''
+        x['criado'] = _dt(x['criado']); x.pop('atualizado', None)
+        x['grupo'] = _desp_grupo(x['categoria'])
+        hoje = _hoje()
+        venc = _data(x['vencimento']) if x['vencimento'] else None
+        x['situacao'] = 'paga' if x['pago'] else ('vencida' if venc and venc < hoje else 'a pagar')
+        return x
+
+    def _desp_dados(d):
+        cat = (d.get("categoria") or "").strip()[:80] or "Outros"
+        valor = _num(d.get("valor"))
+        if valor <= 0:
+            raise ValueError("Informe o valor da despesa.")
+        t = lambda k, n=300: (str(d.get(k) or "")).strip()[:n]
+        qp = re.sub(r'\D', '', str(d.get("qtd_processos") or ""))
+        return {"categoria": cat, "descricao": t("descricao"), "favorecido": t("favorecido", 160).upper(),
+                "documento": t("documento", 60), "linha_digitavel": re.sub(r'[^\d]', '', t("linha_digitavel", 80)),
+                "vencimento": _data(d.get("vencimento")) or _hoje(), "valor": valor,
+                "periodo_de": _data(d.get("periodo_de")) if d.get("periodo_de") else None,
+                "periodo_ate": _data(d.get("periodo_ate")) if d.get("periodo_ate") else None,
+                "qtd_processos": int(qp) if qp else None, "funcionario": t("funcionario", 120).upper(), "obs": t("obs", 1000)}
+
+    def _desp_pagar(cur, x, d):
+        """Marca paga e lança a saída no extrato (lancamentos 'pagar')."""
+        dia = _data(d.get("pago_em")) or _hoje()
+        conta = d.get("conta_id") or None
+        if not conta:
+            raise ValueError("Escolha a conta de onde saiu o pagamento.")
+        vp = _num(d.get("valor_pago")) if d.get("valor_pago") not in (None, '') else _num(x['valor'])
+        quando = datetime.combine(dia, _agora().timetz())
+        desc = "DESPESA: %s%s" % (x['categoria'].upper(), (" — " + x['descricao']) if x['descricao'] else "")
+        cur.execute("""INSERT INTO lancamentos (natureza, vencimento, pago_em, descricao, favorecido, documento, valor, valor_pago,
+                           conta_id, forma_pgto_id, obs, user_nome, empresa_id)
+                       VALUES ('pagar', %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id""",
+                    (x['vencimento'], quando, desc[:300], x['favorecido'] or x['funcionario'] or '', x['documento'] or '',
+                     vp, vp, conta, d.get("forma_pgto_id") or None, "despesa nº %s" % x['id'], _eu(), session.get('empresa_id')))
+        lid = cur.fetchone()['id']
+        comp = _salvar_arquivo(cur, None, d.get("comprovante")) if d.get("comprovante") else None
+        cur.execute("""UPDATE despesas SET pago=TRUE, pago_em=%s, valor_pago=%s, conta_id=%s, forma_pgto_id=%s, lancamento_id=%s,
+                         comprovante_id=COALESCE(%s, comprovante_id), atualizado=NOW() WHERE id=%s""",
+                    (dia, vp, conta, d.get("forma_pgto_id") or None, lid, comp, x['id']))
+
+    def _desp_desfazer(cur, x):
+        if x.get('lancamento_id'):
+            cur.execute("DELETE FROM lancamentos WHERE id = %s", (x['lancamento_id'],))
+        cur.execute("""UPDATE despesas SET pago=FALSE, pago_em=NULL, valor_pago=NULL, lancamento_id=NULL, atualizado=NOW()
+                       WHERE id=%s""", (x['id'],))
+
+    def _so_admin_json():
+        if not _admin():
+            return jsonify({"erro": "Só o administrador mexe nas despesas do escritório."}), 403
+        return None
+
+    @app.route("/api/despesas", methods=["GET"])
+    @equipe
+    def desp_lista():
+        e = _so_admin_json()
+        if e: return e
+        m = (request.args.get("mes") or _hoje().strftime('%Y-%m'))[:7]
+        try:
+            ini = datetime.strptime(m + '-01', '%Y-%m-%d').date()
+        except ValueError:
+            return jsonify({"erro": "Mês inválido."}), 400
+        fim = (ini.replace(day=28) + timedelta(days=4)).replace(day=1) - timedelta(days=1)
+        sit = request.args.get("situacao") or "todas"
+        cat = (request.args.get("categoria") or "").strip()
+        with db() as cur:
+            # do mês (pelo vencimento ou pelo pagamento) + as não pagas de meses anteriores
+            cur.execute("""SELECT d.*, c.nome AS conta, f.nome AS forma FROM despesas d
+                           LEFT JOIN contas c ON c.id = d.conta_id LEFT JOIN formas_pgto f ON f.id = d.forma_pgto_id
+                           WHERE d.excluido_em IS NULL AND ((d.vencimento BETWEEN %s AND %s) OR (d.pago_em BETWEEN %s AND %s)
+                                 OR (NOT d.pago AND d.vencimento < %s))
+                           ORDER BY d.pago, d.vencimento, d.id""", (ini, fim, ini, fim, ini))
+            todos = [_desp_saida(x) for x in cur.fetchall()]
+            cur.execute("SELECT nome FROM usuarios WHERE ativo AND perfil = 'funcionario' ORDER BY nome")
+            funcs = [r['nome'].strip() for r in cur.fetchall() if (r['nome'] or '').strip()]
+        itens = [x for x in todos if (sit == 'todas' or (sit == 'apagar' and not x['pago']) or (sit == 'pagas' and x['pago'])
+                                      or (sit == 'vencidas' and x['situacao'] == 'vencida')) and (not cat or x['categoria'] == cat)]
+        pagas_mes = [x for x in todos if x['pago'] and x['pago_em'] and ini.isoformat() <= x['pago_em'] <= fim.isoformat()]
+        sm = lambda l, k='valor': round(sum((x[k] or 0) for x in l), 2)
+        por_grupo = {}
+        for x in pagas_mes:
+            g = DESP_GRUPOS[x['grupo']]; por_grupo[g] = round(por_grupo.get(g, 0) + (x['valor_pago'] or 0), 2)
+        resumo = {"pagas_mes": sm(pagas_mes, 'valor_pago'), "pagas_qtd": len(pagas_mes),
+                  "a_pagar": sm([x for x in todos if not x['pago']]), "a_pagar_qtd": len([x for x in todos if not x['pago']]),
+                  "vencidas": sm([x for x in todos if x['situacao'] == 'vencida']),
+                  "vencidas_qtd": len([x for x in todos if x['situacao'] == 'vencida']), "por_grupo": por_grupo}
+        return jsonify({"mes": m, "itens": itens, "resumo": resumo, "funcionarios": funcs,
+                        "categorias": [{"grupo": g, "nome": n} for g, n in DESP_CATEGORIAS]})
+
+    @app.route("/api/despesas", methods=["POST"])
+    @equipe
+    def desp_criar():
+        e = _so_admin_json()
+        if e: return e
+        d = request.get_json() or {}
+        try:
+            v = _desp_dados(d)
+        except ValueError as ex:
+            return jsonify({"erro": str(ex)}), 400
+        with db(commit=True) as cur:
+            try:
+                arq = _salvar_arquivo(cur, None, d.get("arquivo")) if d.get("arquivo") else None
+                cur.execute("""INSERT INTO despesas (categoria, descricao, favorecido, documento, linha_digitavel, vencimento, valor,
+                                   periodo_de, periodo_ate, qtd_processos, funcionario, obs, arquivo_id, user_nome)
+                               VALUES (%(categoria)s, %(descricao)s, %(favorecido)s, %(documento)s, %(linha_digitavel)s, %(vencimento)s,
+                                   %(valor)s, %(periodo_de)s, %(periodo_ate)s, %(qtd_processos)s, %(funcionario)s, %(obs)s, %(arq)s, %(u)s)
+                               RETURNING *""", dict(v, arq=arq, u=_eu()))
+                x = cur.fetchone()
+                if d.get("pagar"):
+                    _desp_pagar(cur, x, d)
+            except ValueError as ex:
+                raise _Desfaz(str(ex))
+        return jsonify({"ok": True, "id": x['id']})
+
+    class _Desfaz(Exception):
+        pass
+
+    @app.errorhandler(_Desfaz)
+    def _desfaz_erro(ex):
+        return jsonify({"erro": str(ex)}), 400
+
+    def _desp_pega(cur, did):
+        cur.execute("SELECT * FROM despesas WHERE id = %s AND excluido_em IS NULL FOR UPDATE", (did,))
+        return cur.fetchone()
+
+    @app.route("/api/despesas/<int:did>", methods=["PUT"])
+    @equipe
+    def desp_editar(did):
+        e = _so_admin_json()
+        if e: return e
+        d = request.get_json() or {}
+        try:
+            v = _desp_dados(d)
+        except ValueError as ex:
+            return jsonify({"erro": str(ex)}), 400
+        with db(commit=True) as cur:
+            x = _desp_pega(cur, did)
+            if not x:
+                return jsonify({"erro": "Despesa não encontrada."}), 404
+            arq = _salvar_arquivo(cur, None, d.get("arquivo")) if d.get("arquivo") else None
+            cur.execute("""UPDATE despesas SET categoria=%(categoria)s, descricao=%(descricao)s, favorecido=%(favorecido)s,
+                               documento=%(documento)s, linha_digitavel=%(linha_digitavel)s, vencimento=%(vencimento)s, valor=%(valor)s,
+                               periodo_de=%(periodo_de)s, periodo_ate=%(periodo_ate)s, qtd_processos=%(qtd_processos)s,
+                               funcionario=%(funcionario)s, obs=%(obs)s, arquivo_id=COALESCE(%(arq)s, arquivo_id), atualizado=NOW()
+                           WHERE id=%(id)s""", dict(v, arq=arq, id=did))
+        return jsonify({"ok": True})
+
+    @app.route("/api/despesas/<int:did>/pagar", methods=["POST"])
+    @equipe
+    def desp_pagar(did):
+        e = _so_admin_json()
+        if e: return e
+        d = request.get_json() or {}
+        with db(commit=True) as cur:
+            x = _desp_pega(cur, did)
+            if not x:
+                return jsonify({"erro": "Despesa não encontrada."}), 404
+            if d.get("desfazer"):
+                _desp_desfazer(cur, x); return jsonify({"ok": True})
+            if x['pago']:
+                return jsonify({"erro": "Essa despesa já está paga."}), 400
+            try:
+                _desp_pagar(cur, x, d)
+            except ValueError as ex:
+                raise _Desfaz(str(ex))
+        return jsonify({"ok": True})
+
+    @app.route("/api/despesas/<int:did>/repetir", methods=["POST"])
+    @equipe
+    def desp_repetir(did):
+        """Copia a despesa para a próxima semana (funcionários / SINDEGO) ou o próximo mês (contas do escritório)."""
+        e = _so_admin_json()
+        if e: return e
+        with db(commit=True) as cur:
+            x = _desp_pega(cur, did)
+            if not x:
+                return jsonify({"erro": "Despesa não encontrada."}), 404
+            semanal = _desp_grupo(x['categoria']) in ('funcionarios', 'processos')
+            def mais_mes(dt):
+                if not dt: return None
+                y, mth = (dt.year + 1, 1) if dt.month == 12 else (dt.year, dt.month + 1)
+                import calendar
+                return dt.replace(year=y, month=mth, day=min(dt.day, calendar.monthrange(y, mth)[1]))
+            prox = (lambda dt: dt + timedelta(days=7) if dt else None) if semanal else mais_mes
+            cur.execute("""INSERT INTO despesas (categoria, descricao, favorecido, documento, vencimento, valor, periodo_de, periodo_ate,
+                               funcionario, obs, user_nome)
+                           VALUES (%s,%s,%s,'',%s,%s,%s,%s,%s,'',%s) RETURNING id""",
+                        (x['categoria'], x['descricao'], x['favorecido'], prox(x['vencimento']) or _hoje(), x['valor'],
+                         prox(x['periodo_de']), prox(x['periodo_ate']), x['funcionario'], _eu()))
+            nid = cur.fetchone()['id']
+        return jsonify({"ok": True, "id": nid, "semanal": semanal})
+
+    @app.route("/api/despesas/<int:did>", methods=["DELETE"])
+    @equipe
+    def desp_excluir(did):
+        e = _so_admin_json()
+        if e: return e
+        with db(commit=True) as cur:
+            x = _desp_pega(cur, did)
+            if not x:
+                return jsonify({"erro": "Despesa não encontrada."}), 404
+            if x['pago']:
+                return jsonify({"erro": "Essa despesa está paga. Primeiro use “Desfazer pagamento”."}), 400
+            cur.execute("UPDATE despesas SET excluido_em=NOW(), excluido_por=%s WHERE id=%s", (_eu(), did))
+        return jsonify({"ok": True})
+
+    def _rel_despesas(cur, ini, fim):
+        """Despesas pagas no mês (pela data do pagamento), por grupo e por categoria — vai para o relatório do contador."""
+        cur.execute("""SELECT d.*, c.nome AS conta FROM despesas d LEFT JOIN contas c ON c.id = d.conta_id
+                       WHERE d.excluido_em IS NULL AND d.pago AND d.pago_em BETWEEN %s AND %s ORDER BY d.pago_em, d.id""", (ini, fim))
+        itens, grupos, cats = [], {}, {}
+        for x in cur.fetchall():
+            v = _f(x['valor_pago'] if x['valor_pago'] is not None else x['valor'])
+            g = DESP_GRUPOS[_desp_grupo(x['categoria'])]
+            grupos[g] = round(grupos.get(g, 0) + v, 2); cats[x['categoria']] = round(cats.get(x['categoria'], 0) + v, 2)
+            itens.append({"data": _d(x['pago_em']), "grupo": g, "categoria": x['categoria'], "descricao": x['descricao'] or '',
+                          "favorecido": x['favorecido'] or x['funcionario'] or '', "documento": x['documento'] or '',
+                          "processos": x['qtd_processos'], "conta": x['conta'] or '', "valor": v})
+        return {"itens": itens, "por_grupo": grupos, "por_categoria": dict(sorted(cats.items())),
+                "total": round(sum(grupos.values()), 2), "processos": grupos.get(DESP_GRUPOS['processos'], 0)}
+
     def _rel_contador(cur, ini, fim):
         """Mês do contador. Recebimentos e repasses pela data do pagamento; NFS-e pela data de emissão;
         honorários pelo regime das Configurações (competência: data da nota ou da conclusão; caixa: data do recebimento)."""
@@ -4238,8 +4513,13 @@ def registrar(app, db, login_required):
             "adiantamentos_parados_qtd": len(par), "adiantamentos_parados_valor": sm(par, 'adiantamento'), "adiant_dias": ADIANT_DIAS,
             "devolucoes": sm(devs, 'valor'), "devolucoes_qtd": len(devs),
             "dimp_bruto": dimp['total']['bruto'], "dimp_sem_explicacao": dimp['total']['sem_explicacao']}
+        dsp = _rel_despesas(cur, ini, fim)
+        resumo.update({"despesas_total": dsp['total'], "despesas_processos": dsp['processos'], "despesas_por_grupo": dsp['por_grupo'],
+                       "despesas_por_categoria": dsp['por_categoria'],
+                       "resultado": round(resumo['honorarios'] - dsp['total'], 2)})
         return {"resumo": resumo, "os": oss, "recebimentos": receb, "repasses": reps, "notas": nfs,
-                "sem_nota": sem_nota, "hon_zero": hon_zero, "dimp": dimp, "adiantamentos": adiant, "devolucoes": devs}
+                "sem_nota": sem_nota, "hon_zero": hon_zero, "dimp": dimp, "adiantamentos": adiant, "devolucoes": devs,
+                "despesas": dsp['itens']}
 
     def _dimp(cur, cartoes, ini, fim, F, calc):
         """Conferência DIMP: cada pagamento no cartão (taxas primeiro) é explicado pelo destino do dinheiro de taxa da OS
