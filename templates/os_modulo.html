@@ -367,7 +367,7 @@ input[type=date].os-dt,.fg input[type=date]{color-scheme:dark}
       <div class="g3">
         <div class="fg"><label>CPF / CNPJ</label><input id="simo-cpf" placeholder="000.000.000-00" onblur="osSimCliBusca()"></div>
         <div class="fg"><label>Placa</label><input id="simo-placa" placeholder="ABC1D23" style="text-transform:uppercase"></div>
-        <div class="fg"><label>Honorário incluso no valor (R$) <span style="font-weight:400;text-transform:none">— se tiver</span></label><input id="simo-hon" placeholder="0,00" inputmode="decimal"></div>
+        <div class="fg"><label>Outro honorário incluso no valor (R$) <span style="font-weight:400;text-transform:none">— além do serviço embutido</span></label><input id="simo-hon" placeholder="0,00" inputmode="decimal"></div>
       </div>
       <div class="os-small" style="margin:-4px 0 8px">Nome e WhatsApp: os do quadro “Para o cliente” acima.</div>
       <div class="g3">
@@ -2289,7 +2289,8 @@ function osNfQuadro(o){
   var st=o.nf_status||'pendente', sug=osVL()?o.nota_valor:null;
   var h='<div class="os-box" style="margin-top:14px;border-left:4px solid '+(st==='emitida'?'var(--acc)':st==='dispensada'?'var(--mut)':'var(--warn)')+'"><h4>🧾 Nota fiscal do honorário (NFS-e) — '+OS_NF_ST[st]+'</h4>';
   if(sug!=null) h+='<div class="os-small" style="margin-bottom:8px">Valor sugerido para a nota: <b style="color:var(--txt)">'+osR(sug)+'</b>'+
-     (OS.atual.parcelamento?' (parcelamento — critério '+(OS.atual.parcelamento.calc&&OS.atual.parcelamento.calc.criterio==='retorno'?'só retorno':'conservador')+')':' (honorário + o que foi cobrado a mais nas taxas)')+'. Taxas e débitos de terceiros não entram.</div>';
+     (OS.atual.parcelamento?(function(cr){ return cr==='total'?' (parcelamento — <b>valor total passado no cartão</b>, com débitos e juros da maquininha)</div>':' (parcelamento — critério '+(cr==='retorno'?'só retorno':'conservador')+'). Taxas e débitos de terceiros não entram.</div>'; })(OS.atual.parcelamento.calc&&OS.atual.parcelamento.calc.criterio)
+       :' (honorário + o que foi cobrado a mais nas taxas). Taxas e débitos de terceiros não entram.</div>');
   if(st==='dispensada') h+='<div class="os-small" style="margin-bottom:8px">Motivo: <b style="color:var(--txt)">'+osEsc(o.nf_obs||'')+'</b></div>';
   h+='<div class="os-g4"><div class="fg"><label>Nº da NFS-e</label><input id="osnf-num" value="'+osEsc(o.nf_numero||'')+'" placeholder="ex.: 1234"></div>'+
      '<div class="fg"><label>Data de emissão</label><input type="date" id="osnf-data" value="'+osEsc(o.nf_data||osHoje())+'"></div>'+
@@ -3273,10 +3274,11 @@ function osSimCalc(){
   if(pct>=0.9){ osE('sim-tbody').innerHTML='<tr><td colspan="6" class="os-vazio">% da nota inválido.</td></tr>'; return; }
   document.querySelectorAll('.sim-nfc').forEach(function(el){ el.style.display=modo==='nao'?'none':''; });
   if(!V){ osE('sim-tbody').innerHTML='<tr><td colspan="6" class="os-vazio">Digite o valor a simular.</td></tr>'; osE('sim-expl').innerHTML=''; SIM.linhas=[]; osSimPrevia(); return; }
-  var h='', max=osE('sim-mais12').checked?18:12; SIM.linhas=[]; SIM.valor=V;
+  var serv=SIM.cfg.servico!=null?Number(SIM.cfg.servico):50, Vb=V+serv;   // serviço embutido (o cliente não vê)
+  var h='', max=osE('sim-mais12').checked?18:12; SIM.linhas=[]; SIM.valor=V; SIM.serv=serv;
   tx.forEach(function(r,i){
     var n=i+1, fr=1-Number(r)/100; if(fr<=0 || n>max) return;
-    var T=Math.round(V/fr*100)/100;                       // total na maquininha (mesmo cálculo da tela da maquininha)
+    var T=Math.round(Vb/fr*100)/100;                       // total na maquininha (mesmo cálculo da tela da maquininha)
     var F = modo==='embutida' ? T/(1-pct) : modo==='somada' ? T*(1+pct) : T;
     F=Math.round(F*100)/100;
     var nota=Math.round((F-T)*100)/100, parc=Math.round(F/n*100)/100, dig=Math.round(F*fr*100)/100;
@@ -3288,9 +3290,10 @@ function osSimCalc(){
   osE('sim-tbody').innerHTML=h||'<tr><td colspan="6" class="os-vazio">Sem taxas cadastradas para '+osEsc(SIM.ret||'')+'.</td></tr>';
   osSimPrevia(); osSimOpTxt();
   var p100=osN(pct*100).replace(',00','');
-  osE('sim-expl').innerHTML='<b>Total (maquininha)</b> = o que a maquininha cobra no '+osEsc(SIM.ret||'')+' para você receber '+osR(V)+' (igual à tela da '+osEsc(SIM.cfg.maquininha||'maquininha')+'). '+
+  osE('sim-expl').innerHTML=(serv?'<b style="color:var(--warn)">Já inclui '+osR(serv)+' de serviço embutido</b> (o cliente não vê — no papel aparece só o valor '+osR(V)+'). ':'')+
+    '<b>Total (maquininha)</b> = o que a maquininha cobra no '+osEsc(SIM.ret||'')+' para você receber '+osR(Vb)+' (igual à tela da '+osEsc(SIM.cfg.maquininha||'maquininha')+'). '+
     (modo==='embutida'?'<b>Total a cobrar</b> = total ÷ (1 − '+p100+'%): os '+p100+'% da nota já ficam dentro do valor cobrado. ':'')+
-    '<b>Digitar na maquininha</b> = o valor que você digita'+(modo==='embutida'?' ('+osR(Math.round(V/(1-pct)*100)/100)+')':'')+' e escolhe as parcelas: o cliente paga exatamente o total a cobrar. Clique numa linha para destacar a opção do cliente.';
+    '<b>Digitar na maquininha</b> = o valor que você digita'+(modo==='embutida'?' ('+osR(Math.round(Vb/(1-pct)*100)/100)+')':'')+' e escolhe as parcelas: o cliente paga exatamente o total a cobrar. Clique numa linha para destacar a opção do cliente.';
 }
 // ── versão do cliente: só valor simulado, parcelas e total a pagar ──
 function osSimCliLinhas(){
@@ -3379,7 +3382,7 @@ function osSimGerarOS(){
   var x=(SIM.linhas||[]).filter(function(l){ return l.n===SIM.sel; })[0];
   if(!x){ osMsg('Clique primeiro na linha das parcelas que o cliente escolheu.','err'); return; }
   var nome=osE('sim-cli-nome').value.trim(); if(!nome){ osMsg('Preencha o nome do cliente (quadro Para o cliente).','err'); osE('sim-cli-nome').focus(); return; }
-  var body={valor:SIM.valor, honorario:dspNum(osE('simo-hon').value), placa:osE('simo-placa').value, ref:osE('sim-cli-ref').value,
+  var body={valor:SIM.valor+(SIM.serv||0), honorario:(SIM.serv||0)+dspNum(osE('simo-hon').value), placa:osE('simo-placa').value, ref:osE('sim-cli-ref').value,
     cliente:{nome:nome, cpf:osE('simo-cpf').value, cel:osE('sim-cli-tel').value, cep:osE('simo-cep').value, end:osE('simo-end').value,
              num:osE('simo-num').value, compl:osE('simo-compl').value, bairro:osE('simo-bairro').value, cidade:osE('simo-cidade').value}};
   if(!confirm('Gerar a OS de '+nome+' — '+x.n+'x de '+osR(x.parcela)+' (total '+osR(x.total)+')?')) return;
@@ -3411,7 +3414,8 @@ function osSimCfgTela(){
     '<div class="g2"><div class="fg"><label>Maquininha</label><input id="simc-maq" value="'+osEsc(c.maquininha||'')+'"></div><div class="fg"><label>Bandeira / tipo</label><input id="simc-band" value="'+osEsc(c.bandeira||'')+'"></div></div>'+
     '<div class="fg"><label>Taxas por retorno (uma linha por retorno — ex.: R6: 10,0873; 11,183; …)</label><textarea id="simc-tx" rows="5" style="width:100%;font-family:var(--mono);font-size:12px">'+
       osEsc(Object.keys(t).sort().map(function(k){ return k+': '+lin(k); }).join('\n'))+'</textarea></div>'+
-    '<div class="g3"><div class="fg"><label>Retorno que abre marcado</label><input id="simc-pad" value="'+osEsc(c.retorno_padrao||'')+'"></div></div>'+
+    '<div class="g3"><div class="fg"><label>Retorno que abre marcado</label><input id="simc-pad" value="'+osEsc(c.retorno_padrao||'')+'"></div>'+
+    '<div class="fg"><label>Serviço embutido em toda simulação (R$)</label><input id="simc-serv" value="'+osEsc(String(c.servico!=null?c.servico:50).replace('.',','))+'"></div></div>'+
     '<button class="os-b pri" onclick="osSimCfgSalvar()">Salvar taxas</button></details>';
 }
 function osSimCfgSalvar(){
@@ -3425,7 +3429,7 @@ function osSimCfgSalvar(){
   if(erro){ osMsg(erro,'err'); return; }
   if(!Object.keys(tx).length){ osMsg('Informe pelo menos um retorno com taxas.','err'); return; }
   var c=Object.assign({}, SIM.cfg||{}, {maquininha:osE('simc-maq').value.trim(), bandeira:osE('simc-band').value.trim(),
-         retorno_padrao:osE('simc-pad').value.trim().toUpperCase()||'R6', taxas:tx});
+         retorno_padrao:osE('simc-pad').value.trim().toUpperCase()||'R6', taxas:tx, servico:osSimNum(osE('simc-serv').value)});
   osApi('/api/config','POST',{sim_parc:JSON.stringify(c)}).then(function(){ osMsg('✓ Taxas salvas'); osE('sim-cfg').innerHTML=''; osSimAbrir(); }).catch(osErr);
 }
 

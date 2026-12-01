@@ -413,7 +413,8 @@ TIPO_PARCELAMENTO = "PAGAMENTO/PARCELAMENTO DE DÉBITOS"
 TIPO_AVULSO = "ATENDIMENTO AVULSO"
 MOTIVOS_HON_ZERO = ["CORTESIA", "RETORNO (SERVIÇO REFEITO)", "CLIENTE PARCEIRO", "ERRO DO ESCRITÓRIO", "OUTRO"]
 NF_CRITERIOS = {"conservador": "Conservador — honorário + tudo cobrado no cartão acima dos débitos",
-                "retorno": "Só retorno — honorário + retorno da maquininha"}
+                "retorno": "Só retorno — honorário + retorno da maquininha",
+                "total": "Valor total — tudo o que foi passado no cartão (débitos + honorário + juros da maquininha)"}
 NF_STATUS = {"pendente": "PENDENTE", "emitida": "EMITIDA", "dispensada": "DISPENSADA"}
 AVULSO_SERVICOS = ["CONSULTA", "AGENDAMENTO", "CONSULTA DE DÉBITOS", "IMPRESSÃO DE DOCUMENTO", "SERVIÇO DESPACHANTE"]
 ARQ_MIMES = ("application/pdf", "image/jpeg", "image/png", "image/webp", "text/xml", "application/xml")
@@ -2223,9 +2224,10 @@ def registrar(app, db, login_required):
         ret = _num(p.get('retorno_valor')) if p else Decimal('0')
         crit = _nf_criterio(cur)
         nc, nr = hon + acr, hon + ret
+        nt = cartao + (0 if no_cartao else hon)          # nota no valor total passado no cartão
         return {"debitos": _f(debitos), "honorario": _f(hon), "acrescimo": _f(acr), "valor_cartao": _f(cartao),
-                "nota_conservador": _f(nc), "nota_retorno": _f(nr), "criterio": crit,
-                "nota": _f(nr if crit == 'retorno' else nc)}
+                "nota_conservador": _f(nc), "nota_retorno": _f(nr), "nota_total": _f(nt), "criterio": crit,
+                "nota": _f(nr if crit == 'retorno' else nt if crit == 'total' else nc)}
 
     @app.route("/api/os/<int:numero>/parcelamento", methods=["POST"])
     @equipe
