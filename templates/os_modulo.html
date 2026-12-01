@@ -2231,7 +2231,7 @@ function osReqGerar(id, modo){
   if(id==='copia' && !C.registro && !C.processo){ osMsg('Informe o nº de registro da CNH ou o nº do processo.','err'); osE('rq-registro').focus(); return; }
   if(!window.jspdf){ osMsg('Gerador de PDF ainda carregando, tente de novo em instantes.','err'); return; }
   var D=osReqDados(); D.carimbo=osE('rq-carimbo').checked;
-  var S=rqNovo(); OS_REQ_PDF[id](S,D,C);
+  var S=rqUmaFolha(function(S2){ OS_REQ_PDF[id](S2,D,C); });
   var arq=(id.toUpperCase()+'_'+(D.placa||D.nome.split(' ')[0]||'OS')+'_OS'+OS.atual.os.numero+'.pdf').replace(/\s+/g,'_');
   if(modo==='assinar'){
     if(typeof abrirNivel!=='function'){ osMsg('Assinatura indisponível nesta tela.','err'); return; }
@@ -2645,7 +2645,18 @@ function rqTabela(S,cols,linhas,o){ o=o||{}; var d=S.doc, sz=o.sz||8.6, lh=sz*0.
   S.y+=4; }
 // ── motor do PDF (visual da procuração modelo: título espaçado, faixas azul-marinho, texto corrido) ──
 var RQ_NAVY=[31,56,100], RQ_FUNDO=[243,245,249], RQ_OURO=[176,138,78];
-function rqNovo(){ var J=window.jspdf.jsPDF; var doc=new J({unit:'mm',format:'a4'}); return {doc:doc,y:16,ML:20,TW:170,W:210}; }
+function rqNovo(k){ var J=window.jspdf.jsPDF; var doc=new J({unit:'mm',format:'a4'});
+  if(!k || k>=0.999) return {doc:doc,y:16,ML:20,TW:170,W:210};
+  // "zoom out": desenha numa folha virtual maior e reduz tudo na proporção k (margens continuam iguais)
+  var Hpt=doc.internal.pageSize.getHeight()*72/25.4; doc.setCurrentTransformationMatrix(new doc.Matrix(k,0,0,k,0,Hpt*(1-k)));
+  return {doc:doc,y:16/k,ML:20/k,TW:170/k,W:210/k,H:297/k,lim:284/k,k:k}; }
+// requerimentos e procurações: SEMPRE numa folha só — se passar, reduz o tamanho até caber (mínimo 62%)
+function rqUmaFolha(gerar){
+  var S=rqNovo(); gerar(S); if(S.doc.getNumberOfPages()<=1) return S;
+  var M=rqNovo(); M.lim=1e9; gerar(M);
+  var k=Math.min(0.97, 282/Math.max(M.y,1));
+  for(var t=0;t<10 && k>=0.62;t++){ S=rqNovo(k); gerar(S); if(S.doc.getNumberOfPages()<=1) return S; k*=0.97; }
+  return S; }
 function rqPg(S,h){ if(S.y+h>(S.lim||284)){ S.doc.addPage(); S.y=18; } }
 function rqNovoDeitado(){ var J=window.jspdf.jsPDF; var doc=new J({orientation:'landscape',unit:'mm',format:'a4'}); return {doc:doc,y:14,ML:14,TW:269,W:297,H:210,lim:194}; }
 function rqCor(d,c){ d.setTextColor(c[0],c[1],c[2]); }
