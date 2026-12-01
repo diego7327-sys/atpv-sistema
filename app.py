@@ -620,6 +620,37 @@ def index():
         return render_template("login.html")
     return render_template("index.html", modo_teste=MODO_TESTE)
 
+# ── APP NO CELULAR (PWA): instalar na tela inicial ──────────────
+@app.route("/manifest.webmanifest")
+def pwa_manifest():
+    m = {"name": "Diego Despachante", "short_name": "Diego Desp.", "description": "Sistema do escritório Diego Despachante",
+         "start_url": "/", "scope": "/", "display": "standalone", "orientation": "any",
+         "background_color": "#0d0f14", "theme_color": "#0d0f14", "lang": "pt-BR",
+         "icons": [{"src": "/static/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+                   {"src": "/static/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+                   {"src": "/static/icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}]}
+    r = app.response_class(json.dumps(m, ensure_ascii=False), mimetype="application/manifest+json")
+    r.headers["Cache-Control"] = "public, max-age=3600"
+    return r
+
+@app.route("/sw.js")
+def pwa_sw():
+    r = app.send_static_file("sw.js")
+    r.headers["Content-Type"] = "application/javascript"
+    r.headers["Cache-Control"] = "no-cache"
+    r.headers["Service-Worker-Allowed"] = "/"
+    return r
+
+@app.route("/offline")
+def pwa_offline():
+    return ("<!DOCTYPE html><html lang='pt-BR'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
+            "<title>Sem internet</title></head><body style='margin:0;background:#0d0f14;color:#e8eaf0;font-family:sans-serif;display:flex;"
+            "align-items:center;justify-content:center;min-height:100vh;text-align:center;padding:24px'><div>"
+            "<img src='/static/icons/icon-192.png' width='96' height='96' style='border-radius:22px'><h2>Sem internet</h2>"
+            "<p style='color:#9aa4b2'>O sistema precisa de internet para mostrar os dados atualizados.<br>Confira o Wi-Fi ou os dados móveis.</p>"
+            "<button onclick='location.reload()' style='margin-top:12px;padding:12px 22px;border:0;border-radius:10px;background:#00d4aa;"
+            "color:#04211b;font-weight:700;font-size:15px'>Tentar de novo</button></div></body></html>")
+
 @app.route("/login", methods=["GET"])
 def login_page():
     if 'user_id' in session:

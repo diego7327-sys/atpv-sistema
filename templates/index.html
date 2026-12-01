@@ -3,6 +3,16 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#0d0f14">
+<link rel="icon" type="image/png" sizes="192x192" href="/static/icons/icon-192.png">
+<link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Diego Desp.">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<script>if('serviceWorker' in navigator){ window.addEventListener('load',function(){ navigator.serviceWorker.register('/sw.js').catch(function(){}); }); }</script>
+
 <title>ATPV-E | Diego Despachante</title>
 <style>
 @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@300;400;500;600&display=swap');
@@ -167,6 +177,20 @@ tr:hover td{background:var(--surf2)}
 ::-webkit-scrollbar{width:4px}
 ::-webkit-scrollbar-track{background:transparent}
 ::-webkit-scrollbar-thumb{background:var(--bord);border-radius:3px}
+
+/* ── celular ── */
+@media(max-width:700px){
+  header{flex-wrap:wrap;gap:8px 12px;padding:10px 12px}
+  .logo-sub{display:none}
+  .hstats{gap:10px;order:3;width:100%;justify-content:flex-start}
+  .hstat:not(.hstat-bx){display:none}
+  .modbar{padding:0 4px}
+  .app{grid-template-columns:minmax(0,1fr)!important}
+  .app>*,.left,.right{min-width:0}
+  .table-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch}
+  input,select,textarea{font-size:16px!important}
+  .modal{padding:18px 14px;max-height:92vh}
+}
 @media(max-width:900px){.app{grid-template-columns:1fr}.modbtn{padding:12px 13px;font-size:12px}.left{max-height:none;position:static;border-right:none;border-bottom:1px solid var(--bord)}.g2,.g3{grid-template-columns:1fr}}
 /* ── AGENDA DE PRAZOS ── */
 .ag-wrap{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:16px;align-items:start}
@@ -281,6 +305,7 @@ tr:hover td{background:var(--surf2)}
     <span id="user-nome" style="font-size:13px;font-weight:500"></span>
     <span class="perfil-badge" id="perfil-badge"></span>
     <button class="btn-logout" id="btn-admin" onclick="abrirAdmin()" style="display:none">⚙ Admin</button>
+    <button class="btn-logout" id="btn-instalar" onclick="appInstalar()" style="display:none;border-color:var(--acc);color:var(--acc)">📲 Instalar app</button>
     <button class="btn-logout" onclick="logout()">Sair</button>
   </div>
 </header>
@@ -4554,6 +4579,7 @@ setInterval(carregarHist,300000);
 .alfa-card .ok{background:var(--acc);color:#04211b;border:none}
 .alfa-card .no{background:transparent;color:var(--mut);border:1px solid var(--bord)}
 .alfa-card .est{margin-top:9px;font-weight:700}
+@media(max-width:700px){ #alfa-pn{right:6px;left:6px;width:auto;bottom:78px;height:calc(100vh - 100px);max-height:none} #alfa-bt{right:12px;bottom:12px;width:54px;height:54px}}
 .alfa-rod{font-size:10.5px;color:var(--mut);text-align:center;padding:0 10px 8px}
 </style>
 <button id="alfa-bt" onclick="alfaAbrir()" title="Alfa — pergunte sobre OS, recebimentos, prazos, clientes, despesas">🤖<span class="alfa-tag">ALFA</span></button>
@@ -4667,6 +4693,21 @@ function alfaMic(){
   r.start();
 }
 setTimeout(function(){ fetch('/api/alfa/status').then(function(r){ return r.json(); }).then(function(j){ if(j.ativo) document.getElementById('alfa-bt').style.display='flex'; }).catch(function(){}); },1200);
+</script>
+
+<script>
+/* ── App no celular: botão "Instalar app" (Android/PC pelo Chrome; iPhone com instrução) ── */
+var APP_PROMPT=null;
+function appStandalone(){ return (window.matchMedia&&matchMedia('(display-mode: standalone)').matches) || navigator.standalone===true; }
+function appIOS(){ return /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform==='MacIntel' && navigator.maxTouchPoints>1); }
+window.addEventListener('beforeinstallprompt',function(e){ e.preventDefault(); APP_PROMPT=e; var b=document.getElementById('btn-instalar'); if(b&&!appStandalone()) b.style.display=''; });
+window.addEventListener('appinstalled',function(){ APP_PROMPT=null; var b=document.getElementById('btn-instalar'); if(b) b.style.display='none'; });
+if(appIOS() && !appStandalone()){ var _bi=document.getElementById('btn-instalar'); if(_bi) _bi.style.display=''; }
+function appInstalar(){
+  if(APP_PROMPT){ APP_PROMPT.prompt(); APP_PROMPT.userChoice.finally(function(){ APP_PROMPT=null; }); return; }
+  if(appIOS()) alert('No iPhone:\n\n1. Abra este site no Safari\n2. Toque no botão Compartilhar (quadrado com a seta para cima)\n3. Toque em "Adicionar à Tela de Início"\n4. Toque em "Adicionar"\n\nO ícone do Diego Despachante aparece na tela do celular.');
+  else alert('No Chrome: toque nos 3 pontinhos (⋮) e depois em "Instalar app" ou "Adicionar à tela inicial".');
+}
 </script>
 </body>
 </html>

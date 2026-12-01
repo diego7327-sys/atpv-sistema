@@ -29,7 +29,7 @@
 .os-small{font-size:11px;color:var(--mut)}
 .os-head{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;flex-wrap:wrap;background:var(--surf2);border:1px solid var(--bord);border-radius:12px;padding:16px;margin-bottom:14px}
 .os-head h2{font-size:20px;font-family:var(--mono);margin-bottom:6px}
-.os-tot{display:flex;gap:10px}
+.os-tot{display:flex;gap:10px;flex-wrap:wrap}
 .os-tot div{background:var(--surf);border:1px solid var(--bord);border-radius:9px;padding:9px 16px;text-align:center;min-width:110px}
 .os-tot b{display:block;font-size:18px;font-family:var(--mono)}
 .os-tot span{font-size:9.5px;color:var(--mut);text-transform:uppercase;letter-spacing:.06em}
@@ -269,8 +269,8 @@ input[type=date].os-dt,.fg input[type=date]{color-scheme:dark}
 
   <!-- LISTA DE OS -->
   <div id="osv-lista">
-    <div class="fb-title" style="display:flex;justify-content:space-between;align-items:center">📋 Ordens de Serviço
-      <span style="display:flex;gap:6px">
+    <div class="fb-title" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">📋 Ordens de Serviço
+      <span style="display:flex;gap:6px;flex-wrap:wrap">
         <button class="os-b" onclick="osAvulsoModal()">⚡ Atendimento avulso</button>
         <button class="os-b" onclick="osNovaParc()">💳 Parcelamento no cartão</button>
         <button class="os-b" onclick="osNova('os')">+ OS direta</button>
