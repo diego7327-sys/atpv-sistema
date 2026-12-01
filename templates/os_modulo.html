@@ -46,6 +46,13 @@
 .os-abas button.on{color:var(--acc);border-bottom-color:var(--acc)}
 .os-abas .cnt{font-size:10px;background:var(--surf2);border-radius:8px;padding:1px 6px;margin-left:4px;font-family:var(--mono)}
 .os-vei-fin{display:flex;gap:5px;flex-wrap:wrap}
+.sim-topo{display:flex;gap:18px;flex-wrap:wrap;align-items:flex-end}
+.sim-topo .fg{margin:0}
+.sim-tab td{font-family:var(--mono);font-size:14px}
+.sim-tab tr.sel td{background:rgba(0,212,170,.14)}
+.sim-tab tbody tr{cursor:pointer}
+.sim-tab td.tc{color:var(--acc);font-weight:800}
+.sim-tab td.pc{font-weight:800}
 .os-vei-fin button{min-width:38px;padding:7px 10px;border-radius:7px;border:1px solid var(--bord);background:var(--surf);color:var(--txt);font-weight:800;font-family:var(--mono);font-size:14px;cursor:pointer}
 .os-vei-fin button:hover{border-color:var(--acc)}
 .os-vei-fin button.on{background:var(--acc);color:#000;border-color:var(--acc)}
@@ -256,6 +263,7 @@ input[type=date].os-dt,.fg input[type=date]{color-scheme:dark}
     <button data-v="veiculos" onclick="osVer('veiculos')">🚗 Veículos</button>
     <button data-v="servicos" onclick="osVer('servicos')">🏷 Tabela de Serviços</button>
     <button data-v="fin" onclick="osVer('fin')">💰 Financeiro</button>
+    <button data-v="sim" onclick="osVer('sim')">💳 Simulador de parcelamento</button>
   </div>
 
   <!-- LISTA DE OS -->
@@ -319,6 +327,20 @@ input[type=date].os-dt,.fg input[type=date]{color-scheme:dark}
     <div id="os-vei-tot" class="os-small" style="margin:2px 0 6px"></div>
     <div class="table-wrap"><table><thead><tr><th>Placa</th><th>Renavam</th><th>Marca/Modelo</th><th>Ano</th><th>Cor</th><th>Proprietário</th><th></th></tr></thead>
       <tbody id="os-vei-tbody"></tbody></table></div>
+  </div>
+
+  <!-- SIMULADOR DE PARCELAMENTO -->
+  <div id="osv-sim" style="display:none">
+    <div class="fb-title">💳 Simulador de parcelamento no cartão <span id="sim-maq" class="os-small" style="text-transform:none;letter-spacing:0"></span></div>
+    <div class="os-box sim-topo">
+      <div class="fg"><label>Valor a simular (R$)</label><input id="sim-valor" placeholder="1.000,00" inputmode="decimal" oninput="osSimCalc()" style="font-size:20px;font-weight:800;max-width:220px"></div>
+      <div class="fg"><label>Retorno</label><div id="sim-ret" class="os-vei-fin"></div></div>
+      <div class="fg"><label>Nota fiscal</label><select id="sim-nf" onchange="osSimCalc()" style="max-width:280px"><option value="embutida">Embutir 12% da nota</option><option value="somada">Somar 12% por fora</option><option value="nao">Sem nota</option></select></div>
+    </div>
+    <div class="table-wrap"><table class="sim-tab"><thead><tr><th>Parcelas</th><th style="text-align:right">Total (maquininha)</th><th style="text-align:right" class="sim-nfc">Nota</th><th style="text-align:right">Total a cobrar</th><th style="text-align:right">Valor da parcela</th><th style="text-align:right">Digitar na maquininha</th></tr></thead>
+      <tbody id="sim-tbody"></tbody></table></div>
+    <p class="cfg-note" id="sim-expl"></p>
+    <div id="sim-cfg" class="os-box" style="display:none"></div>
   </div>
 
   <!-- TABELA DE SERVIÇOS -->
@@ -580,7 +602,7 @@ function osEntrar(){
 function osVer(v){
   OS.vista=v;
   document.querySelectorAll('#os-sub button').forEach(function(b){ b.classList.toggle('on', b.getAttribute('data-v')===v); });
-  ['lista','os','nova','clientes','veiculos','servicos','fin'].forEach(function(k){ osE('osv-'+k).style.display = k===v?'':'none'; });
+  ['lista','os','nova','clientes','veiculos','servicos','fin','sim'].forEach(function(k){ osE('osv-'+k).style.display = k===v?'':'none'; });
   if(v==='nova'){ window.scrollTo({top:0}); return; }
   if(v==='lista'){
     var f=osE('os-ftp'), atual=f.value;
@@ -590,6 +612,7 @@ function osVer(v){
   if(v==='veiculos') osVeiLista();
   if(v==='servicos') osSvLista();
   if(v==='fin') osFinAba(OS.finAba||'extrato');
+  if(v==='sim') osSimAbrir();
 }
 
 // ── painel (cards + pendências vencendo) ──
@@ -3133,6 +3156,72 @@ function osVoltaPick(tipo, x){
 }
 
 // ── VEÍCULOS ──
+// ── 💳 simulador de parcelamento (taxas "custo cliente" da maquininha) ──
+var SIM={cfg:null, ret:null, sel:null};
+function osSimNum(v){ v=String(v||'').replace(/[^0-9,.-]/g,''); if(v.indexOf(',')>=0) v=v.replace(/\./g,'').replace(',','.'); return parseFloat(v)||0; }
+function osSimAbrir(){
+  osApi('/api/config').then(function(c){
+    try{ SIM.cfg=JSON.parse(c.sim_parc||'{}'); }catch(e){ SIM.cfg={}; }
+    var t=SIM.cfg.taxas||{}, rs=Object.keys(t).filter(function(k){ return (t[k]||[]).length; }).sort();
+    if(!SIM.ret || rs.indexOf(SIM.ret)<0) SIM.ret = rs.indexOf(SIM.cfg.retorno_padrao)>=0 ? SIM.cfg.retorno_padrao : rs[0];
+    osE('sim-ret').innerHTML=rs.map(function(r){ return '<button type="button" class="'+(r===SIM.ret?'on':'')+'" onclick="SIM.ret=\''+r+'\';osSimAbrir()">'+osEsc(r)+'</button>'; }).join('');
+    osE('sim-maq').textContent='— '+(SIM.cfg.maquininha||'')+(SIM.cfg.bandeira?' · '+SIM.cfg.bandeira:'');
+    var pct=osN(Number(SIM.cfg.nf_pct||12)).replace(',00',''), nf=osE('sim-nf');
+    if(!nf.dataset.ok){ nf.value=SIM.cfg.nf_modo||'embutida'; nf.dataset.ok='1'; }
+    nf.options[0].text='Embutir '+pct+'% da nota (dentro do total)'; nf.options[1].text='Somar '+pct+'% da nota por fora';
+    if(osAdm()) osSimCfgTela();
+    osSimCalc();
+  }).catch(osErr);
+}
+function osSimCalc(){
+  if(!SIM.cfg) return;
+  var V=osSimNum(osE('sim-valor').value), tx=(SIM.cfg.taxas||{})[SIM.ret]||[], pct=Number(SIM.cfg.nf_pct||12)/100, modo=osE('sim-nf').value;
+  document.querySelectorAll('.sim-nfc').forEach(function(el){ el.style.display=modo==='nao'?'none':''; });
+  if(!V){ osE('sim-tbody').innerHTML='<tr><td colspan="6" class="os-vazio">Digite o valor a simular.</td></tr>'; osE('sim-expl').innerHTML=''; return; }
+  var h='';
+  tx.forEach(function(r,i){
+    var n=i+1, fr=1-Number(r)/100; if(fr<=0) return;
+    var T=Math.round(V/fr*100)/100;                       // total na maquininha (mesmo cálculo da tela da maquininha)
+    var F = modo==='embutida' ? T/(1-pct) : modo==='somada' ? T*(1+pct) : T;
+    F=Math.round(F*100)/100;
+    var nota=Math.round((F-T)*100)/100, parc=Math.round(F/n*100)/100, dig=Math.round(F*fr*100)/100;
+    h+='<tr class="'+(SIM.sel===n?'sel':'')+'" onclick="SIM.sel='+n+';osSimCalc()"><td><b>'+n+'x</b></td><td style="text-align:right">'+osR(T)+'</td>'+
+       '<td style="text-align:right;'+(modo==='nao'?'display:none':'')+'" class="sim-nfc">+ '+osR(nota)+'</td><td style="text-align:right" class="tc">'+osR(F)+'</td>'+
+       '<td style="text-align:right" class="pc">'+n+'x '+osR(parc)+'</td><td style="text-align:right">'+osR(dig)+'</td></tr>';
+  });
+  osE('sim-tbody').innerHTML=h||'<tr><td colspan="6" class="os-vazio">Sem taxas cadastradas para '+osEsc(SIM.ret||'')+'.</td></tr>';
+  var p100=osN(pct*100).replace(',00','');
+  osE('sim-expl').innerHTML='<b>Total (maquininha)</b> = o que a maquininha cobra no '+osEsc(SIM.ret||'')+' para você receber '+osR(V)+' (igual à tela da '+osEsc(SIM.cfg.maquininha||'maquininha')+'). '+
+    (modo==='embutida'?'<b>Total a cobrar</b> = total ÷ (1 − '+p100+'%): os '+p100+'% da nota ficam dentro do valor cobrado. ':modo==='somada'?'<b>Total a cobrar</b> = total + '+p100+'%. ':'')+
+    '<b>Digitar na maquininha</b> = o valor que você digita para o cliente pagar exatamente o total a cobrar. Clique numa linha para destacar a opção do cliente.';
+}
+function osSimCfgTela(){
+  var c=SIM.cfg||{}, t=c.taxas||{}, box=osE('sim-cfg'); box.style.display='';
+  if(box.querySelector('details[open]')) return;
+  var lin=function(k){ return (t[k]||[]).map(function(x){ return String(x).replace('.',','); }).join('; '); };
+  box.innerHTML='<details><summary style="cursor:pointer;font-weight:700">⚙ Taxas da maquininha (só o administrador vê)</summary>'+
+    '<p class="cfg-note">Taxa em % por nº de parcelas (1x, 2x, 3x…), separadas por ponto e vírgula. Vieram das telas da LISTO (Visa, crédito, custo cliente). Pode criar outro retorno (ex.: R3) numa linha nova.</p>'+
+    '<div class="g3"><div class="fg"><label>Maquininha</label><input id="simc-maq" value="'+osEsc(c.maquininha||'')+'"></div><div class="fg"><label>Bandeira / tipo</label><input id="simc-band" value="'+osEsc(c.bandeira||'')+'"></div><div class="fg"><label>% da nota fiscal</label><input id="simc-nf" value="'+osEsc(String(c.nf_pct||12).replace('.',','))+'"></div></div>'+
+    '<div class="fg"><label>Taxas por retorno (uma linha por retorno — ex.: R6: 10,0873; 11,183; …)</label><textarea id="simc-tx" rows="5" style="width:100%;font-family:var(--mono);font-size:12px">'+
+      osEsc(Object.keys(t).sort().map(function(k){ return k+': '+lin(k); }).join('\n'))+'</textarea></div>'+
+    '<div class="g3"><div class="fg"><label>Retorno que abre marcado</label><input id="simc-pad" value="'+osEsc(c.retorno_padrao||'')+'"></div></div>'+
+    '<button class="os-b pri" onclick="osSimCfgSalvar()">Salvar taxas</button></details>';
+}
+function osSimCfgSalvar(){
+  var tx={}, erro='';
+  osE('simc-tx').value.split('\n').forEach(function(l){
+    var m=l.match(/^\s*([A-Za-z0-9]+)\s*:\s*(.+)$/); if(!m) return;
+    var v=m[2].split(';').map(function(x){ return osSimNum(x); }).filter(function(x){ return x>0; });
+    if(v.some(function(x){ return x>=90; })) erro='Taxa maior que 90% em '+m[1];
+    if(v.length) tx[m[1].toUpperCase()]=v;
+  });
+  if(erro){ osMsg(erro,'err'); return; }
+  if(!Object.keys(tx).length){ osMsg('Informe pelo menos um retorno com taxas.','err'); return; }
+  var c={maquininha:osE('simc-maq').value.trim(), bandeira:osE('simc-band').value.trim(), nf_pct:osSimNum(osE('simc-nf').value)||12,
+         nf_modo:(SIM.cfg&&SIM.cfg.nf_modo)||'embutida', retorno_padrao:osE('simc-pad').value.trim().toUpperCase(), taxas:tx};
+  osApi('/api/config','POST',{sim_parc:JSON.stringify(c)}).then(function(){ osMsg('✓ Taxas salvas'); osE('sim-cfg').innerHTML=''; osSimAbrir(); }).catch(osErr);
+}
+
 var OS_VEI_FIN='';
 function osVeiFinal(f){
   OS_VEI_FIN=f; Array.prototype.forEach.call(document.querySelectorAll('#os-vei-fin button'),function(b){ b.classList.toggle('on', b.getAttribute('data-f')===f); });

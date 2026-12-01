@@ -1349,6 +1349,8 @@ CONFIG_PADRAO = {
     # Use **texto** para negrito. Preenchido em Configurações.
     "rec_outorgado": "",
     "rec_outorgado_end": "",
+    # Simulador de parcelamento (OS -> Simulador): taxas "custo cliente" da maquininha por retorno, em % por nº de parcelas
+    "sim_parc": '{"maquininha": "LISTO", "bandeira": "Visa / Mastercard — crédito", "nf_pct": 12, "nf_modo": "embutida", "retorno_padrao": "R6", "taxas": {"R0": [3.2873, 4.3831, 5.1089, 5.8416, 6.5822, 7.3078, 8.4836, 9.2452, 10.0121, 10.7828, 11.5576, 11.3381, 13.1168, 13.8978, 14.6816, 15.467, 16.2535, 17.0421], "R6": [10.0873, 11.183, 11.909, 12.6416, 13.3824, 14.1078, 15.2837, 16.0447, 16.8116, 17.5829, 18.358, 18.1381, 19.9167, 20.6972, 21.4818, 22.2673, 23.0538, 23.842]}}',
 }
 
 @app.route("/api/config", methods=["GET"])
