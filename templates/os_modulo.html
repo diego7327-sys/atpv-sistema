@@ -3358,12 +3358,14 @@ function osSimCliLinhas(){
 function osSimHoje(){ var d=new Date(); return ('0'+d.getDate()).slice(-2)+'/'+('0'+(d.getMonth()+1)).slice(-2)+'/'+d.getFullYear(); }
 function osSimTexto(){
   var emp=(OS.cad||{}).empresa||{}, l=osSimCliLinhas(), nome=osE('sim-cli-nome').value.trim(), ref=osE('sim-cli-ref').value.trim();
-  var t=['*'+(emp.empresa_nome||'Diego Despachante').toUpperCase()+'*','Simulação de parcelamento no cartão de crédito',''];
+  // linhas curtas: cabem numa linha só no celular (sem "R$" em cada número, que o iPhone transforma em link sublinhado)
+  var nn=function(v){ return osR(v).replace(/^R\$\s*/,''); };
+  var t=['*'+(emp.empresa_nome||'Diego Despachante').toUpperCase()+'*','Simulação de parcelamento no cartão',''];
   if(nome) t.push('Cliente: *'+nome+'*');
   if(ref) t.push('Referente a: '+ref);
-  t.push('Valor: *'+osR(SIM.valor)+'*','');
-  l.forEach(function(x){ t.push('*'+x.n+'x* de *'+osR(x.parcela)+'* — total a pagar: *'+osR(x.total)+'*'); });
-  t.push('','_Simulação de '+osSimHoje()+', sujeita à aprovação do cartão._');
+  t.push('Valor: *'+osR(SIM.valor)+'*','','*Parcelas = total a pagar*');
+  l.forEach(function(x){ t.push('*'+x.n+'x* de '+nn(x.parcela)+' = *'+nn(x.total)+'*'); });
+  t.push('','_Valores em R$. Simulação de '+osSimHoje()+', sujeita à aprovação do cartão._');
   return t.join('\n');
 }
 function osSimDocHtml(){
