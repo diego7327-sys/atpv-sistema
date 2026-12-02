@@ -4692,8 +4692,10 @@ function alfaImprimirDev(de,ate,bt){
     bt.disabled=false;
     var its=(r.itens||[]).filter(function(x){ return x.devedor>0.004 && x.status!=='cancelada'; });
     var R=function(v){ return Number(v||0).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2}); }, E=alfaEsc;
-    var tt={t:0,p:0,f:0}, lin=its.map(function(x){ tt.t+=x.total||0; tt.p+=x.pago||0; tt.f+=x.devedor||0;
-      return '<tr><td><b>'+x.numero+'</b></td><td>'+E((x.data_abertura||'').slice(0,10))+'</td><td>'+E(x.cliente_nome||'')+'</td><td>'+E(x.placa||'')+'</td><td>'+E(x.processo_tipo||x.servicos||'')+'</td><td>'+E(x.user_nome||'')+'</td>'+
+    var tt={t:0,p:0,f:0}, pf={}, lin=its.map(function(x){ tt.t+=x.total||0; tt.p+=x.pago||0; tt.f+=x.devedor||0;
+      var fu=(x.user_nome||'—').trim(); pf[fu]=pf[fu]||{q:0,f:0}; pf[fu].q++; pf[fu].f+=x.devedor||0;
+      return '<tr><td><b>'+x.numero+'</b></td><td>'+E((x.data_abertura||'').slice(0,10))+'</td><td>'+E(x.cliente_nome||'')+'</td><td>'+E(x.placa||'')+'</td><td>'+E(x.processo_tipo||x.servicos||'')+'</td>'+
+        '<td><b>'+E(fu)+'</b>'+(x.responsavel_nome&&x.responsavel_nome.trim()!==fu?'<div class="ab" style="color:#555">resp.: '+E(x.responsavel_nome)+'</div>':'')+'</td>'+
         '<td class="r">'+R(x.total)+'</td><td class="r">'+R(x.pago)+'</td><td class="r f">'+R(x.devedor)+(x.aguardando_baixa>0?'<div class="ab">aguard. baixa '+R(x.aguardando_baixa)+'</div>':'')+'</td><td class="ck"></td></tr>'; }).join('');
     var per=(de?br(de):'início')+' a '+(ate?br(ate):'hoje');
     w.document.open();
@@ -4703,7 +4705,9 @@ function alfaImprimirDev(de,ate,bt){
       '@page{size:A4 landscape;margin:10mm}</style></head><body>'+
       '<h1>OS sem receber — Diego Despachante</h1><div>Período de abertura: '+per+' · impresso em '+new Date().toLocaleString('pt-BR')+'</div>'+
       '<div class="t"><div>OS em aberto<b>'+its.length+'</b></div><div>Total das OS<b>R$ '+R(tt.t)+'</b></div><div>Já pago<b>R$ '+R(tt.p)+'</b></div><div class="v">Falta receber<b>R$ '+R(tt.f)+'</b></div></div>'+
-      '<table><tr><th>OS</th><th>Abertura</th><th>Cliente</th><th>Placa</th><th>Serviço</th><th>Abriu</th><th class="r">Total</th><th class="r">Pago</th><th class="r">Falta</th><th>Conferido</th></tr>'+
+      '<h3 style="margin:14px 0 0;font-size:13px">Por funcionário (quem abriu a OS)</h3><table style="width:auto;min-width:420px"><tr><th>Funcionário</th><th class="r">OS</th><th class="r">Falta receber</th></tr>'+
+        Object.keys(pf).sort(function(a,b){ return pf[b].f-pf[a].f; }).map(function(k){ return '<tr><td><b>'+E(k)+'</b></td><td class="r">'+pf[k].q+'</td><td class="r f">'+R(pf[k].f)+'</td></tr>'; }).join('')+'</table>'+
+      '<table><tr><th>OS</th><th>Abertura</th><th>Cliente</th><th>Placa</th><th>Serviço</th><th>Funcionário</th><th class="r">Total</th><th class="r">Pago</th><th class="r">Falta</th><th>Conferido</th></tr>'+
       (lin||'<tr><td colspan="10">Nenhuma OS em aberto no período.</td></tr>')+
       '<tr><td colspan="6"><b>TOTAL</b></td><td class="r"><b>'+R(tt.t)+'</b></td><td class="r"><b>'+R(tt.p)+'</b></td><td class="r f">'+R(tt.f)+'</td><td></td></tr></table>'+
       '<p style="margin-top:36px">Conferido por: ______________________________ &nbsp;&nbsp; Data: ____/____/______</p></body></html>');
