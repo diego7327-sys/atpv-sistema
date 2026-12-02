@@ -4316,10 +4316,16 @@ def registrar(app, db, login_required):
         if e: return e
         m = (request.args.get("mes") or _hoje().strftime('%Y-%m'))[:7]
         try:
-            ini = datetime.strptime(m + '-01', '%Y-%m-%d').date()
+            if request.args.get("de") and request.args.get("ate"):     # período livre (ex.: só a semana)
+                ini = datetime.strptime(request.args["de"][:10], '%Y-%m-%d').date()
+                fim = datetime.strptime(request.args["ate"][:10], '%Y-%m-%d').date()
+                if fim < ini or (fim - ini).days > 400:
+                    return jsonify({"erro": "Período inválido."}), 400
+            else:
+                ini = datetime.strptime(m + '-01', '%Y-%m-%d').date()
+                fim = (ini.replace(day=28) + timedelta(days=4)).replace(day=1) - timedelta(days=1)
         except ValueError:
-            return jsonify({"erro": "Mês inválido."}), 400
-        fim = (ini.replace(day=28) + timedelta(days=4)).replace(day=1) - timedelta(days=1)
+            return jsonify({"erro": "Data inválida."}), 400
         sit = request.args.get("situacao") or "todas"
         cat = (request.args.get("categoria") or "").strip()
         with db(commit=True) as cur:

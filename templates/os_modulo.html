@@ -555,7 +555,8 @@ input[type=date].os-dt,.fg input[type=date]{color-scheme:dark}
         <div style="display:flex;gap:8px"><button class="os-b pri" id="osd-f-salvar" onclick="osDespSalvar()">Salvar despesa</button><button class="os-b" onclick="osDespLimpar()">Limpar</button></div>
       </div>
       <div class="os-g4" style="margin-top:6px">
-        <div class="fg"><label>Mês</label><input type="month" id="osd-mes" onchange="osDespLista()"></div>
+        <div class="fg"><label>Ver</label><select id="osd-per" onchange="osDespPer()"><option value="0">Esta semana</option><option value="1">Semana que vem</option><option value="-1">Semana passada</option><option value="mes">Mês inteiro</option></select></div>
+        <div class="fg" id="osd-mes-w" style="display:none"><label>Mês</label><input type="month" id="osd-mes" onchange="osDespLista()"></div>
         <div class="fg"><label>Situação</label><select id="osd-sit" onchange="osDespLista()"><option value="todas">Todas</option><option value="apagar">A pagar</option><option value="vencidas">Vencidas</option><option value="pagas">Pagas</option></select></div>
         <div class="fg"><label>Categoria</label><select id="osd-cat" onchange="osDespLista()"></select></div>
       </div>
@@ -3523,8 +3524,15 @@ function osDespAbrir(){
   osDespLista();
 }
 function osDespGrupoCor(g){ return {processos:'#ff8c42',funcionarios:'#b07cff',escritorio:'#4f8bff',impostos:'#ff4757',outros:'#8d9bb0'}[g]||'#8d9bb0'; }
+// semana de segunda a domingo (desloca n semanas)
+function osDespSemana(n){ var d=new Date(osHoje()+'T12:00:00'); var dw=(d.getDay()+6)%7; d.setDate(d.getDate()-dw+7*n);
+  var f=function(x){ return x.getFullYear()+'-'+('0'+(x.getMonth()+1)).slice(-2)+'-'+('0'+x.getDate()).slice(-2); };
+  var e=new Date(d); e.setDate(d.getDate()+6); return [f(d),f(e)]; }
+function osDespPer(){ osE('osd-mes-w').style.display=osE('osd-per').value==='mes'?'':'none'; osDespLista(); }
 function osDespLista(){
-  var p=new URLSearchParams({mes:osE('osd-mes').value, situacao:osE('osd-sit').value, categoria:osE('osd-cat').value});
+  var per=osE('osd-per')?osE('osd-per').value:'mes', q={mes:osE('osd-mes').value, situacao:osE('osd-sit').value, categoria:osE('osd-cat').value};
+  if(per!=='mes'){ var w=osDespSemana(+per); q.de=w[0]; q.ate=w[1]; DSP.perTxt='da semana ('+w[0].slice(8,10)+'/'+w[0].slice(5,7)+' a '+w[1].slice(8,10)+'/'+w[1].slice(5,7)+')'; } else DSP.perTxt='no mês';
+  var p=new URLSearchParams(q);
   osApi('/api/despesas?'+p.toString()).then(function(r){
     DSP.cats=r.categorias||[]; DSP.funcs=r.funcionarios||[];
     var sc=osE('osd-cat'), atual=sc.value;
@@ -3534,10 +3542,10 @@ function osDespLista(){
     if(!DSP.formOk){ DSP.formOk=true; osDespFormOpts(); }
     var s=r.resumo, card=function(t,v,cor,sub){ return '<div class="os-card" style="border-color:'+cor+'"><div class="v" style="color:'+cor+';font-size:16px">'+v+'</div><div class="l">'+t+(sub?'<br><span style="opacity:.8">'+sub+'</span>':'')+'</div></div>'; };
     var h='<div class="os-cards" style="margin:4px 0 10px">'+
-      card('Pagas no mês',osR(s.pagas_mes),'var(--acc)',s.pagas_qtd+' despesa(s)')+
+      card('Pagas '+(DSP.perTxt||'no mês'),osR(s.pagas_mes),'var(--acc)',s.pagas_qtd+' despesa(s)')+
       card('A pagar',osR(s.a_pagar),'var(--warn)',s.a_pagar_qtd+' boleto(s)/conta(s)')+
       card('Vencidas',osR(s.vencidas),'var(--red)',s.vencidas_qtd+' vencida(s)')+
-      Object.keys(s.por_grupo||{}).map(function(g){ return card(g,osR(s.por_grupo[g]),'#c7d2e3','pago no mês'); }).join('')+'</div>';
+      Object.keys(s.por_grupo||{}).map(function(g){ return card(g,osR(s.por_grupo[g]),'#c7d2e3','pago '+(DSP.perTxt||'no mês')); }).join('')+'</div>';
     h+='<div class="table-wrap"><table><thead><tr><th>Vencimento</th><th>Categoria</th><th>Descrição / favorecido</th><th>Documento</th><th style="text-align:right">Valor</th><th>Situação</th><th></th></tr></thead><tbody>';
     (r.itens||[]).forEach(function(x){
       DSP.itens[x.id]=x;
