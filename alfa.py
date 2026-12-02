@@ -106,6 +106,13 @@ FERRAMENTAS = [
      "description": "FECHAMENTO DE CAIXA de um dia (só administrador): entradas e saídas do dia, saldo, por forma e por conta, quem recebeu, "
                     "recebimentos aguardando baixa e pontos de atenção. Mostra um cartão com botão para IMPRIMIR o fechamento.",
      "input_schema": {"type": "object", "properties": {"data": {"type": "string", "description": "AAAA-MM-DD (padrão: hoje)"}}}},
+    {"name": "os_sem_receber",
+     "description": "Lista COMPLETA das OS que ficaram SEM RECEBER (cliente ainda deve) abertas num período: nº, data, cliente, placa, serviço, "
+                    "total, pago, falta, quem abriu. Mostra um cartão com botão para IMPRIMIR a lista (PDF). Use para 'OS sem receber de hoje/ontem/semana', "
+                    "'quem está devendo', 'cobranças pendentes'.",
+     "input_schema": {"type": "object", "properties": {
+         "de": {"type": "string", "description": "AAAA-MM-DD (abertura a partir de; vazio = todas)"},
+         "ate": {"type": "string", "description": "AAAA-MM-DD (abertura até; vazio = hoje)"}}}},
     {"name": "listar_servicos",
      "description": "Tabela de serviços do escritório (id, nome, valor padrão, tipo de processo). Use ANTES de preparar uma OS para achar o servico_id certo.",
      "input_schema": {"type": "object", "properties": {}}},
@@ -460,7 +467,28 @@ def registrar(app, db, login_required):
             res["_obs"] = "mostrando 80 de %d lançamentos" % len(linhas)
         return e, res
 
+    def _sem_receber(a):
+        de, ate = (a.get('de') or '')[:10], (a.get('ate') or '')[:10]
+        qs = {"devedor": "1"}
+        if de: qs["de"] = de
+        if ate: qs["ate"] = ate
+        st, r = _interno('GET', '/api/os', qs)
+        if st != 200:
+            return {"erro": (r or {}).get('erro') or 'falha ao listar'}
+        its = [x for x in (r.get('itens') or []) if (x.get('devedor') or 0) > 0.004 and x.get('status') != 'cancelada']
+        linhas = [{k: v for k, v in {"os": x.get('numero'), "data": (x.get('data_abertura') or '')[:10], "cliente": x.get('cliente_nome'),
+                                     "placa": x.get('placa'), "servico": x.get('processo_tipo') or x.get('servicos'), "status": x.get('status_label') or x.get('status'),
+                                     "total": x.get('total'), "pago": x.get('pago'), "falta": x.get('devedor'),
+                                     "aguardando_baixa": x.get('aguardando_baixa') or None, "abriu": x.get('user_nome')}.items() if v not in (None, '')}
+                  for x in its]
+        tot = round(sum(x.get('devedor') or 0 for x in its), 2)
+        PROPOSTAS_TURNO.append({"id": "", "tipo": "devedores", "resumo": {"de": de, "ate": ate, "qtd": len(linhas), "total": tot}})
+        return {"periodo": {"de": de or "(início)", "ate": ate or "(hoje)"}, "qtd": len(linhas), "total_em_aberto": tot,
+                "os": linhas[:120], **({"_obs": "mostrando 120 de %d" % len(linhas)} if len(linhas) > 120 else {})}
+
     def _ferramenta(nome, args):
+        if nome == 'os_sem_receber':
+            return _sem_receber(args or {})
         if nome in ('extrato_caixa', 'fechamento_caixa'):
             a = args or {}
             hoje = datetime.now(_TZ).date().isoformat()
@@ -538,6 +566,7 @@ def registrar(app, db, login_required):
                 "No fechamento, mostre: entradas, saídas e saldo; por forma (dinheiro, Pix, cartão...); por conta; quem recebeu; e avise se houver "
                 "recebimento aguardando baixa (precisa dar baixa antes de fechar) ou dinheiro em espécie para conferir na gaveta. "
                 "Cartão de crédito não cai no mesmo dia — diga em qual conta/maquininha entrou.\n"
+                "- OS que ficaram sem receber / quem está devendo num período: use os_sem_receber (aparece um cartão com botão Imprimir).\n"
                 "- Lista vazia ('itens': []) quer dizer que NÃO HÁ nenhum — diga isso com clareza (ex.: 'Nada aguardando baixa agora').\n"
                 "- Onde fica cada coisa na tela: aviso laranja '⏳ Aguardando baixa' no topo (clica e aparece a lista com 'Dar baixa'); "
                 "OS → aba Recebimentos → 'Receber'/'Informar recebimento'; OS → aba Repasses → 'Registrar pagamento'; "
