@@ -479,13 +479,15 @@ def registrar(app, db, login_required):
         linhas = [{k: v for k, v in {"os": x.get('numero'), "data": (x.get('data_abertura') or '')[:10], "cliente": x.get('cliente_nome'),
                                      "placa": x.get('placa'), "servico": x.get('processo_tipo') or x.get('servicos'), "status": x.get('status_label') or x.get('status'),
                                      "total": x.get('total'), "pago": x.get('pago'), "falta": x.get('devedor'),
-                                     "aguardando_baixa": x.get('aguardando_baixa') or None, "funcionario": x.get('user_nome'),
-                                     "responsavel": x.get('responsavel_nome')}.items() if v not in (None, '')}
+                                     "aguardando_baixa": x.get('aguardando_baixa') or None,
+                                     "funcionario": (x.get('pedido_por') or x.get('user_nome')),
+                                     "cadastrou": x.get('user_nome') if (x.get('pedido_por') and x['pedido_por'].upper() != (x.get('user_nome') or '').upper()) else None,
+                                     "revenda_quem_paga": x.get('responsavel_nome')}.items() if v not in (None, '')}
                   for x in its]
         tot = round(sum(x.get('devedor') or 0 for x in its), 2)
         por_func = {}
         for x in its:
-            f = (x.get('user_nome') or '—').strip()
+            f = (x.get('pedido_por') or x.get('user_nome') or '—').strip()
             pf = por_func.setdefault(f, {"qtd": 0, "falta": 0})
             pf['qtd'] += 1; pf['falta'] = round(pf['falta'] + (x.get('devedor') or 0), 2)
         PROPOSTAS_TURNO.append({"id": "", "tipo": "devedores", "resumo": {"de": de, "ate": ate, "qtd": len(linhas), "total": tot}})
@@ -574,7 +576,7 @@ def registrar(app, db, login_required):
                 "recebimento aguardando baixa (precisa dar baixa antes de fechar) ou dinheiro em espécie para conferir na gaveta. "
                 "Cartão de crédito não cai no mesmo dia — diga em qual conta/maquininha entrou.\n"
                 "- OS que ficaram sem receber / quem está devendo num período: use os_sem_receber (aparece um cartão com botão Imprimir). "
-                "Em cada OS mostre SEMPRE o funcionário que abriu (e o responsável, se houver), e no fim o total por funcionário.\n"
+                "Em cada OS mostre SEMPRE o funcionário (quem PEDIU/atendeu o cliente; se outro só cadastrou, diga também quem cadastrou), e no fim o total por funcionário.\n"
                 "- Lista vazia ('itens': []) quer dizer que NÃO HÁ nenhum — diga isso com clareza (ex.: 'Nada aguardando baixa agora').\n"
                 "- Onde fica cada coisa na tela: aviso laranja '⏳ Aguardando baixa' no topo (clica e aparece a lista com 'Dar baixa'); "
                 "OS → aba Recebimentos → 'Receber'/'Informar recebimento'; OS → aba Repasses → 'Registrar pagamento'; "

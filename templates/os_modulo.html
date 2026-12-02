@@ -43,6 +43,7 @@ tr.osit-rep .osit-vrep{color:#ffa502;font-weight:700}
 tr.osit-hon .osit-vhon,tr.osit-rep .osit-vhon{color:#00d4aa;font-weight:700}
 tr.osit-rep td,tr.osit-hon td{border-bottom:2px solid var(--bg)}
 .osit-ed{color:#4dabf7;border-color:rgba(77,171,247,.5)}
+.os-pedsel{background:var(--surf);color:#4dabf7;border:1px solid rgba(77,171,247,.45);border-radius:6px;padding:2px 6px;font-size:12px;font-weight:600}
 .os-tot div{background:var(--surf);border:1px solid var(--bord);border-radius:9px;padding:9px 16px;text-align:center;min-width:110px}
 .os-tot b{display:block;font-size:18px;font-family:var(--mono)}
 .os-tot span{font-size:9.5px;color:var(--mut);text-transform:uppercase;letter-spacing:.06em}
@@ -780,7 +781,7 @@ function osLista(){
     var h='';
     d.itens.forEach(function(o){
       h+='<tr class="'+(o.devedor>0.004&&o.status!=='cancelada'?'os-tr-dev':'')+'" onclick="osAbrir('+o.numero+')"><td class="os-num">'+o.numero+(o.pend_abertas&&osPT()?' <span title="pendências abertas" style="color:var(--warn)">⏰'+o.pend_abertas+'</span>':'')+'</td>'+
-         '<td>'+osEsc(o.data_abertura.slice(0,10))+'<div class="os-small">'+osEsc(o.user_nome)+'</div></td>'+
+         '<td>'+osEsc(o.data_abertura.slice(0,10))+'<div class="os-small">'+osEsc(o.user_nome)+'</div>'+(o.pedido_por&&o.pedido_por.toUpperCase()!==(o.user_nome||'').toUpperCase()?'<div class="os-small" style="color:#4dabf7">👤 pedido: '+osEsc(o.pedido_por)+'</div>':'')+'</td>'+
          '<td>'+osEsc(o.cliente_nome||'—')+(o.responsavel_nome?'<div class="os-small">resp.: '+osEsc(o.responsavel_nome)+'</div>':'')+'</td>'+
          '<td>'+osEsc(o.placa||'')+'<div class="os-small">'+osEsc(o.modelo||'')+'</div></td>'+
          '<td style="max-width:260px">'+(o.processo_tipo?'<span class="os-tp">'+osEsc(o.processo_tipo)+'</span><div class="os-small" style="margin-top:3px">':'<div>')+osEsc(o.servicos||'')+'</div></td><td>'+osSt(o.status)+'</td>'+
@@ -948,7 +949,8 @@ function osNova(tipo){
     '<div class="os-box nv-passo ocx-bloco ocx-c2"><div class="nv-ph"><span class="nv-n">2</span> Cliente (proprietário) * <span class="nv-st" id="nc-st"></span></div>'+g(NV_CLI,'nc-')+'</div>'+
     '<div class="os-box nv-passo ocx-bloco ocx-c3"><div class="nv-ph"><span class="nv-n">3</span> Responsável / revenda — quem paga, se for outro <span class="nv-st" id="nr-st"></span></div>'+g(NV_RESP,'nr-')+'</div>'+
     '<div class="os-box nv-passo ocx-bloco nv-p2"><div class="nv-ph"><span class="nv-n">4</span> Serviços <span class="nv-dica">taxas do Detran/terceiros e honorários</span></div>'+
-      '<div class="os-g5"><div class="fg" style="grid-column:span 3"><label>Tipo de processo * (vem do serviço)</label><select id="osn-tipo">'+osTiposOpts('','— escolha —')+'</select></div></div>'+
+      '<div class="os-g5"><div class="fg" style="grid-column:span 3"><label>Tipo de processo * (vem do serviço)</label><select id="osn-tipo">'+osTiposOpts('','— escolha —')+'</select></div>'+
+        '<div class="fg" style="grid-column:span 2"><label>👤 Pedido por (quem atendeu o cliente)</label><select id="osn-pedido" title="Se você está cadastrando a pedido de outro funcionário, marque quem pediu — ele acompanha e cobra o cliente">'+osEquipeOpts('','— eu mesmo —')+'</select></div></div>'+
       (pac?'<div class="nv-chips">'+pac+'</div>':'')+
       '<div class="nv-add"><div class="fg"><label>Da tabela</label><select id="nvi-serv" onchange="nvItemServ()">'+sv+'</select></div>'+
       '<div class="fg"><label>Descrição</label><input id="nvi-desc" placeholder="ou digite um item avulso" onkeydown="nvItemTecla(event)"></div>'+
@@ -1263,7 +1265,7 @@ function osNovaSalvar(acao){
   }).then(function(){
     return osApi('/api/os','POST',{tipo:OS.nova.tipo, cliente_id:cid, responsavel_id:(rid&&rid!==cid)?rid:null, veiculo_id:vid,
       honorario:osN(nvNum(osE('osn-hon').value)), desconto:osN(k.desc), obs:osE('osn-obs').value, obs_cliente:osE('osn-obscli').value,
-      processo_tipo_id:osE('osn-tipo').value, validade:dadosMsg.validade,
+      processo_tipo_id:osE('osn-tipo').value, validade:dadosMsg.validade, pedido_por:(osE('osn-pedido')||{}).value||'',
       itens: OS.nova.itens.map(function(it){ var x={servico_id:it.servico_id, descricao:it.descricao, valor:osN(it.valor), qtd:osN(it.qtd), tipo_item:it.tipo||'taxa'};
         if(osVL()) x.custo=osN(Math.min(it.custo,it.valor)); return x; })});
   }).then(function(r){
@@ -1318,7 +1320,8 @@ function osRender(){
      osNfSelo(o)+osAdiantSelo(d)+
      (o.status==='cancelada'&&(o.cancel_retido||o.cancel_devolvido)?' <span class="os-tp" style="font-size:11px;vertical-align:middle">'+(o.cancel_devolvido?'DEVOLVIDO '+osR(o.cancel_devolvido):'')+(o.cancel_devolvido&&o.cancel_retido?' · ':'')+(o.cancel_retido?'RETIDO '+osR(o.cancel_retido):'')+'</span>':'')+
      (o.processo_tipo?' <span class="os-tp" style="font-size:11px;vertical-align:middle">'+osEsc(o.processo_tipo)+'</span>':' <span class="os-tp" style="color:var(--warn);border-color:rgba(255,165,2,.4);background:rgba(255,165,2,.1)">SEM TIPO DE PROCESSO</span>')+'</h2>'+
-     '<div class="os-small">Aberta em '+osEsc(o.data_abertura)+' por '+osEsc(o.user_nome||'—')+(o.protocolo?' · Protocolo <b style="color:var(--txt)">'+osEsc(o.protocolo)+'</b>':'')+
+     '<div class="os-small">Aberta em '+osEsc(o.data_abertura)+' por '+osEsc(o.user_nome||'—')+
+       (exc?'':' · 👤 Pedido por <select class="os-pedsel" onchange="osPedidoSalvar(this.value)" title="Funcionário que atendeu o cliente e acompanha/cobra esta OS">'+osEquipeOpts((o.pedido_por||'').toUpperCase(),'— quem abriu —')+'</select>')+(o.protocolo?' · Protocolo <b style="color:var(--txt)">'+osEsc(o.protocolo)+'</b>':'')+
      (o.status==='orcamento'&&o.validade?' · Válido até '+osBr(o.validade):'')+'</div>'+
      '<div style="margin-top:8px;font-size:13px"><b>'+osEsc(d.cliente?d.cliente.nome:'—')+'</b>'+(d.veiculo?' · '+osEsc(d.veiculo.placa)+' '+osEsc(d.veiculo.modelo||''):'')+
      (d.responsavel?'<div class="os-small">Responsável: '+osEsc(d.responsavel.nome)+'</div>':'')+'</div></div>'+
@@ -1433,6 +1436,7 @@ function osSalvarCadastro(){
 
 // ── aba Itens e honorário ──
 function osContaPor(chave){ var c=(OS.cad.contas||[]).filter(function(x){ return x.ativo && x.nome.toUpperCase().indexOf(chave)>=0; })[0]; return c?c.id:''; }
+function osEquipeOpts(sel,vazio){ var l=((OS.cad||{}).equipe||[]), h='<option value="">'+osEsc(vazio||'— ninguém —')+'</option>'; if(sel&&l.indexOf(sel)<0) l=l.concat([sel]); l.forEach(function(n){ h+='<option'+(n===sel?' selected':'')+'>'+osEsc(n)+'</option>'; }); return h; }
 function osCatOpts(sel){ return (OS.cad.categorias_repasse||[]).map(function(c){ return '<option value="'+c.id+'"'+(c.id===sel?' selected':'')+'>'+osEsc(c.nome)+'</option>'; }).join(''); }
 function osCatNome(id){ var c=(OS.cad.categorias_repasse||[]).filter(function(x){ return x.id===id; })[0]; return c?c.nome:''; }
 function osNatTag(i){ return i.natureza==='honorario'?'<span class="nv-tag hn">HONORÁRIO</span>':'<span class="nv-tag tx">REPASSE</span>'+(i.categoria?'<div class="os-small" style="margin-top:3px">'+osEsc(osCatNome(i.categoria))+'</div>':''); }
@@ -1583,6 +1587,7 @@ function osItemDel(iid){
   if(!confirm('Remover este item da OS?')) return;
   osApi('/api/os/'+OS.atual.os.numero+'/itens/'+iid,'DELETE').then(function(){ osRecarregar('itens'); }).catch(osErr);
 }
+function osPedidoSalvar(v){ osApi('/api/os/'+OS.atual.os.numero,'PUT',{pedido_por:v}).then(function(){ osMsg('✓ Pedido por: '+(v||'quem abriu')); OS.atual.os.pedido_por=v; }).catch(osErr); }
 function osHonSalvar(){
   osApi('/api/os/'+OS.atual.os.numero,'PUT',{honorario:osE('osi-hon').value, desconto:osE('osi-desc2').value, obs_cliente:osE('osi-obscli').value}).then(function(){ osMsg('✓ Salvo.'); osRecarregar('itens'); }).catch(osErr);
 }

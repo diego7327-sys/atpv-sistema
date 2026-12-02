@@ -573,6 +573,10 @@ tr:hover td{background:var(--surf2)}
         </div>
       </div>
       <div class="fg">
+        <label>👤 Pedido por (quem atendeu o cliente)</label>
+        <select id="ct_pedido_por" title="Se você está cadastrando a pedido de outro funcionário, marque quem pediu — ele acompanha e cobra o cliente"><option value="">— eu mesmo —</option></select>
+      </div>
+      <div class="fg">
         <label>Observação</label>
         <input id="ct_obs" oninput="atualizar()" placeholder="Observações sobre este processo...">
       </div>
@@ -2513,10 +2517,12 @@ function salvar(){
       contratante_nome:g('ct_nome'),contratante_cpf:g('ct_cpf'),
       contratante_tipo:g('ct_tipo'),ct_pgto:g('ct_pgto'),
       valor_cobrado:g('ct_valor_servico'),status_pgto:g('ct_status_pgto'),obs:g('ct_obs'),
+      pedido_por:(document.getElementById('ct_pedido_por')||{}).value||'',
     })
   }).then(function(r){ return r.json(); })
   .then(function(d){
     if(d && d.id) ATEND_ATUAL=d.id;
+    var _pp=document.getElementById('ct_pedido_por'); if(_pp) _pp.value='';
     carregarHist();showAlert(d && d.os_numero?'✓ Atendimento salvo — OS '+d.os_numero+' criada (registre o recebimento pelo 💰 Receber no histórico).':'✓ Atendimento salvo!','ok');
     salvarCadastros();
     if(g('ct_nome')) salvarContratanteAtual();
@@ -4693,9 +4699,9 @@ function alfaImprimirDev(de,ate,bt){
     var its=(r.itens||[]).filter(function(x){ return x.devedor>0.004 && x.status!=='cancelada'; });
     var R=function(v){ return Number(v||0).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2}); }, E=alfaEsc;
     var tt={t:0,p:0,f:0}, pf={}, lin=its.map(function(x){ tt.t+=x.total||0; tt.p+=x.pago||0; tt.f+=x.devedor||0;
-      var fu=(x.user_nome||'—').trim(); pf[fu]=pf[fu]||{q:0,f:0}; pf[fu].q++; pf[fu].f+=x.devedor||0;
-      return '<tr><td><b>'+x.numero+'</b></td><td>'+E((x.data_abertura||'').slice(0,10))+'</td><td>'+E(x.cliente_nome||'')+'</td><td>'+E(x.placa||'')+'</td><td>'+E(x.processo_tipo||x.servicos||'')+'</td>'+
-        '<td><b>'+E(fu)+'</b>'+(x.responsavel_nome&&x.responsavel_nome.trim()!==fu?'<div class="ab" style="color:#555">resp.: '+E(x.responsavel_nome)+'</div>':'')+'</td>'+
+      var fu=(x.pedido_por||x.user_nome||'—').trim(), cad=(x.user_nome||'').trim(); pf[fu]=pf[fu]||{q:0,f:0}; pf[fu].q++; pf[fu].f+=x.devedor||0;
+      return '<tr><td><b>'+x.numero+'</b></td><td>'+E((x.data_abertura||'').slice(0,10))+'</td><td>'+E(x.cliente_nome||'')+(x.responsavel_nome?'<div class="ab" style="color:#555">revenda: '+E(x.responsavel_nome)+'</div>':'')+'</td><td>'+E(x.placa||'')+'</td><td>'+E(x.processo_tipo||x.servicos||'')+'</td>'+
+        '<td><b>'+E(fu)+'</b>'+(cad&&cad.toUpperCase()!==fu.toUpperCase()?'<div class="ab" style="color:#555">cadastrou: '+E(cad)+'</div>':'')+'</td>'+
         '<td class="r">'+R(x.total)+'</td><td class="r">'+R(x.pago)+'</td><td class="r f">'+R(x.devedor)+(x.aguardando_baixa>0?'<div class="ab">aguard. baixa '+R(x.aguardando_baixa)+'</div>':'')+'</td><td class="ck"></td></tr>'; }).join('');
     var per=(de?br(de):'início')+' a '+(ate?br(ate):'hoje');
     w.document.open();
@@ -4705,7 +4711,7 @@ function alfaImprimirDev(de,ate,bt){
       '@page{size:A4 landscape;margin:10mm}</style></head><body>'+
       '<h1>OS sem receber — Diego Despachante</h1><div>Período de abertura: '+per+' · impresso em '+new Date().toLocaleString('pt-BR')+'</div>'+
       '<div class="t"><div>OS em aberto<b>'+its.length+'</b></div><div>Total das OS<b>R$ '+R(tt.t)+'</b></div><div>Já pago<b>R$ '+R(tt.p)+'</b></div><div class="v">Falta receber<b>R$ '+R(tt.f)+'</b></div></div>'+
-      '<h3 style="margin:14px 0 0;font-size:13px">Por funcionário (quem abriu a OS)</h3><table style="width:auto;min-width:420px"><tr><th>Funcionário</th><th class="r">OS</th><th class="r">Falta receber</th></tr>'+
+      '<h3 style="margin:14px 0 0;font-size:13px">Por funcionário (quem pediu / atendeu o cliente)</h3><table style="width:auto;min-width:420px"><tr><th>Funcionário</th><th class="r">OS</th><th class="r">Falta receber</th></tr>'+
         Object.keys(pf).sort(function(a,b){ return pf[b].f-pf[a].f; }).map(function(k){ return '<tr><td><b>'+E(k)+'</b></td><td class="r">'+pf[k].q+'</td><td class="r f">'+R(pf[k].f)+'</td></tr>'; }).join('')+'</table>'+
       '<table><tr><th>OS</th><th>Abertura</th><th>Cliente</th><th>Placa</th><th>Serviço</th><th>Funcionário</th><th class="r">Total</th><th class="r">Pago</th><th class="r">Falta</th><th>Conferido</th></tr>'+
       (lin||'<tr><td colspan="10">Nenhuma OS em aberto no período.</td></tr>')+
@@ -4789,6 +4795,14 @@ function appInstalar(){
   if(appIOS()) alert('No iPhone:\n\n1. Abra este site no Safari\n2. Toque no botão Compartilhar (quadrado com a seta para cima)\n3. Toque em "Adicionar à Tela de Início"\n4. Toque em "Adicionar"\n\nO ícone do Diego Despachante aparece na tela do celular.');
   else alert('No Chrome: toque nos 3 pontinhos (⋮) e depois em "Instalar app" ou "Adicionar à tela inicial".');
 }
+</script>
+
+<script>
+/* "Pedido por": lista da equipe para o ATPV */
+setTimeout(function(){ fetch('/api/fin/cadastros').then(function(r){ return r.ok?r.json():null; }).then(function(c){
+  var sel=document.getElementById('ct_pedido_por'); if(!sel||!c||!c.equipe) return;
+  sel.innerHTML='<option value="">— eu mesmo —</option>'+c.equipe.map(function(n){ return '<option>'+String(n).replace(/[<>&"]/g,'')+'</option>'; }).join('');
+}).catch(function(){}); },1500);
 </script>
 </body>
 </html>

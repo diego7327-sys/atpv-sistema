@@ -187,6 +187,7 @@ CREATE INDEX IF NOT EXISTS os_receb_status_idx ON os_recebimentos (status);
 ALTER TABLE IF EXISTS usuarios  ADD COLUMN IF NOT EXISTS forma_padrao_id BIGINT;
 
 -- FISCAL: cada item é REPASSE (taxa/débito pago a terceiro, reembolso) ou HONORÁRIO (receita do escritório)
+ALTER TABLE ordens_servico ADD COLUMN IF NOT EXISTS pedido_por TEXT DEFAULT '';
 ALTER TABLE os_itens ADD COLUMN IF NOT EXISTS natureza  TEXT DEFAULT '';
 ALTER TABLE os_itens ADD COLUMN IF NOT EXISTS categoria TEXT DEFAULT '';
 ALTER TABLE os_itens ADD COLUMN IF NOT EXISTS orgao     TEXT DEFAULT '';
@@ -758,7 +759,7 @@ CAMPOS_CLIENTE = ("cpf_cnpj", "nome", "nasc", "rg", "rg_org", "cnh", "ecivil", "
 CAMPOS_VEICULO = ("placa", "renavam", "chassi", "modelo", "ano_fab", "ano_mod", "cor",
                   "combustivel", "categoria", "municipio")
 CAMPOS_OS_EDIT = ("obs_cliente", "despachante", "codigo_web", "protocolo", "proprietario_anterior",
-                  "restricao_financeira", "financeira", "obs")
+                  "restricao_financeira", "financeira", "obs", "pedido_por")
 
 
 # ── utilidades ────────────────────────────────────────────────
@@ -1476,6 +1477,8 @@ def registrar(app, db, login_required):
             row = cur.fetchone()
             out['os_numero_inicial'] = row['valor'] if row else ''
             out['categorias_repasse'] = [{"id": k, "nome": v} for k, v in CATEGORIAS_REPASSE]
+            cur.execute("SELECT nome FROM usuarios WHERE ativo AND perfil IN ('admin','funcionario') ORDER BY nome")
+            out['equipe'] = sorted({(r['nome'] or '').strip().upper() for r in cur.fetchall() if (r['nome'] or '').strip()})
             out['nf_criterio'] = _nf_criterio(cur)
             out['nf_criterios'] = [{"id": k, "nome": v} for k, v in NF_CRITERIOS.items()]
             out['regime'] = _regime(cur)
@@ -2007,8 +2010,8 @@ def registrar(app, db, login_required):
             numero = _proximo_numero(cur)
             cur.execute("""INSERT INTO ordens_servico
                 (numero, tipo, cliente_id, responsavel_id, veiculo_id, despachante, user_id, user_nome,
-                 status, honorario, obs, validade, empresa_id, atendimento_id, processo_tipo_id, desconto, obs_cliente)
-                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
+                 status, honorario, obs, validade, empresa_id, atendimento_id, processo_tipo_id, desconto, obs_cliente, pedido_por)
+                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
                 (numero, tipo, d.get("cliente_id"), d.get("responsavel_id") or None,
                  d.get("veiculo_id") or None, (d.get("despachante") or "").strip(),
                  str(session.get('user_id') or ''), _eu(),
@@ -2016,7 +2019,7 @@ def registrar(app, db, login_required):
                  _num(d.get("honorario")), (d.get("obs") or "").strip(),
                  _data(d.get("validade")) or (_hoje() + timedelta(days=7) if tipo == 'orcamento' else None),
                  session.get('empresa_id'), d.get("atendimento_id") or None, d.get("processo_tipo_id") or None,
-                 _num(d.get("desconto")), (d.get("obs_cliente") or "").strip()))
+                 _num(d.get("desconto")), (d.get("obs_cliente") or "").strip(), (d.get("pedido_por") or "").strip().upper()))
             oid = cur.fetchone()['id']
             _ocorrencia(cur, oid, 'outras', ('Orçamento criado' if tipo == 'orcamento' else 'OS aberta') +
                         ' por ' + _eu())
@@ -3507,11 +3510,11 @@ def registrar(app, db, login_required):
         st_os = 'concluida' if (valor > 0 or cortesia) else 'andamento'
         numero = _proximo_numero(cur)
         cur.execute("""INSERT INTO ordens_servico (numero, tipo, cliente_id, responsavel_id, veiculo_id, user_id, user_nome, status,
-                           honorario, obs, empresa_id, atendimento_id, processo_tipo_id, hon_zero_motivo)
+                           honorario, obs, empresa_id, atendimento_id, processo_tipo_id, hon_zero_motivo, pedido_por)
                        VALUES (%s,'os',%s,%s,%s,%s,%s,%s,0,%s,%s,%s,
-                               (SELECT id FROM processo_tipos WHERE upper(nome) = upper(%s) LIMIT 1), %s) RETURNING id""",
+                               (SELECT id FROM processo_tipos WHERE upper(nome) = upper(%s) LIMIT 1), %s, %s) RETURNING id""",
                     (numero, prop, resp, vid, str(session.get('user_id') or ''), _eu(), st_os, (data.get('obs') or g('ct_obs') or '').strip(),
-                     session.get('empresa_id'), aid, TIPO_ATPV, 'CORTESIA' if cortesia else ''))
+                     session.get('empresa_id'), aid, TIPO_ATPV, 'CORTESIA' if cortesia else '', (data.get('pedido_por') or '').strip().upper()))
         oid = cur.fetchone()['id']
         if cortesia:
             _ocorrencia(cur, oid, 'outras', 'ATPV feito como CORTESIA (sem cobrança) — OS concluída com honorário R$ 0,00')
