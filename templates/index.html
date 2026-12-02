@@ -1258,8 +1258,9 @@ tr:hover td{background:var(--surf2)}
     </p>
     <div class="fg"><label>Link de assinatura</label><input id="assin-url" readonly onclick="this.select()"></div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:16px">
-      <button class="btn-main" onclick="copiarLinkAssin()">📋 Copiar link</button>
-      <button class="btn-sec" id="assin-wa" onclick="abrirWhatsAssin()">💬 Abrir no WhatsApp</button>
+      <button class="btn-main" id="assin-wa" onclick="abrirWhatsAssin()">💬 Enviar no WhatsApp (com passo a passo)</button>
+      <button class="btn-sec" onclick="copiarMsgAssin()">📋 Copiar mensagem</button>
+      <button class="btn-sec" onclick="copiarLinkAssin()">🔗 Copiar só o link</button>
       <button class="btn-sec" onclick="conferirAssin()">🔄 Conferir status</button>
     </div>
     <div id="assin-status" style="margin-top:16px;font-size:12px;color:var(--mut);line-height:1.6"></div>
@@ -2088,8 +2089,7 @@ function abrirModalAssin(url,nome,cel,token){
   document.getElementById('assin-status').textContent='';
   var wa=document.getElementById('assin-wa');
   var fone=(cel||'').replace(/\D/g,'');
-  if(fone.length>=10){ wa.style.display=''; wa.setAttribute('data-fone','55'+fone.slice(-11)); }
-  else { wa.style.display='none'; }
+  wa.style.display=''; wa.setAttribute('data-fone', fone.length>=10?'55'+fone.slice(-11):'');
   document.getElementById('modal-assin').classList.add('open');
 }
 
@@ -2104,12 +2104,31 @@ function copiarLinkAssin(){
   } else { document.execCommand('copy'); ok(); }
 }
 
+// mensagem padrão do escritório com o passo a passo da assinatura (procuração, ATPV e requerimentos)
+function assinMsg(url){
+  var c=ASSIN_CTX||{}, tipo=c.tipo||'', proc=!c.msg || /procura/i.test(tipo);
+  var osn=((c.msg||'').match(/OS nº (\d+)/)||[])[1];
+  var doc=proc?'a procuração':'o documento ('+tipo+')', doc2=proc?'a procuração':'o documento', Doc2=proc?'A procuração':'O documento';
+  return 'Olá! Segue o link para assinar '+doc+(osn?' da sua OS nº '+osn:'')+' pelo celular:\n\n'+
+    '🔗 '+url+'\n\n'+
+    'Siga o passo a passo 👇\n\n'+
+    '1️⃣ PASSO 1 DE 5 – TOQUE NO LINK 🔗\n📱 Abra a conversa no WhatsApp e toque no link azul que enviamos.\n✅ Vai abrir '+doc2+' para você assinar.\n\n'+
+    '2️⃣ PASSO 2 DE 5 – TOQUE EM CONTINUAR 👆\n✅ '+Doc2+' vai aparecer na tela.\n👆 Desça até o final e toque no botão azul CONTINUAR.\n\n'+
+    '3️⃣ PASSO 3 DE 5 – TOQUE EM PERMITIR 📍\n📍 Se aparecer o aviso pedindo sua LOCALIZAÇÃO, toque em PERMITIR.\n✅ Se não aparecer, pode seguir para o próximo passo.\n\n'+
+    '4️⃣ PASSO 4 DE 5 – TIRE UMA SELFIE 📸\n📸 Toque em ADICIONAR SELFIE e tire uma foto do seu rosto, de frente.\n💡 Lugar bem claro, sem boné e sem óculos escuros. Depois toque em CONTINUAR.\n\n'+
+    '5️⃣ PASSO 5 DE 5 – ASSINE COM O DEDO ✍️\n✍️ Assine com o dedo na tela, igual no papel.\n👆 Toque em ASSINAR (ou FINALIZAR).\n'+
+    '🎉 PRONTO! Agora é só nos AVISAR aqui que assinou. Não precisa mandar nada, a gente emite.\n\n'+
+    'Qualquer dúvida, é só me chamar aqui. 😉\nDiego Despachante';
+}
 function abrirWhatsAssin(){
   var fone=document.getElementById('assin-wa').getAttribute('data-fone')||'';
   var url=document.getElementById('assin-url').value;
-  var msg=ASSIN_CTX?((ASSIN_CTX.msg||('Olá! Segue o link para assinar a procuração do seu processo ('+(ASSIN_CTX.tipo||'recurso de trânsito')+'):'))+'\n\n'+url)
-                  :('Olá! Segue o link para assinar a procuração do ATPV-e:\n\n'+url);
-  window.open('https://wa.me/'+fone+'?text='+encodeURIComponent(msg),'_blank');
+  window.open('https://wa.me/'+fone+'?text='+encodeURIComponent(assinMsg(url)),'_blank');
+}
+function copiarMsgAssin(){
+  var t=assinMsg(document.getElementById('assin-url').value), ok=function(){ showAlert('✓ Mensagem copiada — é só colar no WhatsApp','ok'); };
+  if(navigator.clipboard&&navigator.clipboard.writeText) navigator.clipboard.writeText(t).then(ok).catch(function(){ window.prompt('Copie a mensagem:', t); });
+  else window.prompt('Copie a mensagem:', t);
 }
 
 function conferirAssin(){
