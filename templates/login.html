@@ -45,11 +45,14 @@ body{font-family:var(--font);background:var(--bg);color:var(--txt);min-height:10
   </div>
   <div class="fg">
     <label>Login</label>
-    <input id="login" type="text" placeholder="Seu login" autocomplete="username" onkeydown="if(event.key==='Enter')entrar()">
+    <input id="login" type="text" placeholder="Seu login" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" onkeydown="if(event.key==='Enter')entrar()">
   </div>
   <div class="fg">
     <label>Senha</label>
-    <input id="senha" type="password" placeholder="Sua senha" autocomplete="current-password" onkeydown="if(event.key==='Enter')entrar()">
+    <div style="position:relative">
+      <input id="senha" type="password" placeholder="Sua senha" autocomplete="current-password" autocapitalize="none" autocorrect="off" spellcheck="false" style="padding-right:48px" onkeydown="if(event.key==='Enter')entrar()">
+      <button type="button" onclick="var s=document.getElementById('senha');s.type=s.type==='password'?'text':'password';this.textContent=s.type==='password'?'👁':'🙈'" title="Mostrar senha" style="position:absolute;right:6px;top:50%;transform:translateY(-50%);background:none;border:0;font-size:20px;cursor:pointer;padding:6px">👁</button>
+    </div>
   </div>
   <button class="btn" id="btn" onclick="entrar()">Entrar</button>
   <div class="erro" id="erro"></div>
