@@ -400,7 +400,8 @@ EMPRESA_PADRAO = {"empresa_nome": "Diego Despachante", "empresa_fone": "(62) 991
 
 # Fiscal: categorias de repasse, maquininhas e tipo da forma de pagamento
 CATEGORIAS_REPASSE = [("taxa_detran", "TAXA DETRAN"), ("ipva", "IPVA"), ("licenciamento", "LICENCIAMENTO"),
-                      ("multa", "MULTA"), ("vistoria", "VISTORIA"), ("placa", "PLACA"), ("outros", "OUTROS")]
+                      ("multa", "MULTA"), ("vistoria", "VISTORIA"), ("placa", "PLACA"), ("advogado", "ADVOGADO(A)"),
+                      ("outros", "OUTROS")]
 CAT_REPASSE = dict(CATEGORIAS_REPASSE)
 NUM_OS_INICIAL = 40000          # numeração própria (não mistura com as OS do BitDesp)
 TIPO_ATPV = "ATPV"

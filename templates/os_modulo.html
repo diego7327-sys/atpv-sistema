@@ -1438,7 +1438,7 @@ function osNatTag(i){ return i.natureza==='honorario'?'<span class="nv-tag hn">H
 function osRepSit(i){
   if(i.natureza!=='repasse') return '<span class="os-small">—</span>';
   var h=i.repasse_quitado?'<span class="os-st st-entregue">✓ PAGO</span>':(i.repasse_pago>0?'<span class="os-st st-andamento">PARCIAL '+osR(i.repasse_pago)+'</span>':'<span class="os-st st-andamento">⏳ A PAGAR</span>');
-  if(!i.documento) h+='<div class="os-small" style="color:var(--warn);margin-top:3px">⚠ sem nº DUA/boleto</div>';
+  if(!i.documento && i.categoria!=='advogado') h+='<div class="os-small" style="color:var(--warn);margin-top:3px">⚠ sem nº DUA/boleto</div>';
   return h; }
 function osAbaItens(){
   var d=OS.atual, o=d.os, ro=!!o.excluida_em;
