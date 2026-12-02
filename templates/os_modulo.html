@@ -43,6 +43,8 @@ tr.osit-rep .osit-vrep{color:#ffa502;font-weight:700}
 tr.osit-hon .osit-vhon,tr.osit-rep .osit-vhon{color:#00d4aa;font-weight:700}
 tr.osit-rep td,tr.osit-hon td{border-bottom:2px solid var(--bg)}
 .osit-ed{color:#4dabf7;border-color:rgba(77,171,247,.5)}
+.osc-topo{position:sticky;top:64px;z-index:20;display:flex;justify-content:flex-end;align-items:center;gap:12px;flex-wrap:wrap;padding:8px 10px;margin-bottom:10px;background:rgba(13,15,20,.92);backdrop-filter:blur(4px);border:1px solid var(--bord);border-radius:10px}
+.osc-topo .btn-main{width:auto;padding:9px 20px;margin:0}
 .os-pedsel{background:var(--surf);color:#4dabf7;border:1px solid rgba(77,171,247,.45);border-radius:6px;padding:2px 6px;font-size:12px;font-weight:600}
 .os-tot div{background:var(--surf);border:1px solid var(--bord);border-radius:9px;padding:9px 16px;text-align:center;min-width:110px}
 .os-tot b{display:block;font-size:18px;font-family:var(--mono)}
@@ -1385,7 +1387,7 @@ function osAbaCadastro(){
   tt+='<tr class="t"><td>TOTAL</td><td></td><td class="r">'+osR(o.total)+'</td></tr>'+
       '<tr><td class="os-small" colspan="2">Pago</td><td class="r os-ok">'+osR(o.pago)+'</td></tr>'+
       '<tr><td class="os-small" colspan="2">Falta pagar</td><td class="r '+(o.devedor>0.004?'os-dev':'os-ok')+'">'+osR(o.devedor)+'</td></tr></table></div>';
-  var h='<div data-enter id="osc-form">'+
+  var h=(ro?'':'<div class="osc-topo"><span class="os-small">Alterou algo? Salve aqui ou no fim da página (atalho: Ctrl+S)</span><button class="btn-main" onclick="osSalvarCadastro()">💾 Salvar cadastro</button></div>')+'<div data-enter id="osc-form">'+
     '<div class="os-box ocx-bloco ocx-c1"><div class="nv-ph"><span class="nv-n">1</span> Veículo <span class="nv-st" id="nv-st"></span></div>'+g(NV_VEI,'nv-')+'</div>'+
     '<div class="os-box ocx-bloco ocx-c2"><div class="nv-ph"><span class="nv-n">2</span> Cliente (proprietário) * <span class="nv-st" id="nc-st"></span></div>'+g(NV_CLI,'nc-')+'</div>'+
     '<div class="os-box ocx-bloco ocx-c3"><div class="nv-ph"><span class="nv-n">3</span> Responsável / revenda — quem paga, se for outro <span class="nv-st" id="nr-st"></span></div>'+g(NV_RESP,'nr-')+'</div>'+
@@ -1407,6 +1409,7 @@ function osAbaCadastro(){
   if(ro) document.querySelectorAll('#osc-form input,#osc-form select,#osc-form textarea').forEach(function(x){ x.disabled=true; });
   else setTimeout(function(){ var v=[].slice.call(document.querySelectorAll('#osc-form .ocx-bloco input')).filter(function(x){ return !x.value.trim(); })[0]; if(v) v.focus(); },60);
 }
+document.addEventListener('keydown',function(e){ if((e.ctrlKey||e.metaKey)&&(e.key==='s'||e.key==='S')&&document.getElementById('osc-form')&&document.getElementById('osc-form').offsetParent){ e.preventDefault(); osSalvarCadastro(); } });
 function osSalvarCadastro(){
   var cli=nvDados('nc-',NV_CLI), resp=nvDados('nr-',NV_RESP), vei=nvDados('nv-',NV_VEI), ids=OS.nova.ids;
   if(!cli.nome.trim()){ osMsg('A OS precisa de um cliente (nome).','err'); osE('nc-nome').focus(); return; }
