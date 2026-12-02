@@ -24,7 +24,8 @@
 #os-tbl tbody tr{cursor:pointer}
 .os-num{font-family:var(--mono);font-weight:600;color:var(--acc)}
 .os-money{font-family:var(--mono);text-align:right;white-space:nowrap}
-.os-dev{color:var(--red);font-weight:600}
+.os-dev{color:#ff4d5e!important;font-weight:800}
+tr.os-tr-dev td:first-child{box-shadow:inset 4px 0 0 #ff4d5e}
 .os-ok{color:var(--acc)}
 .os-small{font-size:11px;color:var(--mut)}
 .os-head{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;flex-wrap:wrap;background:var(--surf2);border:1px solid var(--bord);border-radius:12px;padding:16px;margin-bottom:14px}
@@ -777,7 +778,7 @@ function osLista(){
     if(q && d.itens.length===1 && /^\d+$/.test(q) && String(d.itens[0].numero)===q){ osAbrir(d.itens[0].numero); return; }
     var h='';
     d.itens.forEach(function(o){
-      h+='<tr onclick="osAbrir('+o.numero+')"><td class="os-num">'+o.numero+(o.pend_abertas&&osPT()?' <span title="pendências abertas" style="color:var(--warn)">⏰'+o.pend_abertas+'</span>':'')+'</td>'+
+      h+='<tr class="'+(o.devedor>0.004&&o.status!=='cancelada'?'os-tr-dev':'')+'" onclick="osAbrir('+o.numero+')"><td class="os-num">'+o.numero+(o.pend_abertas&&osPT()?' <span title="pendências abertas" style="color:var(--warn)">⏰'+o.pend_abertas+'</span>':'')+'</td>'+
          '<td>'+osEsc(o.data_abertura.slice(0,10))+'<div class="os-small">'+osEsc(o.user_nome)+'</div></td>'+
          '<td>'+osEsc(o.cliente_nome||'—')+(o.responsavel_nome?'<div class="os-small">resp.: '+osEsc(o.responsavel_nome)+'</div>':'')+'</td>'+
          '<td>'+osEsc(o.placa||'')+'<div class="os-small">'+osEsc(o.modelo||'')+'</div></td>'+
@@ -1182,7 +1183,7 @@ function osCardHtml(x){
     '<table class="oc-t"><thead><tr><th>SERVIÇO</th><th class="c">QTD</th><th class="r">VALOR UN.</th><th class="r">TOTAL</th></tr></thead><tbody>'+linhas+'</tbody></table>'+
     '<div class="oc-res">'+(x.desconto>0?'<div><span>Subtotal</span><b>'+osR(x.subtotal)+'</b></div><div><span>Desconto</span><b>− '+osR(x.desconto)+'</b></div>':'')+'</div>'+
     '<div class="oc-tot"><span>TOTAL</span><b>'+osR(x.total)+'</b></div>'+
-    (x.pago>0?'<div class="oc-res"><div><span>Já pago</span><b>'+osR(x.pago)+'</b></div><div><span><b>Falta pagar</b></span><b>'+osR(x.devedor)+'</b></div></div>':'')+
+    (x.pago>0?'<div class="oc-res"><div><span>Já pago</span><b>'+osR(x.pago)+'</b></div><div style="color:#b42318"><span><b>Falta pagar</b></span><b style="color:#b42318">'+osR(x.devedor)+'</b></div></div>':'')+
     (x.obs?'<div class="oc-obs"><div class="oc-k2">OBSERVAÇÃO</div>'+osEsc(x.obs)+'</div>':'')+
     (x.pix&&emp.pix_chave&&x.total>0?'<div class="oc-pix"><div class="oc-qr"></div><div><div class="oc-k2">PAGUE COM PIX</div><div class="oc-pv">'+osR(x.pago>0?x.devedor:x.total)+'</div><div class="oc-pc">Chave: '+osEsc(emp.pix_chave)+'</div><div class="oc-pc">'+osEsc([emp.pix_nome,emp.pix_banco].filter(Boolean).join(' — '))+'</div></div></div>':'')+
     (emp.empresa_endereco?'<div class="oc-rod">'+osEsc(emp.empresa_endereco)+'</div>':'')+'</div>';

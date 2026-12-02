@@ -2161,7 +2161,7 @@ function renderHist(lista){
       '</div>'+
       '<div style="margin-top:5px;display:flex;align-items:center;gap:6px">'+
       '<span class="'+tagCls+'">'+tagTxt+'</span>'+
-      (h.valor_cobrado?'<span style="font-size:11px;color:var(--mut);font-family:var(--mono)">'+h.valor_cobrado+'</span>':'')+
+      (h.valor_cobrado?'<span style="font-size:12px;font-family:var(--mono);font-weight:700;color:'+(status==='pago'?'var(--acc)':(status==='pendente'?'#ff4d5e':'var(--mut)'))+'">'+h.valor_cobrado+'</span>':'')+
       (h.os_numero?'<button class="btn-fin" title="Abrir a OS" onclick="atpvOS('+h.os_numero+',event,false)">OS '+h.os_numero+'</button>'+
         (status!=='pago'&&status!=='cancelado'&&status!=='cortesia'?'<button class="btn-fin" style="color:var(--acc);border-color:rgba(0,212,170,.4)" onclick="atpvOS('+h.os_numero+',event,true)">💰 Receber</button>':''):
         '<button class="btn-fin" onclick="abrirFin('+idx+',event,'+JSON.stringify(h.valor_cobrado||'')+')">R$ Editar</button>')+
