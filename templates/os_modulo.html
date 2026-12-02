@@ -1124,7 +1124,7 @@ function osMsgTexto(x){
   if(x.pago>0){ L.push('Entrada / já pago: '+osR(x.pago)); L.push('*Falta pagar: '+osR(x.devedor)+'*'); }
   if(x.validade) L.push('_Orçamento válido até '+osBr(x.validade)+'_');
   if(x.obs){ L.push(''); L.push('Obs.: '+x.obs); }
-  if(x.pix && emp.pix_chave){ L.push(''); L.push('*Pagamento via PIX*'); L.push('Chave: '+emp.pix_chave); if(emp.pix_nome) L.push(emp.pix_nome+(emp.pix_banco?' — '+emp.pix_banco:'')); }
+  if(x.pix && emp.pix_chave){ L.push(''); L.push('*Pagamento via PIX*'); L.push('Chave: '+osPixChaveFmt(emp.pix_chave)); if(emp.pix_nome) L.push(emp.pix_nome+(emp.pix_banco?' — '+emp.pix_banco:'')); }
   var rod=[emp.empresa_endereco, emp.empresa_cidade, emp.empresa_fone].filter(Boolean).join(' · ');
   if(rod){ L.push(''); L.push(rod); }
   return L.join('\n');
@@ -1145,8 +1145,9 @@ function osPixPayload(valor, txid){
   var f=function(id,v){ v=String(v); return id+('0'+v.length).slice(-2)+v; };
   var chave=String(emp.pix_chave).trim();
   if(/^[\d.\-\/() ]+$/.test(chave)){ var dg=chave.replace(/\D/g,''); chave = (dg.length===11||dg.length===14)&&!/^\(?\d{2}\)?\s?9/.test(chave) ? dg : (dg.length>=10&&dg.length<=11?'+55'+dg:dg); }
-  var p=f('00','01')+f('26',f('00','br.gov.bcb.pix')+f('01',chave))+f('52','0000')+f('53','986')+
-        (valor>0?f('54',valor.toFixed(2)):'')+f('58','BR')+f('59',limpa(emp.pix_nome||emp.empresa_nome||'DIEGO DESPACHANTE',25))+
+  var tx=(String(txid||'').replace(/[^A-Za-z0-9]/g,'')).slice(0,25), info=/^OS\d+$/.test(tx)?'OS '+tx.slice(2):'';
+  var p=f('00','01')+f('26',f('00','br.gov.bcb.pix')+f('01',chave)+(info?f('02',info):''))+f('52','0000')+f('53','986')+
+        (valor>0?f('54',valor.toFixed(2)):'')+f('58','BR')+f('59',limpa(String(emp.pix_nome||emp.empresa_nome||'DIEGO DESPACHANTE').split(/ OU |\//i)[0],25))+
         f('60',limpa(emp.pix_cidade||'ANAPOLIS',15))+f('62',f('05',(String(txid||'***').replace(/[^A-Za-z0-9]/g,'')||'***').slice(0,25)))+'6304';
   var crc=0xFFFF;
   for(var i=0;i<p.length;i++){ crc^=p.charCodeAt(i)<<8; for(var j=0;j<8;j++){ crc=(crc&0x8000)?((crc<<1)^0x1021):(crc<<1); crc&=0xFFFF; } }
@@ -1168,7 +1169,7 @@ function osPixBloco(box, valor, txid){
   if(!emp.pix_chave || !(valor>0) || (osE('nv-inpix')&&!osE('nv-inpix').checked && box.id==='nv-pix')){ box.innerHTML=emp.pix_chave?'':'<p class="os-small" style="margin-top:8px">Para sair o QR Code do PIX no orçamento, cadastre a chave em Financeiro → Cadastros → Dados da empresa e do PIX.</p>'; return; }
   var cod=osPixPayload(valor, txid);
   if(box.dataset.cod===cod) return; box.dataset.cod=cod;
-  box.innerHTML='<div class="nv-pixbox"><div class="nv-qr"></div><div><div class="os-small">PIX deste '+(OS.nova&&OS.nova.tipo==='os'?'serviço':'orçamento')+'</div><b class="nv-pixv">'+osR(valor)+'</b>'+
+  box.innerHTML='<div class="nv-pixbox"><div class="nv-qr"></div><div><div class="os-small">'+(box.id==='ocp-pix'?'PIX da OS':'PIX deste '+(OS.nova&&OS.nova.tipo==='os'?'serviço':'orçamento'))+'</div><b class="nv-pixv">'+osR(valor)+'</b>'+
     '<div class="os-small">Cliente no balcão? Ele aponta a câmera do app do banco aqui.</div><button type="button" class="os-b" onclick="osCopiarPix(this)" data-cod="'+osEsc(cod)+'">Copiar código PIX</button></div></div>';
   clearTimeout(OS.qrT); OS.qrT=setTimeout(function(){ var q=box.querySelector('.nv-qr'); if(q) osQR(q,cod,116).catch(function(){ q.textContent='QR indisponível'; }); },250);
 }
@@ -1190,7 +1191,7 @@ function osCardHtml(x){
     '<div class="oc-tot"><span>TOTAL</span><b>'+osR(x.total)+'</b></div>'+
     (x.pago>0?'<div class="oc-res"><div><span>Já pago</span><b>'+osR(x.pago)+'</b></div><div style="color:#b42318"><span><b>Falta pagar</b></span><b style="color:#b42318">'+osR(x.devedor)+'</b></div></div>':'')+
     (x.obs?'<div class="oc-obs"><div class="oc-k2">OBSERVAÇÃO</div>'+osEsc(x.obs)+'</div>':'')+
-    (x.pix&&emp.pix_chave&&x.total>0?'<div class="oc-pix"><div class="oc-qr"></div><div><div class="oc-k2">PAGUE COM PIX</div><div class="oc-pv">'+osR(x.pago>0?x.devedor:x.total)+'</div><div class="oc-pc">Chave: '+osEsc(emp.pix_chave)+'</div><div class="oc-pc">'+osEsc([emp.pix_nome,emp.pix_banco].filter(Boolean).join(' — '))+'</div></div></div>':'')+
+    (x.pix&&emp.pix_chave&&x.total>0?'<div class="oc-pix"><div class="oc-qr"></div><div><div class="oc-k2">PAGUE COM PIX</div><div class="oc-pv">'+osR(x.pago>0?x.devedor:x.total)+'</div><div class="oc-pc">Chave: '+osEsc(osPixChaveFmt(emp.pix_chave))+'</div><div class="oc-pc">'+osEsc([emp.pix_nome,emp.pix_banco].filter(Boolean).join(' — '))+'</div></div></div>':'')+
     (emp.empresa_endereco?'<div class="oc-rod">'+osEsc(emp.empresa_endereco)+'</div>':'')+'</div>';
 }
 function osGerarImagem(x){
@@ -1232,6 +1233,61 @@ function osEnviarCliente(){
     '<div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:6px"><button class="nv-bt nv-whats" style="width:auto;padding:10px 18px" onclick="osAbrirZap(osE(\'ose-cel\').value, osMsgTexto(OS.envio))">Enviar no WhatsApp</button>'+
     '<button class="btn-sec" onclick="navigator.clipboard.writeText(osMsgTexto(OS.envio)).then(function(){osMsg(\'✓ Mensagem copiada.\')})">Copiar mensagem</button>'+
     '<button class="btn-sec" onclick="osGerarImagem(OS.envio)">Gerar imagem</button></div>');
+}
+// cobrança PIX de uma OS: código copia-e-cola já com o nº da OS (aparece no extrato como identificador)
+function osPixChaveFmt(c){ var d=String(c||'').replace(/\D/g,''); if(d.length===14&&/^[\d.\-\/ ]+$/.test(c)) return 'CNPJ '+d.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/,'$1.$2.$3/$4-$5'); return String(c||''); }
+function osCobrarTexto(v){
+  var emp=(OS.cad||{}).empresa||{}, d=OS.atual, o=d.os, v2=d.veiculo||{}, L=[];
+  var serv=(d.itens||[]).map(function(i){ return i.descricao; }).filter(Boolean).slice(0,3).join(', ')||o.processo_tipo||'';
+  L.push('*'+(emp.empresa_nome||'Diego Despachante').toUpperCase()+'*');
+  L.push('Cobrança — OS nº '+o.numero);
+  if((d.cliente||{}).nome) L.push('Cliente: '+d.cliente.nome);
+  if(v2.placa) L.push('Placa: '+v2.placa);
+  if(serv) L.push('Serviço: '+serv);
+  L.push('');
+  L.push('*Valor: '+osR(v)+'*');
+  L.push('');
+  L.push('Pague pelo *PIX copia e cola*');
+  L.push('(o código vai na próxima mensagem).');
+  L.push('');
+  L.push('Ou pela chave PIX:');
+  L.push(osPixChaveFmt(emp.pix_chave));
+  if(emp.pix_nome) L.push(emp.pix_nome);
+  if(emp.pix_banco) L.push(emp.pix_banco);
+  L.push('');
+  L.push('Depois mande o comprovante aqui. Obrigado!');
+  return L.join('\n');
+}
+function osCobrarPix(){
+  var emp=(OS.cad||{}).empresa||{}, d=OS.atual, o=d.os;
+  if(!emp.pix_chave){ osMsg('Cadastre a chave PIX em Financeiro → Cadastros → Dados da empresa e do PIX.','err'); return; }
+  var cel=(d.responsavel&&d.responsavel.cel)||(d.cliente||{}).cel||'';
+  osModal('💲 Cobrar no PIX — OS nº '+o.numero,
+    '<div style="max-width:540px;margin:0 auto">'+
+    '<div style="display:flex;gap:10px;flex-wrap:wrap"><div class="fg" style="flex:1;min-width:150px"><label>Valor a cobrar (falta pagar '+osR(o.devedor)+')</label><input id="ocp-valor" inputmode="decimal" value="'+osR(o.devedor).replace('R$','').trim()+'" oninput="osCobrarAtual()"></div>'+
+    '<div class="fg" style="flex:1;min-width:150px"><label>WhatsApp do cliente</label><input id="ocp-cel" value="'+osEsc(cel)+'"></div></div>'+
+    '<div id="ocp-pix"></div>'+
+    '<div class="nv-cel" style="margin-top:10px"><div class="nv-chat"><div class="nv-bolha" id="ocp-msg"></div></div></div>'+
+    '<p class="os-small" style="margin-top:8px">O código PIX leva o identificador <b>OS'+o.numero+'</b>. Quando cair na conta, confira esse identificador no extrato e dê a baixa no 💰 Recebimento.</p>'+
+    '<div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:8px">'+
+    '<button class="nv-bt nv-whats" style="width:auto;padding:10px 16px" onclick="osAbrirZap(osE(\'ocp-cel\').value, osCobrarTexto(OS.cobrarV))">1 · Enviar cobrança no WhatsApp</button>'+
+    '<button class="nv-bt nv-whats" style="width:auto;padding:10px 16px" onclick="osAbrirZap(osE(\'ocp-cel\').value, OS.cobrarCod)">2 · Enviar o código PIX</button>'+
+    '<button class="btn-sec" onclick="osCopiarTxt(OS.cobrarCod,\'✓ Código PIX copiado.\')">Copiar código PIX</button>'+
+    '<button class="btn-sec" onclick="osCopiarTxt(osCobrarTexto(OS.cobrarV),\'✓ Mensagem copiada.\')">Copiar mensagem</button></div></div>');
+  osCobrarAtual();
+}
+function osCobrarAtual(){
+  var o=OS.atual.os, v=nvNum(osE('ocp-valor').value);
+  if(!(v>0)) v=0;
+  OS.cobrarV=Math.round(v*100)/100;
+  OS.cobrarCod=osPixPayload(OS.cobrarV,'OS'+o.numero);
+  osE('ocp-msg').innerHTML=osEsc(osCobrarTexto(OS.cobrarV)).replace(/\*([^*\n]+)\*/g,'<b>$1</b>').replace(/\n/g,'<br>');
+  var box=osE('ocp-pix'); box.dataset.cod='';
+  if(!(v>0)){ box.innerHTML='<p class="os-small os-dev">Informe o valor.</p>'; return; }
+  osPixBloco(box, OS.cobrarV, 'OS'+o.numero);
+}
+function osCopiarTxt(t,ok){
+  (navigator.clipboard?navigator.clipboard.writeText(t):Promise.reject()).then(function(){ osMsg(ok); },function(){ prompt('Copie:',t); });
 }
 function osNovaSalvar(acao){
   var cli=nvDados('nc-',NV_CLI), resp=nvDados('nr-',NV_RESP), vei=nvDados('nv-',NV_VEI);
@@ -1341,6 +1397,7 @@ function osRender(){
     }
     h+='<button class="os-b" onclick="osImprimir()">🖨 Imprimir</button>';
     h+='<button class="os-b" onclick="osEnviarCliente()">📲 Enviar ao cliente</button>';
+    if(o.devedor>0.004 && o.status!=='cancelada') h+='<button class="os-b" style="border-color:#32bcad;color:#32bcad" onclick="osCobrarPix()">💲 Cobrar no PIX</button>';
     if(o.pago>0) h+='<button class="os-b" onclick="osRecibo()">🧾 Recibo</button>';
     if(osAdm()) h+='<button class="os-b del" onclick="osExcluir()">🗑 Excluir</button>';
     h+='</div>';
