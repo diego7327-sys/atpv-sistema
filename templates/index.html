@@ -4593,7 +4593,7 @@ setInterval(carregarHist,300000);
 </div>
 <script>
 var ALFA={hist:[],ocupado:false,rec:null};
-var ALFA_SUG=['Quero abrir uma OS','O que está aguardando baixa?','Quais OS estão com saldo devedor?','Quais prazos de recurso vencem esta semana?','Quantas OS foram abertas hoje e por quem?'];
+var ALFA_SUG=['Fechar o caixa de hoje','Quero abrir uma OS','O que está aguardando baixa?','Quais OS estão com saldo devedor?','Quais prazos de recurso vencem esta semana?','Quantas OS foram abertas hoje e por quem?'];
 try{ ALFA.hist=JSON.parse(sessionStorage.getItem('alfa_hist')||'[]'); }catch(e){ ALFA.hist=[]; }
 function alfaEsc(t){ return String(t).replace(/[&<>"]/g,function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
 function alfaFmt(t){
@@ -4635,7 +4635,29 @@ function alfaCardProc(p,mi,pi){
     '<div class="bts"><button class="no" onclick="alfaProp('+mi+','+pi+',\'cancelar\',this)">Cancelar</button><button class="ok" onclick="alfaProp('+mi+','+pi+',\'confirmar\',this)">✓ Confirmar e criar</button></div>';
   return h+'</div>';
 }
+function alfaCardFech(p){
+  var r=p.resumo||{}, per=r.periodo||{}, br=function(d){ return d?d.slice(8,10)+'/'+d.slice(5,7)+'/'+d.slice(0,4):''; };
+  var h='<div class="alfa-card"><h5>💰 FECHAMENTO DE CAIXA — '+alfaEsc(br(per.de))+(per.ate&&per.ate!==per.de?' a '+alfaEsc(br(per.ate)):'')+'</h5>';
+  h+='<div class="lin"><span>Entradas</span><b style="color:var(--acc)">'+alfaR(r.entradas)+'</b></div>'+
+     '<div class="lin"><span>Saídas</span><b style="color:#ff4d5e">'+alfaR(r.saidas)+'</b></div>'+
+     '<div class="tot"><span>Saldo do dia</span><span>'+alfaR(r.saldo)+'</span></div>';
+  if((r.por_forma||[]).length){ h+='<table>'; r.por_forma.forEach(function(x){ h+='<tr><td>'+alfaEsc(x.forma)+'</td><td>'+alfaR(x.total)+'</td></tr>'; }); h+='</table>'; }
+  var pc=r.por_conta||{}; if(Object.keys(pc).length){ h+='<table>'; Object.keys(pc).forEach(function(k){ h+='<tr><td>'+alfaEsc(k)+'</td><td>+'+alfaR(pc[k].entradas)+(pc[k].saidas?' / −'+alfaR(pc[k].saidas):'')+'</td></tr>'; }); h+='</table>'; }
+  var ab=r.aguardando_baixa||{}; if(ab.qtd) h+='<div style="color:#ffa502;font-size:12px;margin:4px 0">⚠ '+ab.qtd+' recebimento(s) aguardando baixa ('+alfaR(ab.total)+') — dê baixa antes de fechar.</div>';
+  h+='<div class="bts"><button class="ok" onclick="alfaImprimirFech(\''+alfaEsc(per.de||'')+'\',\''+alfaEsc(per.ate||per.de||'')+'\',this)">🖨 Imprimir fechamento</button></div>';
+  return h+'</div>';
+}
+function alfaImprimirFech(de,ate,bt){
+  bt.disabled=true; bt.textContent='Abrindo…';
+  fetch('/api/fin/extrato?de='+de+'&ate='+ate).then(function(r){ return r.json(); }).then(function(e){
+    bt.disabled=false; bt.textContent='🖨 Imprimir fechamento';
+    if(e.erro){ alert(e.erro); return; }
+    if(typeof OS==='undefined'||typeof osCaixaImprimir!=='function'){ alert('Abra o módulo Ordens de Serviço uma vez e tente de novo.'); return; }
+    OS.ultExtrato=e; osCaixaImprimir();
+  }).catch(function(){ bt.disabled=false; bt.textContent='🖨 Imprimir fechamento'; alert('Sem conexão.'); });
+}
 function alfaCard(p,mi,pi){
+  if(p.tipo==='fechamento') return alfaCardFech(p);
   if(p.tipo==='criar_processo') return alfaCardProc(p,mi,pi);
   var r=p.resumo||{}, h='<div class="alfa-card"><h5>📋 '+alfaEsc((r.tipo||'').toUpperCase())+' — CONFIRA</h5>';
   h+='<div class="lin"><span>Cliente</span><b>'+alfaEsc(r.cliente||'')+(r.cliente_novo?'<span class="novo">NOVO</span>':'')+'</b></div>';
@@ -4672,7 +4694,7 @@ function alfaEnviar(){
   i.value=''; i.style.height='auto';
   ALFA.hist.push({papel:'user',texto:t}); ALFA.ocupado=true; alfaRender();
   fetch('/api/alfa/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mensagens:ALFA.hist.filter(function(m){ return !m.erro; }).map(function(m){
-     var t=m.texto||''; (m.propostas||[]).forEach(function(p){ t+='\n[cartão '+((p.resumo||{}).tipo||(p.resumo||{}).tipo_proc||'OS')+' para '+((p.resumo||{}).cliente||'')+': '+(p.estado==='feita'?'CONFIRMADO, criada OS '+p.numero:p.estado==='cancelada'?'cancelado pela pessoa':'ainda aguardando o Confirmar')+']'; });
+     var t=m.texto||''; (m.propostas||[]).filter(function(p){ return p.tipo!=='fechamento'; }).forEach(function(p){ t+='\n[cartão '+((p.resumo||{}).tipo||(p.resumo||{}).tipo_proc||'OS')+' para '+((p.resumo||{}).cliente||'')+': '+(p.estado==='feita'?'CONFIRMADO, criada OS '+p.numero:p.estado==='cancelada'?'cancelado pela pessoa':'ainda aguardando o Confirmar')+']'; });
      return {papel:m.papel,texto:t}; })})})
    .then(function(r){ return r.json().then(function(j){ return {ok:r.ok,j:j}; }); })
    .then(function(x){ ALFA.ocupado=false;

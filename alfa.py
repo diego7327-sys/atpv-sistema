@@ -95,6 +95,17 @@ FERRAMENTAS = [
      "description": "Procura veículos por placa, RENAVAM, chassi ou modelo; ou lista todos com um FINAL de placa (licenciamento).",
      "input_schema": {"type": "object", "properties": {
          "texto": {"type": "string"}, "final_placa": {"type": "string", "description": "um dígito 0-9"}}}},
+    {"name": "extrato_caixa",
+     "description": "EXTRATO FINANCEIRO (só administrador): tudo que ENTROU e SAIU do caixa num período — cada lançamento com hora, descrição, conta, "
+                    "forma de pagamento, quem lançou e OS; totais de entradas, saídas e saldo; separado por forma (Pix, dinheiro, cartão...), por conta "
+                    "(Caixa, Bradesco, Stone...), por centro e por funcionário; e o que ainda está aguardando baixa. Use para 'quanto entrou hoje', "
+                    "'extrato da semana', 'quanto saiu', 'quanto caiu na Stone'.",
+     "input_schema": {"type": "object", "properties": {
+         "de": {"type": "string", "description": "AAAA-MM-DD (padrão: hoje)"}, "ate": {"type": "string", "description": "AAAA-MM-DD (padrão: igual a de)"}}}},
+    {"name": "fechamento_caixa",
+     "description": "FECHAMENTO DE CAIXA de um dia (só administrador): entradas e saídas do dia, saldo, por forma e por conta, quem recebeu, "
+                    "recebimentos aguardando baixa e pontos de atenção. Mostra um cartão com botão para IMPRIMIR o fechamento.",
+     "input_schema": {"type": "object", "properties": {"data": {"type": "string", "description": "AAAA-MM-DD (padrão: hoje)"}}}},
     {"name": "listar_servicos",
      "description": "Tabela de serviços do escritório (id, nome, valor padrão, tipo de processo). Use ANTES de preparar uma OS para achar o servico_id certo.",
      "input_schema": {"type": "object", "properties": {}}},
@@ -419,7 +430,50 @@ def registrar(app, db, login_required):
         return {"ok": True, "proposta_id": pid, "resumo": resumo,
                 "aviso": "AINDA NÃO FOI CRIADO. Aparece um cartão com Confirmar. Diga em 1-2 linhas o que preparou e peça para conferir e confirmar."}
 
+    def _extrato(de, ate):
+        st, e = _interno('GET', '/api/fin/extrato', {"de": de, "ate": ate})
+        if st == 403:
+            return None, {"erro": "Sem permissão: o extrato/fechamento de caixa é só do administrador."}
+        if st != 200:
+            return None, {"erro": e.get('erro') or 'falha ao ler o extrato'}
+        r2 = lambda v: round(v or 0, 2)
+        por_conta, por_user, linhas = {}, {}, []
+        for l in e.get('itens') or []:
+            c = l.get('conta') or '(sem conta)'
+            pc = por_conta.setdefault(c, {"entradas": 0, "saidas": 0})
+            pc['entradas'] = r2(pc['entradas'] + (l.get('credito') or 0)); pc['saidas'] = r2(pc['saidas'] + (l.get('debito') or 0))
+            if l.get('credito'):
+                u = (l.get('user_nome') or '—').strip()
+                por_user[u] = r2(por_user.get(u, 0) + l['credito'])
+            linhas.append({k: v for k, v in {"quando": l.get('pago_em'), "descricao": l.get('descricao'), "conta": l.get('conta'),
+                                             "forma": l.get('forma'), "quem": l.get('user_nome'), "os": l.get('os_numero'),
+                                             "favorecido": l.get('favorecido'), "entrada": l.get('credito') or None,
+                                             "saida": l.get('debito') or None}.items() if v not in (None, '', 0)})
+        stp, pend = _interno('GET', '/api/os-recebimentos/pendentes')
+        pend_itens = (pend.get('itens') if isinstance(pend, dict) else None) or []
+        res = {"periodo": {"de": e.get('de'), "ate": e.get('ate')}, "entradas": e.get('creditos'), "saidas": e.get('debitos'),
+               "saldo": e.get('saldo'), "por_forma": e.get('por_forma'), "por_centro": e.get('por_centro'),
+               "por_conta": por_conta, "recebido_por_funcionario": por_user, "qtd_lancamentos": len(linhas),
+               "aguardando_baixa": {"qtd": len(pend_itens), "total": r2(sum(float(x.get('valor') or 0) for x in pend_itens))},
+               "lancamentos": linhas[:80]}
+        if len(linhas) > 80:
+            res["_obs"] = "mostrando 80 de %d lançamentos" % len(linhas)
+        return e, res
+
     def _ferramenta(nome, args):
+        if nome in ('extrato_caixa', 'fechamento_caixa'):
+            a = args or {}
+            hoje = datetime.now(_TZ).date().isoformat()
+            if nome == 'fechamento_caixa':
+                de = ate = (a.get('data') or hoje)[:10]
+            else:
+                de = (a.get('de') or hoje)[:10]; ate = (a.get('ate') or de)[:10]
+            e, res = _extrato(de, ate)
+            if e is not None and nome == 'fechamento_caixa':
+                PROPOSTAS_TURNO.append({"id": "", "tipo": "fechamento",
+                                        "resumo": {k: res[k] for k in ("periodo", "entradas", "saidas", "saldo", "por_forma", "por_conta",
+                                                                       "recebido_por_funcionario", "aguardando_baixa", "qtd_lancamentos")}})
+            return res
         if nome == 'preparar_processo':
             try:
                 return _preparar_processo(args or {})
@@ -480,6 +534,10 @@ def registrar(app, db, login_required):
                 "- Fora isso você SÓ CONSULTA: não altera, não apaga e não dá baixa em nada. Se pedirem outra ação, "
                 "diga onde fazer no sistema (ex.: 'abra a OS 40029 → Recebimentos → Receber').\n"
                 "- Cite o número da OS sempre que falar de uma OS.\n"
+                "- FINANCEIRO: para entradas/saídas/extrato use extrato_caixa; para 'fechar o caixa' use fechamento_caixa (aparece um cartão com o botão Imprimir). "
+                "No fechamento, mostre: entradas, saídas e saldo; por forma (dinheiro, Pix, cartão...); por conta; quem recebeu; e avise se houver "
+                "recebimento aguardando baixa (precisa dar baixa antes de fechar) ou dinheiro em espécie para conferir na gaveta. "
+                "Cartão de crédito não cai no mesmo dia — diga em qual conta/maquininha entrou.\n"
                 "- Lista vazia ('itens': []) quer dizer que NÃO HÁ nenhum — diga isso com clareza (ex.: 'Nada aguardando baixa agora').\n"
                 "- Onde fica cada coisa na tela: aviso laranja '⏳ Aguardando baixa' no topo (clica e aparece a lista com 'Dar baixa'); "
                 "OS → aba Recebimentos → 'Receber'/'Informar recebimento'; OS → aba Repasses → 'Registrar pagamento'; "
