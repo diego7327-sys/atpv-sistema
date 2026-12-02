@@ -30,6 +30,16 @@
 .os-head{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;flex-wrap:wrap;background:var(--surf2);border:1px solid var(--bord);border-radius:12px;padding:16px;margin-bottom:14px}
 .os-head h2{font-size:20px;font-family:var(--mono);margin-bottom:6px}
 .os-tot{display:flex;gap:10px;flex-wrap:wrap}
+/* itens da OS com cor: verde = honorário (do escritório), laranja = repasse (vai para terceiro) */
+tr.osit-hon td{background:rgba(0,212,170,.13)}
+tr.osit-rep td{background:rgba(255,165,2,.14)}
+tr.osit-hon td:first-child{box-shadow:inset 5px 0 0 #00d4aa}
+tr.osit-rep td:first-child{box-shadow:inset 5px 0 0 #ffa502}
+tr.osit-hon .osit-desc,tr.osit-rep .osit-desc{font-weight:600}
+tr.osit-rep .osit-vrep{color:#ffa502;font-weight:700}
+tr.osit-hon .osit-vhon,tr.osit-rep .osit-vhon{color:#00d4aa;font-weight:700}
+tr.osit-rep td,tr.osit-hon td{border-bottom:2px solid var(--bg)}
+.osit-ed{color:#4dabf7;border-color:rgba(77,171,247,.5)}
 .os-tot div{background:var(--surf);border:1px solid var(--bord);border-radius:9px;padding:9px 16px;text-align:center;min-width:110px}
 .os-tot b{display:block;font-size:18px;font-family:var(--mono)}
 .os-tot span{font-size:9.5px;color:var(--mut);text-transform:uppercase;letter-spacing:.06em}
@@ -1455,11 +1465,11 @@ function osAbaItens(){
   h+='<div class="table-wrap"><table><thead><tr><th>Tipo</th><th>Descrição</th><th style="text-align:right">Qtd</th><th style="text-align:right">Valor</th>'+(vl?'<th style="text-align:right">Repasse 🔒</th><th style="text-align:right">Honorário 🔒</th>':'')+'<th>Repasse pago?</th><th>Lançado</th><th></th></tr></thead><tbody>';
   d.itens.forEach(function(i){
     var rep=i.natureza==='repasse';
-    h+='<tr><td>'+osNatTag(i)+'</td><td>'+osEsc(i.descricao)+(rep&&(i.orgao||i.documento)?'<div class="os-small">'+osEsc([i.orgao,i.documento?'DUA/boleto '+i.documento:''].filter(Boolean).join(' · '))+'</div>':'')+'</td>'+
+    h+='<tr class="'+(rep?'osit-rep':'osit-hon')+'"><td>'+osNatTag(i)+'</td><td class="osit-desc">'+osEsc(i.descricao)+(rep&&(i.orgao||i.documento)?'<div class="os-small">'+osEsc([i.orgao,i.documento?'DUA/boleto '+i.documento:''].filter(Boolean).join(' · '))+'</div>':'')+'</td>'+
        '<td class="os-money">'+osN(i.qtd).replace(',00','')+'</td><td class="os-money">'+osN(i.valor*i.qtd)+'</td>'+
-       (vl?'<td class="os-money">'+(rep?osN(i.custo*i.qtd):'—')+'</td><td class="os-money">'+osN((i.valor-(rep?i.custo:0))*i.qtd)+'</td>':'')+
+       (vl?'<td class="os-money osit-vrep">'+(rep?osN(i.custo*i.qtd):'—')+'</td><td class="os-money osit-vhon">'+osN((i.valor-(rep?i.custo:0))*i.qtd)+'</td>':'')+
        '<td>'+osRepSit(i)+'</td><td class="os-small">'+osEsc(i.criado)+' '+osEsc(i.user_nome)+'</td>'+
-       '<td style="white-space:nowrap">'+(ro?'':'<button class="os-b" onclick="osItemEdit('+i.id+')">✎</button> <button class="os-b del" onclick="osItemDel('+i.id+')">✕</button>')+'</td></tr>';
+       '<td style="white-space:nowrap">'+(ro?'':'<button class="os-b osit-ed" title="Editar item" onclick="osItemEdit('+i.id+')">✎</button> <button class="os-b del" onclick="osItemDel('+i.id+')">✕</button>')+'</td></tr>';
   });
   if(!d.itens.length) h+='<tr><td colspan="9" class="os-vazio">Nenhum item lançado.</td></tr>';
   h+='</tbody></table></div>';
