@@ -123,10 +123,13 @@ tr:hover td{background:var(--surf2)}
 .ftab.active{color:var(--acc);border-bottom-color:var(--acc)}
 .ftc{display:none}.ftc.active{display:block}
 .fields{padding:20px 24px}
-.alert{margin:0 24px 10px;padding:9px 14px;border-radius:8px;font-size:13px;display:none}
-.alert.ok{background:rgba(0,212,170,.1);color:var(--acc);border:1px solid rgba(0,212,170,.3)}
-.alert.err{background:rgba(255,71,87,.1);color:var(--red);border:1px solid rgba(255,71,87,.3)}
-.alert.warn{background:rgba(255,165,2,.1);color:var(--warn);border:1px solid rgba(255,165,2,.3)}
+/* aviso flutuante: aparece sempre na tela, mesmo com a página rolada */
+.alert{position:fixed;left:50%;top:78px;transform:translateX(-50%);z-index:3000;max-width:min(620px,calc(100vw - 24px));
+  padding:13px 22px;border-radius:12px;font-size:15px;font-weight:700;display:none;box-shadow:0 10px 30px rgba(0,0,0,.55);text-align:center;animation:alertIn .2s ease-out}
+@keyframes alertIn{from{opacity:0;transform:translate(-50%,-10px)}to{opacity:1;transform:translate(-50%,0)}}
+.alert.ok{background:#0f3d33;color:#5ef2d0;border:2px solid #00d4aa}
+.alert.err{background:#4a1418;color:#ff8a95;border:2px solid #ff4757}
+.alert.warn{background:#4a3410;color:#ffc266;border:2px solid #ffa502}
 .fb{margin-bottom:20px}
 .fb-title{font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:.1em;color:var(--acc);font-family:var(--mono);margin-bottom:12px;padding-bottom:7px;border-bottom:1px solid var(--bord)}
 .opt-linha{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:4px}
@@ -2651,7 +2654,8 @@ function getCfg(){return{nome:g('cfg_nome')||'DIEGO DESPACHANTE',cod:g('cfg_cod'
 function showAlert(msg,tipo){
   var el=document.getElementById('alert-box');
   el.textContent=msg;el.className='alert '+tipo;el.style.display='block';
-  clearTimeout(el._t);el._t=setTimeout(function(){el.style.display='none';},5000);
+  el.onclick=function(){ el.style.display='none'; };
+  clearTimeout(el._t);el._t=setTimeout(function(){el.style.display='none';},tipo==='err'?8000:4000);
 }
 
 // ═══ LIMPEZA SERVIDOR ════════════════════════════════════════

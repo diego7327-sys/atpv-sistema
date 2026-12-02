@@ -1420,6 +1420,8 @@ function osSalvarCadastro(){
     financeira:g('osc-fin'), obs:g('osc-obs'), processo_tipo_id:g('osc-tipo')||null};
   if(osE('osc-val')) c.validade=g('osc-val');
   var bt=osE('osc-salvar'); if(bt) bt.disabled=true;
+  var bts=document.querySelectorAll('.osc-topo .btn-main, #osc-salvar'); bts.forEach(function(b){ b.disabled=true; b.dataset.txt=b.textContent; b.textContent='Salvando…'; });
+  var volta=function(){ bts.forEach(function(b){ b.disabled=false; b.textContent=b.dataset.txt||'Salvar cadastro'; }); };
   cli.id=ids['nc-'];
   osApi('/api/clientes','POST',cli).then(function(r){
     c.cliente_id=r.cliente.id; c.responsavel_id=null;
@@ -1433,8 +1435,9 @@ function osSalvarCadastro(){
     return osApi('/api/os-veiculos','POST',vei).then(function(r3){ c.veiculo_id=r3.veiculo.id; });
   }).then(function(){
     return osApi('/api/os/'+OS.atual.os.numero,'PUT',c);
-  }).then(function(){ osMsg('✓ Cadastro salvo (cliente, veículo e dados da OS).'); osRecarregar('cadastro'); })
-  .catch(function(e){ if(bt) bt.disabled=false; osErr(e); });
+  }).then(function(){ osMsg('✓ CADASTRO SALVO — cliente, veículo e dados da OS '+OS.atual.os.numero+'.'); osRecarregar('cadastro');
+    setTimeout(function(){ document.querySelectorAll('.osc-topo .btn-main, #osc-salvar').forEach(function(b){ var t=b.textContent; b.textContent='✓ Salvo!'; b.style.background='#00a884'; setTimeout(function(){ b.textContent=t; b.style.background=''; },2500); }); },400); })
+  .catch(function(e){ volta(); if(bt) bt.disabled=false; osErr(e); });
 }
 
 // ── aba Itens e honorário ──
