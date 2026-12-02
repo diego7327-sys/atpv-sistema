@@ -110,6 +110,7 @@ def registrar(app, login_required):
         obito = bool(b.get("indicacao_obito")) or "FALECIDO" in situacao or "OBITO" in situacao
         return jsonify(ok=True, dados={
             "nome": b.get("nome_completo") or _achar(d, "nome_completo", "nome") or "",
+            "genero": str(b.get("genero") or "")[:1].upper(),
             "nasc_iso": nasc,          # AAAA-MM-DD (campo tipo date)
             "nasc": nasc_br,           # DD/MM/AAAA (campo texto)
             "situacao": situacao,

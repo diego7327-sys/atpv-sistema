@@ -56,6 +56,14 @@ def _enxuga(x, lim=25, prof=0):
 
 
 FERRAMENTAS = [
+    {"name": "simular_parcelamento",
+     "description": "Simula o parcelamento NO CARTÃO DE CRÉDITO de um valor, exatamente igual ao Simulador de parcelamento do sistema "
+                    "(taxas da maquininha, retorno, serviço embutido e imposto da nota já incluídos). Use SEMPRE que pedirem para "
+                    "simular, parcelar ou passar um valor no cartão. Nunca divida o valor por conta própria.",
+     "input_schema": {"type": "object", "properties": {
+         "valor": {"type": "number", "description": "valor em reais a simular, ex.: 1200"},
+         "parcelas_max": {"type": "integer", "description": "até quantas parcelas mostrar (padrão 12, máximo 18)"}},
+         "required": ["valor"]}},
     {"name": "resumo_escritorio",
      "description": "Resumo geral das Ordens de Serviço: OS abertas hoje/ontem/mês e por quem, OS por status e por tipo, "
                     "pendências com prazo, quantidade em aberto (devedor) e o que está aguardando baixa. Use para perguntas gerais sobre o dia.",
@@ -193,6 +201,44 @@ class _Turno:
     def lista(self):
         return g.get('alfa_prop', [])
 PROPOSTAS_TURNO = _Turno()
+
+
+def _simular_parcelamento_puro(a, sim):
+    """Mesma conta do Simulador de parcelamento do sistema (OS -> Simulador)."""
+    from decimal import Decimal, ROUND_HALF_UP
+    def r2(x):
+        return x.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+    def brl(x):
+        return "R$ " + "{:,.2f}".format(x).replace(",", "X").replace(".", ",").replace("X", ".")
+    v = str(a.get('valor') if a.get('valor') is not None else '').replace('R$', '').strip()
+    if ',' in v:
+        v = v.replace('.', '').replace(',', '.')
+    valor = Decimal(v)
+    if valor <= 0:
+        return {"erro": "Informe o valor a simular."}
+    if isinstance(sim, str):
+        sim = json.loads(sim or '{}')
+    retorno = str(a.get('retorno') or sim.get('retorno_padrao') or 'R6').upper()
+    taxas = (sim.get('taxas') or {}).get(retorno)
+    if not taxas:
+        return {"erro": "Taxas do retorno %s não configuradas no simulador." % retorno}
+    nf = Decimal(str(sim.get('nf_pct', 12)))
+    emb = Decimal(str(sim.get('servico_embutido', 50)))
+    base = valor + emb
+    n_max = max(1, min(int(a.get('parcelas_max') or 12), 18, len(taxas)))
+    opcoes = []
+    for i in range(1, n_max + 1):
+        t = Decimal(str(taxas[i - 1]))
+        maq = r2(base / (1 - t / 100))
+        cobrar = r2(maq / (1 - nf / 100)) if sim.get('nf_modo', 'embutida') == 'embutida' else maq
+        opcoes.append({"parcelas": i, "valor_parcela": brl(r2(cobrar / i)), "total_a_cobrar": brl(cobrar),
+                       "total_maquininha": brl(maq), "nota": brl(cobrar - maq)})
+    texto = "\n".join("%dx de %s (total %s)" % (o["parcelas"], o["valor_parcela"], o["total_a_cobrar"]) for o in opcoes)
+    return {"valor": brl(valor), "maquininha": sim.get('maquininha', ''), "bandeira": sim.get('bandeira', ''),
+            "retorno": retorno, "imposto_nota_pct": str(nf), "servico_embutido": brl(emb),
+            "opcoes": opcoes, "texto_para_cliente": texto,
+            "como_mostrar": ("Mostre a tabela com parcelas, valor da parcela e total a cobrar (igual ao Simulador do sistema). "
+                             "Para o cliente: so parcelas e total. Total maquininha, nota, retorno e servico embutido sao internos.")}
 
 
 def registrar(app, db, login_required):
@@ -496,6 +542,15 @@ def registrar(app, db, login_required):
                 "os": linhas[:120], **({"_obs": "mostrando 120 de %d" % len(linhas)} if len(linhas) > 120 else {})}
 
     def _ferramenta(nome, args):
+        if nome == 'simular_parcelamento':
+            try:
+                st_, cfg_ = _interno('GET', '/api/config')
+                sim_ = cfg_.get('sim_parc') if isinstance(cfg_, dict) else None
+                if not sim_:
+                    return {"erro": "Simulador de parcelamento sem configuração."}
+                return _simular_parcelamento_puro(args or {}, sim_)
+            except Exception as e:
+                return {"erro": "Não consegui simular: %s" % e}
         if nome == 'os_sem_receber':
             return _sem_receber(args or {})
         if nome in ('extrato_caixa', 'fechamento_caixa'):
