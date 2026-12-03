@@ -4756,17 +4756,20 @@ function alfaCard(p,mi,pi){
   if(p.tipo==='fechamento') return alfaCardFech(p);
   if(p.tipo==='criar_processo') return alfaCardProc(p,mi,pi);
   if(p.tipo==='remarcar_processo'){
-    var r2=p.resumo||{}, w='<div class="alfa-card"><h5>⚖️ REMARCAR LEMBRETE DO PROCESSO — CONFIRA</h5>';
+    var r2=p.resumo||{}, soData=(r2.para&&!r2.protocolo&&!r2.numero_processo);
+    var w='<div class="alfa-card"><h5>⚖️ '+(soData?'REMARCAR LEMBRETE DO PROCESSO':'ATUALIZAR PROCESSO (RECURSOS)')+' — CONFIRA</h5>';
     w+=alfaLin('Cliente',alfaEsc(r2.cliente||''))+alfaLin('Tipo',alfaEsc(r2.tipo||''))+(r2.processo?alfaLin('Processo',alfaEsc(r2.processo)):'')+
-       (r2.os?alfaLin('OS',r2.os):'')+
-       alfaLin('Lembrete hoje',alfaEsc(r2.de||''))+alfaLin('Passa para','<b>'+alfaEsc(r2.data_feita||r2.para||'')+'</b>');
-    w+='<div class="tot"><span>Fazer</span><span style="text-align:right">'+alfaEsc(r2.nota||'')+'</span></div>';
+       (r2.os?alfaLin('OS',r2.os):'')+(r2.os_bitdesp?alfaLin('OS antiga','BitDesp '+alfaEsc(r2.os_bitdesp)):'');
+    if(r2.para) w+=alfaLin('Lembrete hoje',alfaEsc(r2.de||''))+alfaLin('Passa para','<b>'+alfaEsc(r2.para)+'</b>');
+    if(r2.protocolo) w+=alfaLin('Protocolo','<b>'+alfaEsc(r2.protocolo)+'</b>'+(r2.protocolo_atual&&r2.protocolo_atual!==r2.protocolo?' <span style="color:var(--mut);font-size:11px">(era '+alfaEsc(r2.protocolo_atual)+')</span>':''))+(r2.data_protocolo?alfaLin('Data do protocolo',alfaEsc(r2.data_protocolo)):'');
+    if(r2.numero_processo) w+=alfaLin('Nº do processo','<b>'+alfaEsc(r2.numero_processo)+'</b>');
+    if(r2.nota) w+='<div class="tot"><span>Anotar</span><span style="text-align:right">'+alfaEsc(r2.nota)+'</span></div>';
     var ir='<div class="bts" style="margin-top:8px">'+(r2.os?'<button class="no" style="color:var(--acc);border-color:rgba(0,212,170,.5)" onclick="alfaIrOS('+r2.os+')">🧾 Abrir OS '+r2.os+'</button>':'')+
       '<button class="no" style="color:#cfb0ff;border-color:rgba(176,124,255,.55)" onclick="alfaIrProc('+(r2.agenda_id||0)+',\''+alfaEsc(String(r2.cliente||'').replace(/'/g,''))+'\')">⚖️ Abrir o processo (Recursos)</button></div>';
-    if(p.estado==='feita') w+='<div class="est" style="color:var(--acc)">✓ Lembrete remarcado em Recursos'+(p.data?' para '+alfaEsc(p.data):'')+'</div>';
+    if(p.estado==='feita') w+='<div class="est" style="color:var(--acc)">✓ '+(soData?'Lembrete remarcado em Recursos'+(p.data?' para '+alfaEsc(p.data):''):'Processo atualizado em Recursos'+(p.data?' (lembrete '+alfaEsc(p.data)+')':''))+'</div>';
     else if(p.estado==='cancelada') w+='<div class="est" style="color:var(--mut)">✕ Cancelado</div>';
     else w+=(p.erro?'<div class="est" style="color:#ff8a95">'+alfaEsc(p.erro)+'</div>':'')+
-      '<div class="bts"><button class="no" onclick="alfaProp('+mi+','+pi+',\'cancelar\',this)">Cancelar</button><button class="ok" onclick="alfaProp('+mi+','+pi+',\'confirmar\',this)">✓ Confirmar e remarcar</button></div>';
+      '<div class="bts"><button class="no" onclick="alfaProp('+mi+','+pi+',\'cancelar\',this)">Cancelar</button><button class="ok" onclick="alfaProp('+mi+','+pi+',\'confirmar\',this)">✓ Confirmar e gravar</button></div>';
     return w+ir+'</div>';
   }
   if(p.tipo==='criar_pendencia'){
@@ -4825,7 +4828,7 @@ function alfaEnviar(){
   i.value=''; i.style.height='auto';
   ALFA.hist.push({papel:'user',texto:t}); ALFA.ocupado=true; alfaRender();
   fetch('/api/alfa/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mensagens:ALFA.hist.filter(function(m){ return !m.erro; }).map(function(m){
-     var t=m.texto||''; (m.propostas||[]).filter(function(p){ return p.tipo!=='fechamento'&&p.tipo!=='devedores'; }).forEach(function(p){ t+='\n[cartão '+(p.tipo==='anotar_os'?'anotação na OS '+(p.resumo||{}).numero:p.tipo==='criar_pendencia'?'lembrete/pendência na OS '+(p.resumo||{}).numero:p.tipo==='remarcar_processo'?'remarcar lembrete do processo de '+(p.resumo||{}).cliente:((p.resumo||{}).tipo||(p.resumo||{}).tipo_proc||'OS'))+' para '+((p.resumo||{}).cliente||'')+': '+(p.estado==='feita'?'CONFIRMADO, criada OS '+p.numero:p.estado==='cancelada'?'cancelado pela pessoa':'ainda aguardando o Confirmar')+']'; });
+     var t=m.texto||''; (m.propostas||[]).filter(function(p){ return p.tipo!=='fechamento'&&p.tipo!=='devedores'; }).forEach(function(p){ t+='\n[cartão '+(p.tipo==='anotar_os'?'anotação na OS '+(p.resumo||{}).numero:p.tipo==='criar_pendencia'?'lembrete/pendência na OS '+(p.resumo||{}).numero:p.tipo==='remarcar_processo'?'atualizar processo de '+(p.resumo||{}).cliente:((p.resumo||{}).tipo||(p.resumo||{}).tipo_proc||'OS'))+' para '+((p.resumo||{}).cliente||'')+': '+(p.estado==='feita'?'CONFIRMADO, criada OS '+p.numero:p.estado==='cancelada'?'cancelado pela pessoa':'ainda aguardando o Confirmar')+']'; });
      return {papel:m.papel,texto:t}; })})})
    .then(function(r){ return r.json().then(function(j){ return {ok:r.ok,j:j}; }); })
    .then(function(x){ ALFA.ocupado=false;

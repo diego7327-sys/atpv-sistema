@@ -90,16 +90,19 @@ FERRAMENTAS = [
          "campo": {"type": "string", "enum": ["obs", "protocolo"], "description": "padrão: obs"}},
          "required": ["numero", "texto"]}},
     {"name": "remarcar_processo",
-     "description": "PREPARA a mudança da DATA DO LEMBRETE de um processo que JÁ EXISTE no módulo Recursos (recurso de multa, suspensão, cassação, judicial), "
-                    "com uma nota do que fazer nesse dia (vai para o campo Observação do processo, sem apagar o que já tem). "
-                    "Use quando pedirem lembrete/olhar/verificar algo de um processo de recurso. Aparece um cartão com Confirmar.",
+     "description": "PREPARA mudanças num processo que JÁ EXISTE no módulo Recursos (recurso de multa, suspensão, cassação, judicial): "
+                    "nova DATA DO LEMBRETE (data ou dias), NOTA na observação (acrescenta, não apaga), nº do PROTOCOLO e/ou nº do PROCESSO. "
+                    "Mande só o que pediram. Use para lembrete/olhar/verificar e para registrar protocolo de processo. Aparece um cartão com Confirmar.",
      "input_schema": {"type": "object", "properties": {
          "busca": {"type": "string", "description": "nome do cliente, nº do processo, CPF, placa ou nº da OS"},
          "data": {"type": "string", "description": "nova data AAAA-MM-DD (se a pessoa deu a data)"},
          "dias": {"type": "integer", "description": "daqui a quantos dias (se disseram 'daqui X dias')"},
-         "nota": {"type": "string", "description": "o que fazer nesse dia, curto, em maiúsculas"},
+         "nota": {"type": "string", "description": "o que fazer nesse dia / o que anotar, curto, em maiúsculas"},
+         "protocolo": {"type": "string", "description": "nº do protocolo a gravar no campo Protocolo do processo"},
+         "data_protocolo": {"type": "string", "description": "data do protocolo AAAA-MM-DD (padrão: hoje, quando mandar protocolo)"},
+         "numero_processo": {"type": "string", "description": "nº do processo (instauração) a gravar, se pedirem"},
          "tipo": {"type": "string", "description": "parte do tipo do processo, para escolher quando o cliente tem mais de um (ex.: 'suspensão', 'JARI')"}},
-         "required": ["busca", "nota"]}},
+         "required": ["busca"]}},
     {"name": "criar_pendencia",
      "description": "PREPARA uma pendência (= lembrete) numa OS existente, com data para lembrar. "
                     "Lembrete, pendência, 'me lembra', 'verificar daqui X dias' = a mesma coisa. Aparece um cartão com Confirmar.",
@@ -540,8 +543,11 @@ def registrar(app, db, login_required):
     def _preparar_remarcar(a):
         q = str(a.get('busca') or '').strip()
         nota = re.sub(r'\s+', ' ', str(a.get('nota') or '')).strip().upper()
-        if not q or not nota:
-            return {"erro": "Diga de qual processo e o que verificar."}
+        protoc = re.sub(r'\s+', ' ', str(a.get('protocolo') or '')).strip()
+        nproc = re.sub(r'\s+', ' ', str(a.get('numero_processo') or '')).strip()
+        tem_data = bool(a.get('data') or a.get('dias'))
+        if not q or not (nota or protoc or nproc or tem_data):
+            return {"erro": "Diga de qual processo e o que mudar (data do lembrete, protocolo, nº do processo ou nota)."}
         st, b = _interno('GET', '/api/agenda/busca', {"q": q, "situacao": "pendentes"})
         itens = b.get('itens') or []
         if not itens:
@@ -559,34 +565,43 @@ def registrar(app, db, login_required):
                                 "os": x.get('os_numero') or x.get('os'), "lembrete_atual": x.get('data')} for x in itens[:8]]}
         x = itens[0]
         hoje = datetime.now(_TZ).date()
-        try:
-            if a.get('data'):
-                dl = datetime.strptime(str(a['data'])[:10], '%Y-%m-%d').date()
-            elif a.get('dias'):
-                dl = hoje + timedelta(days=int(a['dias']))
-            else:
-                raise ValueError
-        except Exception:
-            return {"erro": "Diga a data ou daqui a quantos dias."}
-        movida = ''
-        while dl.weekday() >= 5:
-            dl += timedelta(days=1); movida = ' (caía no fim de semana)'
-        if dl < hoje:
-            return {"erro": "A data já passou."}
+        dl, movida = None, ''
+        if tem_data:
+            try:
+                if a.get('data'):
+                    dl = datetime.strptime(str(a['data'])[:10], '%Y-%m-%d').date()
+                else:
+                    dl = hoje + timedelta(days=int(a['dias']))
+            except Exception:
+                return {"erro": "Data inválida."}
+            while dl.weekday() >= 5:
+                dl += timedelta(days=1); movida = ' (caía no fim de semana)'
+            if dl < hoje:
+                return {"erro": "A data já passou."}
+        dprot = None
+        if protoc:
+            try:
+                dprot = datetime.strptime(str(a.get('data_protocolo') or '')[:10], '%Y-%m-%d').date()
+            except Exception:
+                dprot = hoje
         try:
             atual_br = datetime.strptime(str(x.get('data'))[:10], '%Y-%m-%d').strftime('%d/%m/%Y')
         except Exception:
             atual_br = str(x.get('data') or '')
         resumo = {"agenda_id": x.get('id'), "cliente": x.get('cliente_nome') or '', "tipo": x.get('tipo') or '', "processo": x.get('processo') or '',
-                  "os": x.get('os_numero') or '', "de": atual_br, "para": dl.strftime('%d/%m/%Y') + movida, "nota": nota[:300]}
+                  "os": x.get('os_numero') or '', "os_bitdesp": str(x.get('os') or '').strip(),
+                  "de": atual_br, "para": (dl.strftime('%d/%m/%Y') + movida) if dl else '', "nota": nota[:300],
+                  "protocolo": protoc, "protocolo_atual": x.get('protocolo') or '',
+                  "data_protocolo": dprot.strftime('%d/%m/%Y') if dprot else '', "numero_processo": nproc}
         pid = uuid.uuid4().hex[:16]
         with db(commit=True) as cur:
             cur.execute("INSERT INTO alfa_propostas (id, user_id, tipo, dados, resumo) VALUES (%s,%s,'remarcar_processo',%s,%s)",
-                        (pid, str(session.get('user_id')), json.dumps({"id": x.get('id'), "data": dl.isoformat(), "nota": nota[:300]}, ensure_ascii=False),
+                        (pid, str(session.get('user_id')), json.dumps({"id": x.get('id'), "data": dl.isoformat() if dl else '', "nota": nota[:300], "protocolo": protoc,
+                                                                       "data_protocolo": dprot.isoformat() if dprot else '', "processo": nproc}, ensure_ascii=False),
                          json.dumps(resumo, ensure_ascii=False)))
         PROPOSTAS_TURNO.append({"id": pid, "tipo": "remarcar_processo", "resumo": resumo})
         return {"ok": True, "proposta_id": pid, "resumo": resumo,
-                "aviso": "AINDA NÃO FOI REMARCADO. Aparece um cartão com Confirmar. Diga em 1 linha: processo, de qual data para qual, e peça para confirmar."}
+                "aviso": "AINDA NÃO FOI GRAVADO. Aparece um cartão com Confirmar. Diga em 1 linha o que vai mudar no processo e peça para confirmar."}
 
     def _preparar_pendencia(a):
         num = int(a.get('numero') or 0)
@@ -762,7 +777,24 @@ def registrar(app, db, login_required):
             return {"erro": "Não encontrado."}
         if r.status_code >= 400 or dados is None:
             return {"erro": (dados or {}).get("erro") if isinstance(dados, dict) else "falha %s" % r.status_code}
+        if nome in ('agenda_hoje', 'agenda_periodo', 'buscar_processo'):
+            dados = _marca_bitdesp(dados)
         return _enxuga(dados, LIMITE_LISTA.get(nome, 25))
+
+    def _marca_bitdesp(x):
+        """No módulo Recursos o campo 'os' é a OS ANTIGA do BitDesp (não existe neste sistema)."""
+        if isinstance(x, list):
+            return [_marca_bitdesp(i) for i in x]
+        if isinstance(x, dict):
+            out = {}
+            for k, v in x.items():
+                if k == 'os' and isinstance(v, (str, int)) and not isinstance(v, bool):
+                    if str(v).strip():
+                        out['os_bitdesp_antiga'] = 'BitDesp ' + str(v).strip()
+                else:
+                    out[k] = _marca_bitdesp(v)
+            return out
+        return x
 
     def _sistema():
         agora = datetime.now(_TZ)
@@ -790,6 +822,9 @@ def registrar(app, db, login_required):
                 "- Se o lembrete é sobre um PROCESSO DE RECURSO (multa, suspensão, cassação, judicial, 'em recursos', 'ver se gerou suspensão', 'olhar andamento') "
                 "e o cliente tem processo no módulo Recursos, use remarcar_processo (muda a data do lembrete do próprio processo + nota). "
                 "NÃO crie pendência de OS nesse caso. Se tiver mais de um processo do cliente, pergunte qual.\n"
+                "- No módulo Recursos, 'os_bitdesp_antiga' é a OS do sistema ANTIGO (BitDesp): ela NÃO existe aqui. Escreva sempre 'BitDesp 32035' (nunca 'OS 32035'), "
+                "não tente abrir nem anotar nela; mexa no PROCESSO com remarcar_processo. Só é OS deste sistema o campo os_numero.\n"
+                "- Protocolo / nº do processo de um processo de recurso → remarcar_processo com 'protocolo' (e/ou 'numero_processo'), sem mudar a data se não pediram.\n"
                 "- LEMBRETE e PENDÊNCIA são a MESMA COISA. 'Coloca um lembrete', 'me lembra', 'verificar daqui X dias', 'cria pendência' numa OS → use criar_pendencia "
                 "(com 'dias' quando disserem 'daqui X dias', ou 'data'; sem data o sistema põe 3 dias úteis). Se não souber qual OS, pergunte (ou use a OS de que estavam falando). "
                 "Nunca diga que não consegue criar lembrete. Lembrete de PROCESSO de recurso/suspensão fica no módulo Recursos (preparar_processo).\n"
@@ -938,14 +973,23 @@ def registrar(app, db, login_required):
                 if st != 200:
                     raise ValueError(x.get('erro') or 'processo não encontrado')
                 quem = (session.get('user_nome') or '').split(' ')[0].upper()
-                linha = datetime.now(_TZ).strftime('%d/%m/%Y') + (' (' + quem + ')' if quem else '') + ': ' + d['nota']
-                obs = (x.get('obs') or '').strip()
-                obs = (obs + '\n' + linha) if obs else linha
-                dl = datetime.strptime(d['data'], '%Y-%m-%d').date()
+                corpo = {}
+                if d.get('nota'):
+                    linha = datetime.now(_TZ).strftime('%d/%m/%Y') + (' (' + quem + ')' if quem else '') + ': ' + d['nota']
+                    obs = (x.get('obs') or '').strip()
+                    corpo['obs'] = (obs + '\n' + linha) if obs else linha
+                if d.get('protocolo'):
+                    corpo['protocolo'] = d['protocolo']
+                    corpo['data_protocolo'] = d.get('data_protocolo') or datetime.now(_TZ).date().isoformat()
+                if d.get('processo'):
+                    corpo['processo'] = d['processo']
+                dl = datetime.strptime(d['data'], '%Y-%m-%d').date() if d.get('data') else None
                 st, j, tent = 0, {}, 0
                 while tent < 8:
-                    st, j = _interno('PUT', '/api/agenda/%d' % int(d['id']), corpo={"data": dl.isoformat(), "obs": obs})
-                    if st == 200 or 'dia útil' not in str(j.get('erro') or ''):
+                    if dl:
+                        corpo['data'] = dl.isoformat()
+                    st, j = _interno('PUT', '/api/agenda/%d' % int(d['id']), corpo=corpo)
+                    if st == 200 or not dl or 'dia útil' not in str(j.get('erro') or ''):
                         break
                     dl += timedelta(days=1); tent += 1      # feriado → próximo dia útil
                 if st != 200:
@@ -955,8 +999,8 @@ def registrar(app, db, login_required):
                     cur.execute("UPDATE alfa_propostas SET status='pendente', resultado=%s WHERE id=%s", ("erro: %s" % e, pid))
                 return jsonify({"erro": "Não remarquei: %s" % e}), 400
             with db(commit=True) as cur:
-                cur.execute("UPDATE alfa_propostas SET status='feita', resultado=%s WHERE id=%s", (dl.isoformat(), pid))
-            return jsonify({"ok": True, "data": dl.strftime('%d/%m/%Y')})
+                cur.execute("UPDATE alfa_propostas SET status='feita', resultado=%s WHERE id=%s", (dl.isoformat() if dl else 'ok', pid))
+            return jsonify({"ok": True, "data": dl.strftime('%d/%m/%Y') if dl else ''})
         if p['tipo'] == 'criar_pendencia':
             st, j = _interno('POST', '/api/os/%d/pendencias' % int(d['numero']),
                              corpo={"descricao": d['descricao'], "limite": d['limite'], "responsavel": d['responsavel']})
