@@ -80,6 +80,15 @@ FERRAMENTAS = [
     {"name": "ver_os",
      "description": "Detalhe completo de UMA Ordem de Serviço pelo número: cliente, veículo, itens, recebimentos, repasses, pendências, ocorrências, nota fiscal.",
      "input_schema": {"type": "object", "properties": {"numero": {"type": "integer"}}, "required": ["numero"]}},
+    {"name": "anotar_os",
+     "description": "PREPARA uma anotação numa OS existente (ex.: registrar protocolo, número de processo, recado). "
+                    "campo 'obs' = observação interna da OS (o texto é ACRESCENTADO, nada do que já existe é apagado); "
+                    "campo 'protocolo' = campo Protocolo da OS. Aparece um cartão com Confirmar; só grava quando a pessoa confirmar.",
+     "input_schema": {"type": "object", "properties": {
+         "numero": {"type": "integer", "description": "número da OS"},
+         "texto": {"type": "string", "description": "o que anotar, exatamente como a pessoa pediu"},
+         "campo": {"type": "string", "enum": ["obs", "protocolo"], "description": "padrão: obs"}},
+         "required": ["numero", "texto"]}},
     {"name": "aguardando_baixa",
      "description": "Recebimentos que funcionários informaram e ainda esperam a baixa (conferência) do responsável.",
      "input_schema": {"type": "object", "properties": {}}},
@@ -483,6 +492,30 @@ def registrar(app, db, login_required):
         return {"ok": True, "proposta_id": pid, "resumo": resumo,
                 "aviso": "AINDA NÃO FOI CRIADO. Aparece um cartão com Confirmar. Diga em 1-2 linhas o que preparou e peça para conferir e confirmar."}
 
+    def _preparar_anotacao(a):
+        num = int(a.get('numero') or 0)
+        texto = re.sub(r'\s+', ' ', str(a.get('texto') or '')).strip()
+        campo = a.get('campo') if a.get('campo') in ('obs', 'protocolo') else 'obs'
+        if not num or not texto:
+            return {"erro": "Diga o número da OS e o que anotar."}
+        st, j = _interno('GET', '/api/os/%d' % num)
+        if st == 404:
+            return {"erro": "OS %d não encontrada." % num}
+        if st != 200:
+            return {"erro": j.get('erro') or 'Não consegui abrir a OS.'}
+        o = j.get('os') or {}
+        atual = (o.get(campo) or '').strip()
+        resumo = {"numero": num, "cliente": (j.get('cliente') or {}).get('nome') or '', "placa": (j.get('veiculo') or {}).get('placa') or '',
+                  "campo": campo, "texto": texto[:500], "atual": atual[-300:]}
+        pid = uuid.uuid4().hex[:16]
+        with db(commit=True) as cur:
+            cur.execute("INSERT INTO alfa_propostas (id, user_id, tipo, dados, resumo) VALUES (%s,%s,'anotar_os',%s,%s)",
+                        (pid, str(session.get('user_id')), json.dumps({"numero": num, "campo": campo, "texto": texto[:500]}, ensure_ascii=False),
+                         json.dumps(resumo, ensure_ascii=False)))
+        PROPOSTAS_TURNO.append({"id": pid, "tipo": "anotar_os", "resumo": resumo})
+        return {"ok": True, "proposta_id": pid, "resumo": resumo,
+                "aviso": "AINDA NÃO FOI GRAVADO. Aparece um cartão com Confirmar. Diga em 1 linha o que vai anotar e em qual OS, e peça para confirmar."}
+
     def _extrato(de, ate):
         st, e = _interno('GET', '/api/fin/extrato', {"de": de, "ate": ate})
         if st == 403:
@@ -566,6 +599,11 @@ def registrar(app, db, login_required):
                                         "resumo": {k: res[k] for k in ("periodo", "entradas", "saidas", "saldo", "por_forma", "por_conta",
                                                                        "recebido_por_funcionario", "aguardando_baixa", "qtd_lancamentos")}})
             return res
+        if nome == 'anotar_os':
+            try:
+                return _preparar_anotacao(args or {})
+            except Exception as e:
+                return {"erro": "Não consegui preparar: %s" % e}
         if nome == 'preparar_processo':
             try:
                 return _preparar_processo(args or {})
@@ -623,6 +661,8 @@ def registrar(app, db, login_required):
                 "Nunca diga que a OS foi criada — diga que está pronta para conferir. Para preparar: 1) busque o cliente pelo CPF ou nome; "
                 "2) veja a tabela de serviços; 3) se faltar algo essencial (CPF ou nome do cliente novo, qual serviço), PERGUNTE antes — no máximo 2 perguntas curtas por vez. "
                 "Placa, CPF e celular são opcionais; não invente.\n"
+                "- Para registrar algo numa OS que já existe (protocolo, nº de processo, recado, observação), use anotar_os: busque a OS (pelo nome/placa/número), "
+                "e prepare a anotação; campo 'obs' por padrão (acrescenta, não apaga nada); 'protocolo' só se pedirem o campo protocolo. Se achar mais de uma OS do cliente, pergunte qual.\n"
                 "- Fora isso você SÓ CONSULTA: não altera, não apaga e não dá baixa em nada. Se pedirem outra ação, "
                 "diga onde fazer no sistema (ex.: 'abra a OS 40029 → Recebimentos → Receber').\n"
                 "- Cite o número da OS sempre que falar de uma OS.\n"
@@ -760,6 +800,28 @@ def registrar(app, db, login_required):
                 return jsonify({"ok": True, "cancelada": True})
             cur.execute("UPDATE alfa_propostas SET status='executando' WHERE id=%s", (pid,))
         d = json.loads(p['dados'])
+        if p['tipo'] == 'anotar_os':
+            try:
+                st, j = _interno('GET', '/api/os/%d' % int(d['numero']))
+                if st != 200:
+                    raise ValueError(j.get('erro') or 'OS não encontrada')
+                atual = ((j.get('os') or {}).get(d['campo']) or '').strip()
+                if d['campo'] == 'obs':
+                    quem = (session.get('user_nome') or '').split(' ')[0].upper()
+                    linha = datetime.now(_TZ).strftime('%d/%m/%Y') + (' (' + quem + ')' if quem else '') + ': ' + d['texto']
+                    novo = (atual + '\n' + linha) if atual else linha
+                else:
+                    novo = (atual + ' / ' + d['texto']) if atual and d['texto'] not in atual else (atual or d['texto'])
+                st, j = _interno('PUT', '/api/os/%d' % int(d['numero']), corpo={d['campo']: novo})
+                if st != 200:
+                    raise ValueError(j.get('erro') or 'falha ao gravar')
+            except Exception as e:
+                with db(commit=True) as cur:
+                    cur.execute("UPDATE alfa_propostas SET status='pendente', resultado=%s WHERE id=%s", ("erro: %s" % e, pid))
+                return jsonify({"erro": "Não gravei: %s" % e}), 400
+            with db(commit=True) as cur:
+                cur.execute("UPDATE alfa_propostas SET status='feita', resultado=%s WHERE id=%s", (str(d['numero']), pid))
+            return jsonify({"ok": True, "numero": int(d['numero'])})
         if p['tipo'] == 'criar_processo':
             try:
                 if d.get('novo_cliente'):        # cadastra o cliente novo (com nascimento da Receita) antes; o processo acha pelo CPF

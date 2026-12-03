@@ -4618,7 +4618,7 @@ setInterval(carregarHist,300000);
   <div id="alfa-msgs"></div>
   <div class="alfa-pe"><textarea id="alfa-in" rows="1" placeholder="Pergunte ao Alfa…" onkeydown="alfaTecla(event)" oninput="this.style.height='auto';this.style.height=Math.min(this.scrollHeight,110)+'px'"></textarea>
     <button id="alfa-mic" onclick="alfaMic()" title="Falar">🎤</button><button id="alfa-env" onclick="alfaEnviar()" title="Enviar">➤</button></div>
-  <div class="alfa-rod">O Alfa consulta e prepara OS — só cria quando você clica em Confirmar.</div>
+  <div class="alfa-rod">O Alfa consulta, prepara OS e anota — só grava quando você clica em Confirmar.</div>
 </div>
 <script>
 var ALFA={hist:[],ocupado:false,rec:null};
@@ -4728,6 +4728,17 @@ function alfaCard(p,mi,pi){
   if(p.tipo==='devedores') return alfaCardDev(p);
   if(p.tipo==='fechamento') return alfaCardFech(p);
   if(p.tipo==='criar_processo') return alfaCardProc(p,mi,pi);
+  if(p.tipo==='anotar_os'){
+    var a=p.resumo||{}, k='<div class="alfa-card"><h5>📝 ANOTAR NA OS '+a.numero+' — CONFIRA</h5>';
+    k+=alfaLin('Cliente',alfaEsc(a.cliente||''))+alfaLin('Placa',alfaEsc(a.placa||''))+alfaLin('Campo',a.campo==='protocolo'?'Protocolo':'Observação (acrescenta)');
+    if(a.atual) k+='<div style="font-size:11px;color:var(--mut);margin:4px 0;white-space:pre-wrap">Já tem: '+alfaEsc(a.atual)+'</div>';
+    k+='<div class="tot"><span>Anotar</span><span style="text-align:right">'+alfaEsc(a.texto||'')+'</span></div>';
+    if(p.estado==='feita') k+='<div class="est" style="color:var(--acc)">✓ Gravado na <a class="alfa-os" onclick="alfaIrOS('+a.numero+')">OS '+a.numero+'</a></div>';
+    else if(p.estado==='cancelada') k+='<div class="est" style="color:var(--mut)">✕ Cancelado</div>';
+    else k+=(p.erro?'<div class="est" style="color:#ff8a95">'+alfaEsc(p.erro)+'</div>':'')+
+      '<div class="bts"><button class="no" onclick="alfaProp('+mi+','+pi+',\'cancelar\',this)">Cancelar</button><button class="ok" onclick="alfaProp('+mi+','+pi+',\'confirmar\',this)">✓ Confirmar e gravar</button></div>';
+    return k+'</div>';
+  }
   var r=p.resumo||{}, h='<div class="alfa-card"><h5>📋 '+alfaEsc((r.tipo||'').toUpperCase())+' — CONFIRA</h5>';
   h+='<div class="lin"><span>Cliente</span><b>'+alfaEsc(r.cliente||'')+(r.cliente_novo?'<span class="novo">NOVO</span>':'')+'</b></div>';
   if(r.cliente_cpf) h+='<div class="lin"><span>CPF/CNPJ</span><span>'+alfaEsc(r.cliente_cpf)+(r.cliente_nasc?' · nasc. '+alfaEsc(r.cliente_nasc):'')+'</span></div>';
@@ -4763,7 +4774,7 @@ function alfaEnviar(){
   i.value=''; i.style.height='auto';
   ALFA.hist.push({papel:'user',texto:t}); ALFA.ocupado=true; alfaRender();
   fetch('/api/alfa/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mensagens:ALFA.hist.filter(function(m){ return !m.erro; }).map(function(m){
-     var t=m.texto||''; (m.propostas||[]).filter(function(p){ return p.tipo!=='fechamento'&&p.tipo!=='devedores'; }).forEach(function(p){ t+='\n[cartão '+((p.resumo||{}).tipo||(p.resumo||{}).tipo_proc||'OS')+' para '+((p.resumo||{}).cliente||'')+': '+(p.estado==='feita'?'CONFIRMADO, criada OS '+p.numero:p.estado==='cancelada'?'cancelado pela pessoa':'ainda aguardando o Confirmar')+']'; });
+     var t=m.texto||''; (m.propostas||[]).filter(function(p){ return p.tipo!=='fechamento'&&p.tipo!=='devedores'; }).forEach(function(p){ t+='\n[cartão '+(p.tipo==='anotar_os'?'anotação na OS '+(p.resumo||{}).numero:((p.resumo||{}).tipo||(p.resumo||{}).tipo_proc||'OS'))+' para '+((p.resumo||{}).cliente||'')+': '+(p.estado==='feita'?'CONFIRMADO, criada OS '+p.numero:p.estado==='cancelada'?'cancelado pela pessoa':'ainda aguardando o Confirmar')+']'; });
      return {papel:m.papel,texto:t}; })})})
    .then(function(r){ return r.json().then(function(j){ return {ok:r.ok,j:j}; }); })
    .then(function(x){ ALFA.ocupado=false;
