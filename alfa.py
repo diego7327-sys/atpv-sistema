@@ -89,6 +89,16 @@ FERRAMENTAS = [
          "texto": {"type": "string", "description": "o que anotar, exatamente como a pessoa pediu"},
          "campo": {"type": "string", "enum": ["obs", "protocolo"], "description": "padrão: obs"}},
          "required": ["numero", "texto"]}},
+    {"name": "criar_pendencia",
+     "description": "PREPARA uma pendência (= lembrete) numa OS existente, com data para lembrar. "
+                    "Lembrete, pendência, 'me lembra', 'verificar daqui X dias' = a mesma coisa. Aparece um cartão com Confirmar.",
+     "input_schema": {"type": "object", "properties": {
+         "numero": {"type": "integer", "description": "número da OS"},
+         "descricao": {"type": "string", "description": "o que fazer/verificar, curto, em maiúsculas"},
+         "data": {"type": "string", "description": "data do lembrete AAAA-MM-DD (se a pessoa deu a data)"},
+         "dias": {"type": "integer", "description": "daqui a quantos dias (se a pessoa disse 'daqui X dias')"},
+         "responsavel": {"type": "string", "description": "nome de quem deve fazer, se disserem (padrão: quem pediu)"}},
+         "required": ["numero", "descricao"]}},
     {"name": "aguardando_baixa",
      "description": "Recebimentos que funcionários informaram e ainda esperam a baixa (conferência) do responsável.",
      "input_schema": {"type": "object", "properties": {}}},
@@ -516,6 +526,50 @@ def registrar(app, db, login_required):
         return {"ok": True, "proposta_id": pid, "resumo": resumo,
                 "aviso": "AINDA NÃO FOI GRAVADO. Aparece um cartão com Confirmar. Diga em 1 linha o que vai anotar e em qual OS, e peça para confirmar."}
 
+    def _preparar_pendencia(a):
+        num = int(a.get('numero') or 0)
+        desc = re.sub(r'\s+', ' ', str(a.get('descricao') or '')).strip().upper()
+        if not num or not desc:
+            return {"erro": "Diga o número da OS e o que é para lembrar."}
+        st, j = _interno('GET', '/api/os/%d' % num)
+        if st == 404:
+            return {"erro": "OS %d não encontrada." % num}
+        if st != 200:
+            return {"erro": j.get('erro') or 'Não consegui abrir a OS.'}
+        hoje = datetime.now(_TZ).date()
+        auto = False
+        try:
+            if a.get('data'):
+                dl = datetime.strptime(str(a['data'])[:10], '%Y-%m-%d').date()
+            elif a.get('dias'):
+                dl = hoje + timedelta(days=int(a['dias']))
+            else:
+                raise ValueError
+        except Exception:
+            dl, n, auto = hoje, 0, True
+            while n < 3:
+                dl += timedelta(days=1)
+                if dl.weekday() < 5:
+                    n += 1
+        movida = ''
+        while dl.weekday() >= 5:          # caiu no fim de semana → próxima segunda
+            dl += timedelta(days=1); movida = ' (caía no fim de semana)'
+        if dl < hoje:
+            return {"erro": "A data do lembrete já passou."}
+        resp = re.sub(r'\s+', ' ', str(a.get('responsavel') or '')).strip().upper() or (session.get('user_nome') or '').upper()
+        resumo = {"numero": num, "cliente": (j.get('cliente') or {}).get('nome') or '', "placa": (j.get('veiculo') or {}).get('placa') or '',
+                  "descricao": desc[:300], "data": dl.strftime('%d/%m/%Y') + (' (automático: 3 dias úteis)' if auto else movida),
+                  "responsavel": resp}
+        pid = uuid.uuid4().hex[:16]
+        with db(commit=True) as cur:
+            cur.execute("INSERT INTO alfa_propostas (id, user_id, tipo, dados, resumo) VALUES (%s,%s,'criar_pendencia',%s,%s)",
+                        (pid, str(session.get('user_id')), json.dumps({"numero": num, "descricao": desc[:300], "limite": dl.isoformat(),
+                                                                       "responsavel": resp}, ensure_ascii=False),
+                         json.dumps(resumo, ensure_ascii=False)))
+        PROPOSTAS_TURNO.append({"id": pid, "tipo": "criar_pendencia", "resumo": resumo})
+        return {"ok": True, "proposta_id": pid, "resumo": resumo,
+                "aviso": "AINDA NÃO FOI CRIADA. Aparece um cartão com Confirmar. Diga em 1 linha a pendência, a data e a OS, e peça para confirmar."}
+
     def _extrato(de, ate):
         st, e = _interno('GET', '/api/fin/extrato', {"de": de, "ate": ate})
         if st == 403:
@@ -599,6 +653,11 @@ def registrar(app, db, login_required):
                                         "resumo": {k: res[k] for k in ("periodo", "entradas", "saidas", "saldo", "por_forma", "por_conta",
                                                                        "recebido_por_funcionario", "aguardando_baixa", "qtd_lancamentos")}})
             return res
+        if nome == 'criar_pendencia':
+            try:
+                return _preparar_pendencia(args or {})
+            except Exception as e:
+                return {"erro": "Não consegui preparar: %s" % e}
         if nome == 'anotar_os':
             try:
                 return _preparar_anotacao(args or {})
@@ -661,6 +720,9 @@ def registrar(app, db, login_required):
                 "Nunca diga que a OS foi criada — diga que está pronta para conferir. Para preparar: 1) busque o cliente pelo CPF ou nome; "
                 "2) veja a tabela de serviços; 3) se faltar algo essencial (CPF ou nome do cliente novo, qual serviço), PERGUNTE antes — no máximo 2 perguntas curtas por vez. "
                 "Placa, CPF e celular são opcionais; não invente.\n"
+                "- LEMBRETE e PENDÊNCIA são a MESMA COISA. 'Coloca um lembrete', 'me lembra', 'verificar daqui X dias', 'cria pendência' numa OS → use criar_pendencia "
+                "(com 'dias' quando disserem 'daqui X dias', ou 'data'; sem data o sistema põe 3 dias úteis). Se não souber qual OS, pergunte (ou use a OS de que estavam falando). "
+                "Nunca diga que não consegue criar lembrete. Lembrete de PROCESSO de recurso/suspensão fica no módulo Recursos (preparar_processo).\n"
                 "- Para registrar algo numa OS que já existe (protocolo, nº de processo, recado, observação), use anotar_os: busque a OS (pelo nome/placa/número), "
                 "e prepare a anotação; campo 'obs' por padrão (acrescenta, não apaga nada); 'protocolo' só se pedirem o campo protocolo. Se achar mais de uma OS do cliente, pergunte qual.\n"
                 "- Fora isso você SÓ CONSULTA: não altera, não apaga e não dá baixa em nada. Se pedirem outra ação, "
@@ -800,6 +862,16 @@ def registrar(app, db, login_required):
                 return jsonify({"ok": True, "cancelada": True})
             cur.execute("UPDATE alfa_propostas SET status='executando' WHERE id=%s", (pid,))
         d = json.loads(p['dados'])
+        if p['tipo'] == 'criar_pendencia':
+            st, j = _interno('POST', '/api/os/%d/pendencias' % int(d['numero']),
+                             corpo={"descricao": d['descricao'], "limite": d['limite'], "responsavel": d['responsavel']})
+            if st != 200:
+                with db(commit=True) as cur:
+                    cur.execute("UPDATE alfa_propostas SET status='pendente', resultado=%s WHERE id=%s", ("erro: %s" % j.get('erro'), pid))
+                return jsonify({"erro": "Não criei: %s" % (j.get('erro') or 'falha')}), 400
+            with db(commit=True) as cur:
+                cur.execute("UPDATE alfa_propostas SET status='feita', resultado=%s WHERE id=%s", (str(d['numero']), pid))
+            return jsonify({"ok": True, "numero": int(d['numero'])})
         if p['tipo'] == 'anotar_os':
             try:
                 st, j = _interno('GET', '/api/os/%d' % int(d['numero']))
