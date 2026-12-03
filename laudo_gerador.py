@@ -489,10 +489,20 @@ def montar_html(dados, fotos, sit=None):
     props = sit.get("proprietarios") or []
     prop_html = ""
     if props:
-        prop_html = ('<table class="bases"><tbody><tr><td><b>#</b></td><td><b>Tipo</b></td><td><b>UF</b></td><td><b>Período</b></td></tr>' +
-                     "".join(f'<tr><td>{i}º</td><td>{html.escape(p.get("tipo",""))}</td><td>{html.escape(p.get("uf",""))}</td>'
-                             f'<td>{html.escape(p.get("periodo",""))}</td></tr>' for i, p in enumerate(props, 1)) + "</tbody></table>"
-                     f'<div class="obs">{len(props)} proprietário(s) registrado(s). Nomes e documentos omitidos (LGPD).</div>')
+        def _lin(i, p):
+            if p.get("nome") or p.get("data"):
+                return (f'<tr><td>{i}º</td><td><b>{html.escape(p.get("nome",""))}</b><br><span class="ni">{html.escape(p.get("tipo",""))}'
+                        f'{" · " + html.escape(p.get("documento","")) if p.get("documento") else ""}</span></td>'
+                        f'<td>{html.escape(p.get("municipio",""))}{" - " if p.get("municipio") and p.get("uf") else ""}{html.escape(p.get("uf",""))}</td>'
+                        f'<td>{html.escape(p.get("data","") or p.get("periodo",""))}</td></tr>')
+            return (f'<tr><td>{i}º</td><td>{html.escape(p.get("tipo",""))}</td><td>{html.escape(p.get("uf",""))}</td>'
+                    f'<td>{html.escape(p.get("periodo",""))}</td></tr>')
+        prop_html = ('<table class="bases"><tbody><tr><td><b>#</b></td><td><b>Proprietário</b></td><td><b>Município / UF</b></td>'
+                     '<td><b>Transferência</b></td></tr>' + "".join(_lin(i, p) for i, p in enumerate(props, 1)) + "</tbody></table>"
+                     f'<div class="obs">{len(props)} registro(s) de transferência encontrados, do mais recente para o mais antigo. '
+                     'Documentos de pessoa física vêm mascarados pela própria base.</div>')
+    elif pacote == "premium":
+        prop_html = '<div class="vazio">Nenhum registro de transferência encontrado na base consultada.</div>'
 
     # ---- serviços + validação ----
     ajuda_html = ('<div class="ajuda"><div class="aj-t">Precisa de ajuda com este veículo?</div>'

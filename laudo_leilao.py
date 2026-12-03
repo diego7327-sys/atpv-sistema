@@ -32,7 +32,7 @@ import laudo_gerador as G
 
 APIBRASIL_URL = "https://gateway.apibrasil.io/api/v2/consulta/veiculos/credits"
 APIFULL_URL = "https://api.apifull.com.br/api/"
-PACOTES_ATIVOS = {"simples", "compra_segura"}
+PACOTES_ATIVOS = {"simples", "compra_segura", "premium"}
 PLACA_RE = re.compile(r"^[A-Z]{3}[0-9][A-Z0-9][0-9]{2}$")
 
 SCHEMA = """
@@ -255,6 +255,32 @@ def _fipe_de(j):
     return fipe
 
 
+# ───────────────────────── APIBrasil: histórico de proprietários (Premium) ─────────────────────────
+def consultar_historico(placa, teste):
+    token = os.environ.get("APIBRASIL_TOKEN", "").strip()
+    if not token:
+        raise RuntimeError("APIBRASIL_TOKEN não configurado no Render")
+    j = _post_json(APIBRASIL_URL, {"tipo": "historico-proprietarios", "placa": placa, "homolog": bool(teste)}, token)
+    if j.get("error") or int(j.get("status_code") or 0) != 200:
+        raise RuntimeError("Histórico de proprietários: " + _s(j.get("message") or "erro")[:200] + " — laudo NÃO emitido.")
+    return j
+
+
+def converter_historico(j):
+    d = (j or {}).get("data") or (j or {}).get("dados") or {}
+    regs = d.get("registros") if isinstance(d, dict) else None
+    out = []
+    for r in regs or []:
+        if not isinstance(r, dict):
+            continue
+        tp = _s(r.get("tp_doc")).upper()
+        out.append({"nome": _t(r.get("nome_razao")), "documento": _s(r.get("documento")),
+                    "tipo": "Pessoa jurídica" if tp in ("J", "CNPJ") else "Pessoa física" if tp in ("F", "CPF") else "",
+                    "municipio": _t(r.get("municipio")), "uf": _s(r.get("uf")),
+                    "data": _s(r.get("data_transferencia")), "ano": _s(r.get("ano"))})
+    return out
+
+
 # ───────────────────────── API Full: situação do veículo (Compra Segura) ─────────────────────────
 # link -> (campo, preço) ; todas precisam responder "sucesso", senão o laudo NÃO sai
 CONSULTAS_SITUACAO = {
@@ -464,6 +490,15 @@ def registrar(app, db, login_required):
                         custo += sum(p for _, p in CONSULTAS_SITUACAO.values())
                     bruto["situacao_apifull"] = raws
                     sit.update(converter_situacao(raws, bases[1]["temRegistro"]))
+            if pacote == "premium":
+                if reuso:
+                    jh = reuso.get("historico")
+                else:
+                    jh = consultar_historico(placa, teste)
+                    if not teste:
+                        custo += float(_valor_brl(jh.get("valor_consulta")) or 5.0)
+                bruto["historico_apibrasil"] = jh
+                sit["proprietarios"] = converter_historico(jh)
             doc = G.montar_html(dados, fotos if pacote == "premium" else [], sit)
             tem_leilao = dados["dados"]["retorno"]["leilao"]["existeRegistro"]
             tem_sin = bases[1]["temRegistro"]
@@ -608,7 +643,8 @@ def registrar(app, db, login_required):
             return json.loads(txt), r["placa"]
         base, placa = bruto_de(b["laudo_id"])
         reuso = {"leilao": base["leilao_apibrasil"], "fipe": base.get("fipe_apifull"),
-                 "situacao": {link: bruto_de(i)[0] for link, i in (b.get("consultas") or {}).items()}}
+                 "situacao": {link: bruto_de(i)[0] for link, i in (b.get("consultas") or {}).items()},
+                 "historico": bruto_de(b["historico_id"])[0] if b.get("historico_id") else None}
         if set(reuso["situacao"]) != set(CONSULTAS_SITUACAO):
             return jsonify(ok=False, erro="faltam consultas"), 400
         with db(commit=True) as cur:
