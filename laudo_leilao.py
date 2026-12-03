@@ -451,6 +451,25 @@ def converter_situacao(raws, tem_sinistro):
     }
 
 
+def _so_admin(itens, admin, conta):
+    """Quem fez a consulta: só o admin vê."""
+    if not admin:
+        for i in itens:
+            i.pop("usuario", None)
+    return itens
+
+
+def _por_usuario(itens, conta):
+    out = {}
+    for i in itens:
+        u = i.get("usuario") or "—"
+        d = out.setdefault(u, {"qtd": 0, "custo": 0.0})
+        if conta(i):
+            d["qtd"] += 1
+            d["custo"] = round(d["custo"] + (_valor_brl(i.get("custo")) or 0), 2)
+    return out
+
+
 # ───────────────────────── registro das rotas ─────────────────────────
 def registrar(app, db, login_required):
     with db(commit=True) as cur:
@@ -575,8 +594,12 @@ def registrar(app, db, login_required):
         dia = _s(request.args.get("dia"))[:10]
         mes = _s(request.args.get("mes"))[:7]
         placa = re.sub(r"[^A-Z0-9]", "", _s(request.args.get("placa")).upper())
+        admin = session.get("perfil") == "admin"
+        func = _s(request.args.get("usuario")) if admin else ""
         cond, par = ["pacote NOT LIKE 'api:%%'"], []
-        if not (dia or mes or placa):
+        if func:
+            cond.append("usuario = %s"); par.append(func)
+        if not (dia or mes or placa or func):
             dia = _agora().strftime("%Y-%m-%d")
         if re.fullmatch(r"\d{4}-\d{2}-\d{2}", dia):
             cond.append("criado LIKE %s"); par.append(dia + "%")
@@ -589,7 +612,9 @@ def registrar(app, db, login_required):
                             FROM laudos_leilao WHERE {' AND '.join(cond)} ORDER BY id DESC LIMIT 500""", par)
             itens = [dict(r) for r in cur.fetchall()]
         total = sum(_valor_brl(i["custo"]) or 0 for i in itens if i["status"] == "ok" and not i["teste"])
-        return jsonify(ok=True, itens=itens, total_custo=round(total, 2))
+        return jsonify(ok=True, itens=_so_admin(itens, admin, lambda i: i["status"] == "ok" and not i["teste"]),
+                       total_custo=round(total, 2), admin=admin,
+                       por_usuario=_por_usuario(itens, lambda i: i["status"] == "ok" and not i["teste"]) if admin else None)
 
     BARRA = """<style>
 *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
@@ -653,6 +678,21 @@ def registrar(app, db, login_required):
             id_ = cur.fetchone()["id"]
         threading.Thread(target=_teste_api, args=(id_, link, placa), daemon=True).start()
         return jsonify(ok=True, id=id_)
+
+    @app.route("/api/consultas/funcionarios", methods=["GET"])
+    @login_required
+    def consultas_funcionarios():
+        if session.get("perfil") != "admin":
+            return jsonify(ok=False, erro="só admin"), 403
+        nomes = set()
+        for t in ("laudos_leilao", "emissoes_doc"):
+            try:
+                with db() as cur:
+                    cur.execute(f"SELECT DISTINCT usuario FROM {t} WHERE usuario <> ''")
+                    nomes.update(r["usuario"] for r in cur.fetchall())
+            except Exception:
+                pass
+        return jsonify(ok=True, funcionarios=sorted(nomes))
 
     @app.route("/api/laudo-leilao/remontar", methods=["POST"])
     @login_required

@@ -24,7 +24,7 @@ from datetime import timedelta
 
 from flask import jsonify, request, session, Response
 
-from laudo_leilao import _agora, _post_json, _s, _valor_brl, PLACA_RE
+from laudo_leilao import _agora, _post_json, _s, _valor_brl, PLACA_RE, _so_admin, _por_usuario
 
 APIFULL_URL = "https://api.apifull.com.br/api/"
 APIBRASIL_URL = "https://gateway.apibrasil.io/api/v2/consulta/veiculos/credits"
@@ -270,8 +270,12 @@ def registrar(app, db, login_required):
         dia = _s(request.args.get("dia"))[:10]
         mes = _s(request.args.get("mes"))[:7]
         placa = re.sub(r"[^A-Z0-9]", "", _s(request.args.get("placa")).upper())
+        admin = session.get("perfil") == "admin"
+        func = _s(request.args.get("usuario")) if admin else ""
         cond, par = ["1=1"], []
-        if not (dia or mes or placa):
+        if func:
+            cond.append("usuario = %s"); par.append(func)
+        if not (dia or mes or placa or func):
             dia = _agora().strftime("%Y-%m-%d")
         if re.fullmatch(r"\d{4}-\d{2}-\d{2}", dia):
             cond.append("criado LIKE %s"); par.append(dia + "%")
@@ -284,7 +288,8 @@ def registrar(app, db, login_required):
                             WHERE {' AND '.join(cond)} ORDER BY id DESC LIMIT 500""", par)
             itens = [dict(r) for r in cur.fetchall()]
         total = sum(_valor_brl(i["custo"]) or 0 for i in itens if i["status"] == "ok")
-        return jsonify(ok=True, itens=itens, total_custo=round(total, 2))
+        return jsonify(ok=True, itens=_so_admin(itens, admin, None), total_custo=round(total, 2), admin=admin,
+                       por_usuario=_por_usuario(itens, lambda i: i["status"] == "ok") if admin else None)
 
     @app.route("/emissao/<int:id_>.pdf", methods=["GET"])
     @login_required
