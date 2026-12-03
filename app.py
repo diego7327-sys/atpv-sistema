@@ -3022,6 +3022,14 @@ try:
 except Exception as _e:
     print('consultas_auto não carregou:', _e)
 
+# ── CONSULTAS: laudo de leilão pela placa (APIBrasil + API Full) ──
+try:
+    from laudo_leilao import registrar as _registrar_laudo
+    if DATABASE_URL:
+        _registrar_laudo(app, db, login_required)
+except Exception as _e_laudo:
+    print("Laudo de leilão não carregou: %s" % _e_laudo)
+
 # ── ALFA: assistente do escritório (só consulta) ──────────────
 try:
     from alfa import registrar as _registrar_alfa

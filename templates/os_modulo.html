@@ -45,6 +45,8 @@ tr.osit-rep td,tr.osit-hon td{border-bottom:2px solid var(--bg)}
 .osit-ed{color:#4dabf7;border-color:rgba(77,171,247,.5)}
 .osc-topo{position:sticky;top:64px;z-index:20;display:flex;justify-content:flex-end;align-items:center;gap:12px;flex-wrap:wrap;padding:8px 10px;margin-bottom:10px;background:rgba(13,15,20,.92);backdrop-filter:blur(4px);border:1px solid var(--bord);border-radius:10px}
 .osc-topo .btn-main{width:auto;padding:9px 20px;margin:0}
+.sol-box{margin-top:10px;padding:10px 10px 2px;border:1px dashed rgba(120,190,255,.45);border-radius:10px;background:rgba(80,150,255,.05)}
+.sol-tit{font-weight:700;font-size:12.5px;color:#9fd0ff;margin-bottom:6px}
 .os-pedsel{background:var(--surf);color:#4dabf7;border:1px solid rgba(77,171,247,.45);border-radius:6px;padding:2px 6px;font-size:12px;font-weight:600}
 .os-tot div{background:var(--surf);border:1px solid var(--bord);border-radius:9px;padding:9px 16px;text-align:center;min-width:110px}
 .os-tot b{display:block;font-size:18px;font-family:var(--mono)}
@@ -810,7 +812,7 @@ function osPickBusca(id,tipo){
       var h='';
       lst.forEach(function(x,i){
         h+= tipo==='veiculo'
-          ? '<div class="ac-item" onmousedown="osPickEscolher(\''+id+'\',\'veiculo\','+i+')"><div class="ac-nome">'+osEsc(x.placa)+' — '+osEsc(x.modelo||'')+'</div><div class="ac-meta">Renavam '+osEsc(x.renavam||'—')+' · '+osEsc(x.proprietario_nome||'sem proprietário')+'</div></div>'
+          ? '<div class="ac-item" onmousedown="osPickEscolher(\''+id+'\',\'veiculo\','+i+')"><div class="ac-nome">'+osEsc(x.placa)+' — '+osEsc(x.modelo||'')+'</div><div class="ac-meta">Renavam '+osEsc(x.renavam||'—')+' · '+osEsc(x.proprietario_nome||'sem proprietário')+((x.contato_nome||x.contato_tel)?' · 📞 '+osEsc(x.contato_nome||'')+(x.contato_vinculo?' ('+osEsc(x.contato_vinculo.toLowerCase())+')':'')+' '+osEsc(x.contato_tel||''):'')+'</div></div>'
           : '<div class="ac-item" onmousedown="osPickEscolher(\''+id+'\',\'cliente\','+i+')"><div class="ac-nome">'+osEsc(x.nome)+(x.tipo==='revenda'?' <span class="tag tag-emp">REVENDA</span>':'')+'</div><div class="ac-meta">'+osEsc(x.cpf_cnpj||'sem documento')+' · '+osEsc(x.cel||x.fone||'')+'</div></div>';
       });
       dr.innerHTML=h||'<div class="ac-item"><div class="ac-meta">Nada encontrado — use “+ Cadastrar”.</div></div>';
@@ -851,11 +853,32 @@ function nvCampo(pfx,c){
     (c[0]==='cep'?'<span class="nv-cep-st" id="'+pfx+'cep-st"></span>':'')+
     ((pfx==='nv-'&&c[0]==='placa')||((pfx==='nc-'||pfx==='nr-')&&(c[0]==='nome'||c[0]==='cpf_cnpj'))?'<div class="ac-drop" id="'+id+'-drop"></div>':'')+'</div>';
 }
+var SOL_VINC=['','PROPRIETÁRIO','INTERMEDIÁRIO','FILHO(A)','MÃE','PAI','CÔNJUGE','IRMÃO(Ã)','PARENTE','AMIGO(A)','REVENDA / GARAGEM','OUTRO'];
+function osSolicHtml(o){
+  o=o||{}; var v=(o.solicitante_vinculo||'').toUpperCase(), op=SOL_VINC.slice(); if(v&&op.indexOf(v)<0) op.push(v);
+  return '<div class="sol-box"><div class="sol-tit">📞 Quem pediu / contato <span class="os-small">— quando não é o dono pedindo: intermediário, filho, mãe, pai, parente… (só nome e celular, não precisa CPF)</span></div>'+
+    '<div class="os-g5"><div class="fg" style="grid-column:span 2"><label>Nome de quem pediu</label><input id="sol-nome" value="'+osEsc(o.solicitante_nome||'')+'" placeholder="Ex.: MATHEUS"></div>'+
+    '<div class="fg"><label>Celular</label><input id="sol-tel" inputmode="tel" value="'+osEsc(o.solicitante_tel||'')+'" placeholder="(62) 9…"></div>'+
+    '<div class="fg"><label>É o quê do dono?</label><select id="sol-vinc">'+op.map(function(x){ return '<option value="'+osEsc(x)+'"'+(x===v?' selected':'')+'>'+(x||'—')+'</option>'; }).join('')+'</select></div>'+
+    '<div class="fg sol-nota" id="sol-nota" style="align-self:end"></div></div></div>';
+}
+function osSolicDados(){ return osE('sol-nome')?{solicitante_nome:osE('sol-nome').value.trim(), solicitante_tel:osE('sol-tel').value.trim(), solicitante_vinculo:osE('sol-vinc').value}:{}; }
+function osSolicDaPlaca(v){   // placa já tem contato guardado → sugere, sem apagar o que foi digitado
+  if(!v||!osE('sol-nome')) return;
+  if(!(v.contato_nome||v.contato_tel)) return;
+  var n=osE('sol-nota');
+  if(!osE('sol-nome').value.trim() && !osE('sol-tel').value.trim()){
+    osE('sol-nome').value=v.contato_nome||''; osE('sol-tel').value=v.contato_tel||'';
+    var s=osE('sol-vinc'), vv=(v.contato_vinculo||'').toUpperCase(); if(vv){ if(![].some.call(s.options,function(o){return o.value===vv;})) s.add(new Option(vv,vv)); s.value=vv; }
+    if(n) n.innerHTML='<span class="os-small" style="color:var(--acc)">✓ veio do cadastro da placa</span>';
+  } else if(n) n.innerHTML='<span class="os-small">Placa tem contato: '+osEsc(v.contato_nome||'')+' '+osEsc(v.contato_tel||'')+'</span>';
+}
 function nvSt(pfx,txt,cor){ var e=osE(pfx.replace('-','')+'-st'); if(e){ e.textContent=txt||''; e.style.color=cor||'var(--mut)'; } }
 function nvPreencher(pfx,lista,x){
   lista.forEach(function(c){ var el=osE(pfx+c[0]); if(!el) return;
     if(x[c[0]]!=null && x[c[0]]!=='') el.value=x[c[0]]; else if(el.tagName!=='SELECT') el.value=''; });
   OS.nova.ids[pfx]=x.id;
+  if(pfx==='nv-') osSolicDaPlaca(x);
   OS.nova['doc'+pfx]=(x.cpf_cnpj||'').replace(/\D/g,'');
   if(osE(pfx+'cep') && osE(pfx+'endereco') && !osE(pfx+'endereco').value.trim() && osE(pfx+'cep').value.replace(/\D/g,'').length===8){ OS.cepFeito=OS.cepFeito||{}; OS.cepFeito[pfx]=''; osCep(pfx); }
   nvSt(pfx,'✓ já cadastrado — dados carregados (pode corrigir aqui mesmo)','var(--acc)');
@@ -876,7 +899,7 @@ function nvVeiDigitou(){
     osApi('/api/os-veiculos?q='+encodeURIComponent(q)).then(function(l){
       var exato=l.filter(function(v){ return v.placa.replace('-','')===q; })[0];
       if(exato && q.length===7){ osE('nv-placa-drop').classList.remove('open'); nvEscolherVei(exato); return; }
-      nvDrop('nv-placa', l, function(v){ return '<div class="ac-nome">'+osEsc(v.placa)+' — '+osEsc(v.modelo||'')+'</div><div class="ac-meta">Renavam '+osEsc(v.renavam||'—')+' · '+osEsc(v.proprietario_nome||'sem proprietário')+'</div>'; }, nvEscolherVei);
+      nvDrop('nv-placa', l, function(v){ return '<div class="ac-nome">'+osEsc(v.placa)+' — '+osEsc(v.modelo||'')+'</div><div class="ac-meta">Renavam '+osEsc(v.renavam||'—')+' · '+osEsc(v.proprietario_nome||'sem proprietário')+((v.contato_nome||v.contato_tel)?' · 📞 '+osEsc(v.contato_nome||'')+(v.contato_vinculo?' ('+osEsc(v.contato_vinculo.toLowerCase())+')':'')+' '+osEsc(v.contato_tel||''):'')+'</div>'; }, nvEscolherVei);
       if(!l.length && q.length===7) nvSt('nv-','novo cadastro','var(--warn)');
     }).catch(osErr);
   });
@@ -949,7 +972,7 @@ function osNova(tipo){
     '<div class="nv-grade"><div class="nv-esq" data-enter>'+
     '<div class="os-box nv-passo ocx-bloco ocx-c1"><div class="nv-ph"><span class="nv-n">1</span> Veículo <span class="nv-st" id="nv-st"></span></div>'+g(NV_VEI,'nv-')+'</div>'+
     '<div class="os-box nv-passo ocx-bloco ocx-c2"><div class="nv-ph"><span class="nv-n">2</span> Cliente (proprietário) * <span class="nv-st" id="nc-st"></span></div>'+g(NV_CLI,'nc-')+'</div>'+
-    '<div class="os-box nv-passo ocx-bloco ocx-c3"><div class="nv-ph"><span class="nv-n">3</span> Responsável / revenda — quem paga, se for outro <span class="nv-st" id="nr-st"></span></div>'+g(NV_RESP,'nr-')+'</div>'+
+    '<div class="os-box nv-passo ocx-bloco ocx-c3"><div class="nv-ph"><span class="nv-n">3</span> Responsável / revenda — quem paga, se for outro (precisa CPF/CNPJ) <span class="nv-st" id="nr-st"></span></div>'+g(NV_RESP,'nr-')+osSolicHtml()+'</div>'+
     '<div class="os-box nv-passo ocx-bloco nv-p2"><div class="nv-ph"><span class="nv-n">4</span> Serviços <span class="nv-dica">taxas do Detran/terceiros e honorários</span></div>'+
       '<div class="os-g5"><div class="fg" style="grid-column:span 3"><label>Tipo de processo * (vem do serviço)</label><select id="osn-tipo">'+osTiposOpts('','— escolha —')+'</select></div>'+
         '<div class="fg" style="grid-column:span 2"><label>👤 Pedido por (quem atendeu o cliente)</label><select id="osn-pedido" title="Se você está cadastrando a pedido de outro funcionário, marque quem pediu — ele acompanha e cobra o cliente">'+osEquipeOpts('','— eu mesmo —')+'</select></div></div>'+
@@ -1224,7 +1247,7 @@ function osAbrirZap(cel, texto){
 }
 // enviar orçamento/OS já salva (botão dentro da OS)
 function osEnviarCliente(){
-  var x=osDadosDaOS(), d=OS.atual, cel=(d.responsavel&&d.responsavel.cel)||(d.cliente||{}).cel||'';
+  var x=osDadosDaOS(), d=OS.atual, cel=(d.responsavel&&d.responsavel.cel)||(d.os||{}).solicitante_tel||(d.cliente||{}).cel||'';
   var msg=osMsgTexto(x);
   OS.envio=x;
   osModal('Enviar ao cliente — '+(x.tipo==='orcamento'?'Orçamento':'OS')+' nº '+x.numero,
@@ -1266,7 +1289,7 @@ function osCobrarTexto(v, cod){
 function osCobrarPix(){
   var emp=(OS.cad||{}).empresa||{}, d=OS.atual, o=d.os;
   if(!emp.pix_chave){ osMsg('Cadastre a chave PIX em Financeiro → Cadastros → Dados da empresa e do PIX.','err'); return; }
-  var cel=(d.responsavel&&d.responsavel.cel)||(d.cliente||{}).cel||'';
+  var cel=(d.responsavel&&d.responsavel.cel)||(d.os||{}).solicitante_tel||(d.cliente||{}).cel||'';
   osModal('💲 Cobrar no PIX — OS nº '+o.numero,
     '<div style="max-width:540px;margin:0 auto">'+
     '<div style="display:flex;gap:10px;flex-wrap:wrap"><div class="fg" style="flex:1;min-width:150px"><label>Valor a cobrar (falta pagar '+osR(o.devedor)+')</label><input id="ocp-valor" inputmode="decimal" value="'+osR(o.devedor).replace('R$','').trim()+'" oninput="osCobrarAtual()"></div>'+
@@ -1329,7 +1352,7 @@ function osNovaSalvar(acao){
   }).then(function(){
     return osApi('/api/os','POST',{tipo:OS.nova.tipo, cliente_id:cid, responsavel_id:(rid&&rid!==cid)?rid:null, veiculo_id:vid,
       honorario:osN(nvNum(osE('osn-hon').value)), desconto:osN(k.desc), obs:osE('osn-obs').value, obs_cliente:osE('osn-obscli').value,
-      processo_tipo_id:osE('osn-tipo').value, validade:dadosMsg.validade, pedido_por:(osE('osn-pedido')||{}).value||'',
+      processo_tipo_id:osE('osn-tipo').value, validade:dadosMsg.validade, pedido_por:(osE('osn-pedido')||{}).value||'', solicitante_nome:osSolicDados().solicitante_nome||'', solicitante_tel:osSolicDados().solicitante_tel||'', solicitante_vinculo:osSolicDados().solicitante_vinculo||'',
       itens: OS.nova.itens.map(function(it){ var x={servico_id:it.servico_id, descricao:it.descricao, valor:osN(it.valor), qtd:osN(it.qtd), tipo_item:it.tipo||'taxa'};
         if(osVL()) x.custo=osN(Math.min(it.custo,it.valor)); return x; })});
   }).then(function(r){
@@ -1453,7 +1476,7 @@ function osAbaCadastro(){
   var h=(ro?'':'<div class="osc-topo"><span class="os-small">Alterou algo? Salve aqui ou no fim da página (atalho: Ctrl+S)</span><button class="btn-main" onclick="osSalvarCadastro()">💾 Salvar cadastro</button></div>')+'<div data-enter id="osc-form">'+
     '<div class="os-box ocx-bloco ocx-c1"><div class="nv-ph"><span class="nv-n">1</span> Veículo <span class="nv-st" id="nv-st"></span></div>'+g(NV_VEI,'nv-')+'</div>'+
     '<div class="os-box ocx-bloco ocx-c2"><div class="nv-ph"><span class="nv-n">2</span> Cliente (proprietário) * <span class="nv-st" id="nc-st"></span></div>'+g(NV_CLI,'nc-')+'</div>'+
-    '<div class="os-box ocx-bloco ocx-c3"><div class="nv-ph"><span class="nv-n">3</span> Responsável / revenda — quem paga, se for outro <span class="nv-st" id="nr-st"></span></div>'+g(NV_RESP,'nr-')+'</div>'+
+    '<div class="os-box ocx-bloco ocx-c3"><div class="nv-ph"><span class="nv-n">3</span> Responsável / revenda — quem paga, se for outro (precisa CPF/CNPJ) <span class="nv-st" id="nr-st"></span></div>'+g(NV_RESP,'nr-')+osSolicHtml(o)+'</div>'+
     '<div class="os-box ocx-bloco ocx-c4"><div class="nv-ph"><span class="nv-n">4</span> Dados da OS</div>'+tt+
       '<div class="g3"><div class="fg"><label>Tipo de processo</label><select id="osc-tipo">'+osTiposOpts(o.processo_tipo_id,'— sem tipo —')+'</select></div>'+
       (o.status==='orcamento'?inp('osc-val','Validade do orçamento',o.validade,'date'):'')+'</div>'+
@@ -1481,6 +1504,7 @@ function osSalvarCadastro(){
   var c={despachante:g('osc-desp'), codigo_web:g('osc-cweb'), protocolo:g('osc-prot'), data_nf_crv:g('osc-dnf'),
     valor_nf_crv:g('osc-vnf'), proprietario_anterior:g('osc-pant'), restricao_financeira:g('osc-rest'),
     financeira:g('osc-fin'), obs:g('osc-obs'), processo_tipo_id:g('osc-tipo')||null};
+  var sol=osSolicDados(); for(var k in sol) c[k]=sol[k];
   if(osE('osc-val')) c.validade=g('osc-val');
   var bt=osE('osc-salvar'); if(bt) bt.disabled=true;
   var bts=document.querySelectorAll('.osc-topo .btn-main, #osc-salvar'); bts.forEach(function(b){ b.disabled=true; b.dataset.txt=b.textContent; b.textContent='Salvando…'; });
@@ -3774,7 +3798,7 @@ function osVeiLista(){
     var h='';
     l.forEach(function(v){
       h+='<tr><td><b>'+osEsc(v.placa)+'</b></td><td class="os-small">'+osEsc(v.renavam||'')+'</td><td>'+osEsc(v.modelo||'')+'</td><td>'+osEsc([v.ano_fab,v.ano_mod].filter(Boolean).join('/')||v.ano||'')+'</td><td>'+osEsc(v.cor||'')+'</td>'+
-         '<td>'+osEsc(v.proprietario_nome||'')+(v.proprietario_cel?'<br><span class="os-small">'+osEsc(v.proprietario_cel)+'</span>':'')+'</td><td><button class="os-b" onclick="osVeiModal('+v.id+')">✎</button></td></tr>';
+         '<td>'+osEsc(v.proprietario_nome||'')+(v.proprietario_cel?'<br><span class="os-small">'+osEsc(v.proprietario_cel)+'</span>':'')+((v.contato_nome||v.contato_tel)?'<br><span class="os-small" style="color:#9fd0ff">📞 '+osEsc(v.contato_nome||'')+(v.contato_vinculo?' ('+osEsc(v.contato_vinculo.toLowerCase())+')':'')+' '+osEsc(v.contato_tel||'')+'</span>':'')+'</td><td><button class="os-b" onclick="osVeiModal('+v.id+')">✎</button></td></tr>';
     });
     osE('os-vei-tbody').innerHTML=h||'<tr><td colspan="7" class="os-vazio">Nenhum veículo.</td></tr>';
   }).catch(osErr);
@@ -3789,6 +3813,7 @@ function osVeiModal(id, sugestao){
       '<div class="g3"><div class="fg" style="grid-column:span 2"><label>Marca / Modelo</label><input id="ovm-modelo" value="'+osEsc(v.modelo||'')+'"></div>'+f('cor','Cor')+
         f('ano_fab','Ano fabricação')+f('ano_mod','Ano modelo')+f('combustivel','Combustível')+f('categoria','Categoria')+f('municipio','Município')+'</div>'+
       '<div class="fg"><label>Proprietário</label>'+osPickHtml('ovm-prop','cliente',v.proprietario_nome||'','Nome ou CPF/CNPJ do proprietário').replace('<button class="os-b" type="button"','<button class="os-b" type="button" style="display:none"')+'</div>'+
+      '<div class="sol-box" style="margin-bottom:10px"><div class="sol-tit">📞 Quem costuma pedir por esta placa (contato)</div><div class="g3">'+f('contato_nome','Nome')+f('contato_tel','Celular')+f('contato_vinculo','É o quê do dono? (filho, mãe, intermediário…)')+'</div></div>'+
       '<div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn-sec" onclick="osFechar2()">Cancelar</button><button class="btn-main" onclick="osVeiSalvar('+(id||'null')+')">Salvar veículo</button></div>');
     if(v.proprietario_id) osE('ovm-prop').dataset.sel=v.proprietario_id;
     setTimeout(function(){ osE('ovm-placa').focus(); },50);
@@ -3798,7 +3823,7 @@ function osVeiModal(id, sugestao){
 function osVeiSalvar(id){
   if(!osPickConferir({'ovm-prop':'Proprietário'})) return;
   var c={id:id};
-  ['placa','renavam','chassi','modelo','cor','ano_fab','ano_mod','combustivel','categoria','municipio'].forEach(function(k){ c[k]=osE('ovm-'+k).value; });
+  ['placa','renavam','chassi','modelo','cor','ano_fab','ano_mod','combustivel','categoria','municipio','contato_nome','contato_tel','contato_vinculo'].forEach(function(k){ c[k]=osE('ovm-'+k).value; });
   c.proprietario_id = osE('ovm-prop').value.trim()?(osE('ovm-prop').dataset.sel||null):null;
   osApi('/api/os-veiculos','POST',c).then(function(r){
     var volta=OS.pickVolta; osFechar2(); OS.pickVolta=volta; osMsg('✓ Veículo salvo.');
@@ -3979,3 +4004,4 @@ function osNumIni(){ osApi('/api/os-config','POST',{os_numero_inicial:osE('osf-n
 </script>
 {% endraw %}
 <script src="/static/auto_preenche.js"></script>
+<script src="/static/laudo_leilao.js"></script>
