@@ -54,6 +54,12 @@
       '<div style="overflow:auto"><table class="ll-tab"><thead><tr><th>Data</th><th>UF</th><th>Placa</th><th>Resultado</th><th>Quem</th><th>Custo</th><th></th></tr></thead>' +
       '<tbody id="em-hist"></tbody></table></div></div>';
     tela.insertBefore(barra, tela.firstChild);
+    // quadro de saldos (só aparece para o admin)
+    var sa = document.createElement('div'); sa.id = 'sa-box'; sa.style.display = 'none';
+    tela.insertBefore(sa, barra);
+    var bt = document.querySelector('.modbtn[data-mod="consultas"]');
+    if (bt) bt.addEventListener('click', saldos);
+    saldos();
     tela.appendChild(secLaudo);
     tela.appendChild(sec);
     barra.querySelectorAll('button').forEach(function (b) {
@@ -72,6 +78,35 @@
     $('em-h-dia').addEventListener('change', function () { if (this.value) $('em-h-mes').value = ''; });
     $('em-h-mes').addEventListener('change', function () { if (this.value) $('em-h-dia').value = ''; });
     return true;
+  }
+
+  function saldos() {
+    var box = $('sa-box'); if (!box) return;
+    fetch('/api/saldos-api', { credentials: 'same-origin' }).then(function (r) {
+      if (r.status === 403) { box.style.display = 'none'; return null; }
+      return r.json();
+    }).then(function (j) {
+      if (!j || !j.ok) return;
+      box.style.display = '';
+      box.innerHTML = '<div class="fb" style="margin-bottom:12px"><div class="fb-title" style="display:flex;justify-content:space-between;align-items:center">' +
+        '<span>💰 Saldo das APIs <span style="color:var(--mut);font-weight:400;text-transform:none;letter-spacing:0">— só você vê</span></span>' +
+        '<button class="btn-sec" id="sa-atual" style="padding:4px 12px;font-size:11px">↻ Atualizar</button></div>' +
+        '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px">' +
+        j.saldos.map(function (x) {
+          var baixo = x.saldo != null && x.saldo < 30;
+          var q = (x.quando || '').replace(/^(\d{4})-(\d{2})-(\d{2}) (\d{2}:\d{2}).*/, '$3/$2 $4');
+          var info = x.saldo == null ? 'Saldo aparece depois da 1ª consulta paga.' :
+            (x.ao_vivo ? 'Atualizado agora' : 'Último saldo informado pela API em ' + q);
+          return '<div style="border:1px solid ' + (baixo ? 'var(--red)' : 'var(--bord)') + ';border-radius:10px;padding:12px 14px;background:var(--surf2)">' +
+            '<div style="display:flex;justify-content:space-between;align-items:center"><b>' + esc(x.nome) + '</b>' +
+            '<a href="' + x.recarga + '" target="_blank" class="btn-main" style="padding:5px 12px;font-size:12px;text-decoration:none">+ Colocar crédito</a></div>' +
+            '<div style="font-family:var(--mono);font-size:24px;font-weight:700;margin:6px 0;color:' + (baixo ? 'var(--red)' : 'var(--acc)') + '">' +
+            (x.saldo == null ? '—' : brl(x.saldo)) + '</div>' +
+            '<div style="font-size:11px;color:' + (baixo ? 'var(--red)' : 'var(--mut)') + '">' + (baixo ? '⚠ Saldo baixo — recarregue. ' : '') + esc(info) + '</div>' +
+            '<div style="font-size:11px;color:var(--mut);margin-top:4px">Usada em: ' + esc(x.usa) + '</div></div>';
+        }).join('') + '</div></div>';
+      $('sa-atual').onclick = saldos;
+    }).catch(function () {});
   }
 
   function carregarEstados() {
