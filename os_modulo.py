@@ -3455,6 +3455,8 @@ def registrar(app, db, login_required):
         if c:
             if tipo == 'revenda':
                 cur.execute("UPDATE clientes SET tipo='revenda' WHERE id=%s AND tipo <> 'revenda'", (c['id'],))
+            if (cel or '').strip():     # completa o telefone se o cadastro ainda não tinha
+                cur.execute("UPDATE clientes SET cel=%s WHERE id=%s AND COALESCE(cel,'') = ''", ((cel or '').strip(), c['id']))
             return c['id']
         ex = extra or {}
         cur.execute("""INSERT INTO clientes (cpf_cnpj, nome, cel, tipo, email, endereco, bairro, cidade, cep)
@@ -3465,6 +3467,50 @@ def registrar(app, db, login_required):
                      (ex.get('cidade') or '').strip().upper(), (ex.get('cep') or '').strip()))
         return cur.fetchone()['id']
 
+    def _resp_por_tel(cur, tel):
+        """Só o celular de quem pediu (sem nome): acha pelo celular ou cadastra 'SOLICITANTE <cel>'."""
+        dig = _so_dig(tel)
+        if len(dig) < 10:
+            return None
+        cur.execute("SELECT id FROM clientes WHERE regexp_replace(COALESCE(cel,''),'\\D','','g') = %s ORDER BY id LIMIT 1", (dig,))
+        c = cur.fetchone()
+        if c:
+            return c['id']
+        cur.execute("INSERT INTO clientes (cpf_cnpj, nome, cel, tipo) VALUES ('', %s, %s, 'pf') RETURNING id",
+                    ('SOLICITANTE ' + (tel or '').strip(), (tel or '').strip()))
+        return cur.fetchone()['id']
+
+    def _resp_do_snap(cur, data, snap, prop):
+        g = lambda k: (snap.get(k) or '').strip()
+        ct_tipo = (data.get('contratante_tipo') or g('ct_tipo') or '').strip()
+        ct_nome, ct_doc = (data.get('contratante_nome') or g('ct_nome')), (data.get('contratante_cpf') or g('ct_cpf'))
+        resp = None
+        if (ct_nome or '').strip() or _so_dig(ct_doc):
+            revenda = ct_tipo in ('empresa', 'concessionaria', 'despachante')
+            resp = _cli_achar_criar(cur, ct_nome, ct_doc, g('ct_tel'), 'revenda' if revenda else None)
+        elif g('ct_tel'):
+            resp = _resp_por_tel(cur, g('ct_tel'))
+        if resp == prop:
+            resp = None
+        return resp
+
+    def os_atpv_atualiza(cur, aid, data, snap):
+        """Atendimento do ATPV salvo de novo (com dados novos): completa a OS sem apagar nada."""
+        cur.execute("SELECT id, cliente_id, responsavel_id FROM ordens_servico WHERE atendimento_id = %s AND excluida_em IS NULL LIMIT 1", (aid,))
+        o = cur.fetchone()
+        if not o:
+            return os_de_atpv(cur, aid, data, snap)
+        g = lambda k: (snap.get(k) or '').strip()
+        prop = _cli_achar_criar(cur, g('v_nome'), g('v_cpf'), g('v_cel'))
+        if not o['responsavel_id']:
+            resp = _resp_do_snap(cur, data, snap, o['cliente_id'])
+            if resp:
+                cur.execute("UPDATE ordens_servico SET responsavel_id=%s WHERE id=%s", (resp, o['id']))
+                _ocorrencia(cur, o['id'], 'outras', 'Contratante/solicitante incluído pelo ATPV')
+        elif g('ct_tel'):
+            cur.execute("UPDATE clientes SET cel=%s WHERE id=%s AND COALESCE(cel,'') = ''", (g('ct_tel'), o['responsavel_id']))
+        return None
+
     def os_de_atpv(cur, aid, data, snap):
         """Chamado pelo app quando um atendimento do ATPV é salvo. Cria a OS (ou não faz nada se já existe)."""
         cur.execute("SELECT id, numero FROM ordens_servico WHERE atendimento_id = %s AND excluida_em IS NULL LIMIT 1", (aid,))
@@ -3474,14 +3520,7 @@ def registrar(app, db, login_required):
         g = lambda k: (snap.get(k) or '').strip()
         prop = _cli_achar_criar(cur, g('v_nome'), g('v_cpf'), g('v_cel'),
                                 extra={"email": g('v_email'), "end": g('v_end'), "bairro": g('v_bairro'), "cidade": g('v_cidade'), "cep": g('v_cep')})
-        ct_tipo = (data.get('contratante_tipo') or g('ct_tipo') or '').strip()
-        ct_nome, ct_doc = (data.get('contratante_nome') or g('ct_nome')), (data.get('contratante_cpf') or g('ct_cpf'))
-        resp = None
-        if (ct_nome or '').strip():
-            revenda = ct_tipo in ('empresa', 'concessionaria', 'despachante')
-            resp = _cli_achar_criar(cur, ct_nome, ct_doc, g('ct_tel'), 'revenda' if revenda else None)
-            if resp == prop:
-                resp = None
+        resp = _resp_do_snap(cur, data, snap, prop)
         if not prop:
             prop, resp = resp, None
         if not prop:
@@ -3553,6 +3592,7 @@ def registrar(app, db, login_required):
     app.config['OS_DE_ATPV'] = os_de_atpv
     app.config['OS_ATPV_VALOR'] = os_atpv_valor
     app.config['OS_ATPV_APAGADO'] = os_atpv_apagado
+    app.config['OS_ATPV_ATUALIZA'] = os_atpv_atualiza
     TIPOS_RECURSO = (("cassa", "CASSAÇÃO DE CNH"), ("multa", "RECURSO DE MULTA"), ("suspens", "SUSPENSÃO DE CNH"),
                      ("diário", "SUSPENSÃO DE CNH"), ("diario", "SUSPENSÃO DE CNH"), ("transfer", "TRANSFERÊNCIA"))
 
