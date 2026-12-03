@@ -65,9 +65,19 @@
       '<label style="display:flex;gap:6px;align-items:center;font-size:12px;color:var(--mut);cursor:pointer">' +
       '<input type="checkbox" id="ll-teste"> Modo teste (grátis, dados fictícios)</label>' +
       '</div><div id="ll-msg"></div></div>' +
-      '<div class="fb"><div class="fb-title">Laudos emitidos (ficam guardados com data e hora)</div>' +
-      '<div style="overflow:auto"><table class="ll-tab"><thead><tr><th>Data</th><th>Placa</th><th>Pacote</th><th>Resultado</th><th>Quem</th><th></th></tr></thead>' +
-      '<tbody id="ll-lista"><tr><td colspan="6">Carregando...</td></tr></tbody></table></div></div>';
+      '<div class="fb"><div class="fb-title">Consultas de hoje</div>' +
+      '<div style="overflow:auto"><table class="ll-tab"><thead><tr><th>Hora</th><th>Placa</th><th>Pacote</th><th>Resultado</th><th>Quem</th><th>Custo</th><th></th></tr></thead>' +
+      '<tbody id="ll-lista"><tr><td colspan="7">Carregando...</td></tr></tbody></table></div></div>' +
+      '<div class="fb"><div class="fb-title">📚 Histórico de consultas (ficam guardadas com data e hora)</div>' +
+      '<div class="ll-linha" style="margin-bottom:10px">' +
+      '<div class="fg" style="margin:0"><label>Dia</label><input type="date" id="ll-h-dia"></div>' +
+      '<div class="fg" style="margin:0"><label>Mês</label><input type="month" id="ll-h-mes"></div>' +
+      '<div class="fg" style="margin:0"><label>Placa</label><input id="ll-h-placa" maxlength="8" placeholder="ABC1D23" style="text-transform:uppercase;width:130px"></div>' +
+      '<button class="btn-main" id="ll-h-btn" style="height:38px">Buscar</button>' +
+      '<button class="btn-sec" id="ll-h-limpa" style="height:38px">Limpar</button>' +
+      '</div><div id="ll-h-resumo" style="font-size:12px;color:var(--mut);margin-bottom:6px">Escolha o dia, o mês ou a placa e clique em Buscar.</div>' +
+      '<div style="overflow:auto"><table class="ll-tab"><thead><tr><th>Data</th><th>Placa</th><th>Pacote</th><th>Resultado</th><th>Quem</th><th>Custo</th><th></th></tr></thead>' +
+      '<tbody id="ll-hist"></tbody></table></div></div>';
     if (irmao && irmao.parentNode) irmao.parentNode.insertBefore(tela, irmao.nextSibling);
     else document.querySelector('.app').appendChild(tela);
 
@@ -80,6 +90,12 @@
       };
     });
     $('ll-btn').onclick = consultar;
+    $('ll-h-btn').onclick = llHistorico;
+    $('ll-h-limpa').onclick = function () { $('ll-h-dia').value = ''; $('ll-h-mes').value = ''; $('ll-h-placa').value = '';
+      $('ll-hist').innerHTML = ''; $('ll-h-resumo').textContent = 'Escolha o dia, o mês ou a placa e clique em Buscar.'; };
+    $('ll-h-dia').addEventListener('change', function () { if (this.value) $('ll-h-mes').value = ''; });
+    $('ll-h-mes').addEventListener('change', function () { if (this.value) $('ll-h-dia').value = ''; });
+    $('ll-h-placa').addEventListener('keydown', function (e) { if (e.key === 'Enter') llHistorico(); });
     $('ll-placa').addEventListener('keydown', function (e) { if (e.key === 'Enter') consultar(); });
     $('ll-placa').addEventListener('input', function () { this.value = this.value.toUpperCase().replace(/[^A-Z0-9]/g, ''); });
   }
@@ -121,20 +137,44 @@
   }
   function fim() { rodando = false; var b = $('ll-btn'); if (b) b.disabled = false; }
 
+  var NOMES = { simples: 'Simples', compra_segura: 'Compra Segura', premium: 'Premium' };
+  function brl(n) { return 'R$ ' + Number(n || 0).toFixed(2).replace('.', ','); }
+  function linhas(itens, soHora) {
+    return itens.map(function (r) {
+      var d = soHora ? (r.criado || '').slice(11, 16)
+        : (r.criado || '').replace(/^(\d{4})-(\d{2})-(\d{2}) (\d{2}:\d{2}).*/, '$3/$2/$1 $4');
+      var res = r.status === 'ok' ? '<span class="' + (/CONSTA LEIL|SINISTRO/.test(r.resultado) ? 'll-al' : 'll-ok') + '">' + esc(r.resultado) + '</span>'
+        : r.status === 'erro' ? '<span class="ll-er" title="' + esc(r.erro) + '">erro — não emitido</span>' : '⏳ processando';
+      var ab = r.status === 'ok' ? '<a href="/laudo-leilao/' + r.id + '" target="_blank" style="color:var(--acc)">abrir</a>' : '';
+      var custo = r.teste ? '—' : esc(r.custo ? (/^R\$/.test(r.custo) ? r.custo : brl(String(r.custo).replace(',', '.'))) : '');
+      return '<tr><td>' + d + '</td><td style="font-family:var(--mono)">' + esc(r.placa) + '</td><td>' + (NOMES[r.pacote] || esc(r.pacote)) +
+        (r.teste ? ' <span class="ll-tag">teste</span>' : '') + '</td><td>' + res + '</td><td>' + esc(r.usuario) + '</td><td>' + custo + '</td><td>' + ab + '</td></tr>';
+    }).join('');
+  }
+
   function llLista() {
     api('/api/laudo-leilao').then(function (j) {
       var tb = $('ll-lista'); if (!tb) return;
-      var nomes = { simples: 'Simples', compra_segura: 'Compra Segura', premium: 'Premium' };
-      if (!j.itens || !j.itens.length) { tb.innerHTML = '<tr><td colspan="6" style="color:var(--mut)">Nenhum laudo ainda.</td></tr>'; return; }
-      tb.innerHTML = j.itens.map(function (r) {
-        var d = (r.criado || '').replace(/^(\d{4})-(\d{2})-(\d{2}) (\d{2}:\d{2}).*/, '$3/$2/$1 $4');
-        var res = r.status === 'ok' ? '<span class="' + (/CONSTA LEIL|SINISTRO/.test(r.resultado) ? 'll-al' : 'll-ok') + '">' + esc(r.resultado) + '</span>'
-          : r.status === 'erro' ? '<span class="ll-er" title="' + esc(r.erro) + '">erro — não emitido</span>' : '⏳ processando';
-        var ab = r.status === 'ok' ? '<a href="/laudo-leilao/' + r.id + '" target="_blank" style="color:var(--acc)">abrir</a>' : '';
-        return '<tr><td>' + d + '</td><td style="font-family:var(--mono)">' + esc(r.placa) + '</td><td>' + (nomes[r.pacote] || esc(r.pacote)) +
-          (r.teste ? ' <span class="ll-tag">teste</span>' : '') + '</td><td>' + res + '</td><td>' + esc(r.usuario) + '</td><td>' + ab + '</td></tr>';
-      }).join('');
+      if (!j.itens || !j.itens.length) { tb.innerHTML = '<tr><td colspan="7" style="color:var(--mut)">Nenhuma consulta hoje.</td></tr>'; return; }
+      tb.innerHTML = linhas(j.itens, true);
     }).catch(function () {});
+  }
+
+  function llHistorico() {
+    var q = [], dia = $('ll-h-dia').value, mes = $('ll-h-mes').value,
+        placa = $('ll-h-placa').value.toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (dia) q.push('dia=' + dia);
+    if (mes) q.push('mes=' + mes);
+    if (placa) q.push('placa=' + placa);
+    if (!q.length) { $('ll-h-resumo').textContent = 'Escolha o dia, o mês ou a placa.'; return; }
+    $('ll-h-resumo').textContent = 'Buscando...';
+    api('/api/laudo-leilao?' + q.join('&')).then(function (j) {
+      var it = j.itens || [];
+      var ok = it.filter(function (r) { return r.status === 'ok' && !r.teste; }).length;
+      $('ll-h-resumo').innerHTML = '<b>' + it.length + '</b> consulta(s) encontrada(s) · <b>' + ok + '</b> laudo(s) emitido(s) · custo total <b>' + brl(j.total_custo) + '</b>' +
+        (it.length >= 500 ? ' (mostrando as 500 mais recentes)' : '');
+      $('ll-hist').innerHTML = it.length ? linhas(it, false) : '<tr><td colspan="7" style="color:var(--mut)">Nada encontrado.</td></tr>';
+    }).catch(function () { $('ll-h-resumo').textContent = 'Erro ao buscar.'; });
   }
   window.llLista = llLista;
 
