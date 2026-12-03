@@ -558,13 +558,19 @@ def registrar(app, db, login_required):
     # ── só admin: roda UMA consulta da API Full e guarda a resposta crua (para mapear os campos) ──
     LINKS_TESTE = {"bin-estadual": "parametro", "debitos-veicular-v2": "placa", "gravame-v2": "parametro",
                    "roubo-furto-v2": "parametro", "recall": "placa", "csv-v2": "placa", "bin-nacional": "placa",
-                   "proprietario-atual": "placa", "renajud-v2": "parametro", "fipe": "placa"}
+                   "proprietario-atual": "placa", "renajud-v2": "parametro", "fipe": "placa",
+                   "ic-foto-leilao": "placa", "apibrasil:historico-proprietarios": "placa"}
 
     def _teste_api(id_, link, placa):
         try:
-            token = os.environ.get("APIFULL_TOKEN", "").strip()
-            j = _post_json(APIFULL_URL + link, {"link": link, LINKS_TESTE[link]: placa}, token, timeout=120)
-            _atualiza(id_, status="ok", resultado=_s(j.get("status"))[:40], bruto=json.dumps(j, ensure_ascii=False))
+            if link.startswith("apibrasil:"):
+                token = os.environ.get("APIBRASIL_TOKEN", "").strip()
+                j = _post_json(APIBRASIL_URL, {"tipo": link.split(":", 1)[1], "placa": placa, "homolog": False}, token, timeout=120)
+            else:
+                token = os.environ.get("APIFULL_TOKEN", "").strip()
+                j = _post_json(APIFULL_URL + link, {"link": link, LINKS_TESTE[link]: placa}, token, timeout=120)
+            _atualiza(id_, status="ok", resultado=_s(j.get("status") if "status" in j else j.get("message"))[:40],
+                      bruto=json.dumps(j, ensure_ascii=False))
         except Exception as e:
             _atualiza(id_, status="erro", erro=str(e)[:400])
 
