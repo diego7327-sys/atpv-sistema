@@ -7,8 +7,8 @@
       itens: 'Leilão com score · indício de sinistro · monta indicada · FIPE' },
     { id: 'compra_segura', nome: 'Compra Segura', custo: '≈ R$ 23,70', ativo: true,
       itens: 'Simples + CSV · situação no Detran · gravame · roubo/furto · recall · débitos' },
-    { id: 'premium', nome: 'Premium', custo: '≈ R$ 42', ativo: false,
-      itens: 'Compra Segura + histórico de proprietários + fotos do leilão' }
+    { id: 'premium', nome: 'Premium', custo: '≈ R$ 28,70', ativo: true,
+      itens: 'Compra Segura + histórico de proprietários + fotos do leilão (quando a base tiver)' }
   ];
   var escolhido = 'simples', rodando = false;
 
