@@ -42,16 +42,17 @@
       '<button class="btn-main" id="em-btn" style="height:42px">Emitir CRLV-e</button>' +
       '</div><div id="em-msg" style="margin-top:12px;font-size:13px;min-height:18px"></div></div>' +
       '<div class="fb"><div class="fb-title">Emissões de hoje</div>' +
-      '<div style="overflow:auto"><table class="ll-tab"><thead><tr><th>Hora</th><th>UF</th><th>Placa</th><th>Resultado</th><th>Quem</th><th>Custo</th><th></th></tr></thead>' +
+      '<div style="overflow:auto"><table class="ll-tab"><thead><tr><th>Hora</th><th>UF</th><th>Placa</th><th>Resultado</th><th class="ll-quem">Quem</th><th>Custo</th><th></th></tr></thead>' +
       '<tbody id="em-lista"></tbody></table></div></div>' +
       '<div class="fb"><div class="fb-title">📚 Histórico de emissões</div>' +
       '<div class="ll-linha" style="margin-bottom:10px">' +
       '<div class="fg" style="margin:0"><label>Dia</label><input type="date" id="em-h-dia"></div>' +
       '<div class="fg" style="margin:0"><label>Mês</label><input type="month" id="em-h-mes"></div>' +
       '<div class="fg" style="margin:0"><label>Placa</label><input id="em-h-placa" maxlength="8" style="text-transform:uppercase;width:130px"></div>' +
+      '<div class="fg ll-adm" style="margin:0;display:none"><label>Funcionário</label><select id="em-h-func"><option value="">Todos</option></select></div>' +
       '<button class="btn-main" id="em-h-btn" style="height:38px">Buscar</button></div>' +
       '<div id="em-h-resumo" style="font-size:12px;color:var(--mut);margin-bottom:6px">Escolha o dia, o mês ou a placa e clique em Buscar.</div>' +
-      '<div style="overflow:auto"><table class="ll-tab"><thead><tr><th>Data</th><th>UF</th><th>Placa</th><th>Resultado</th><th>Quem</th><th>Custo</th><th></th></tr></thead>' +
+      '<div style="overflow:auto"><table class="ll-tab"><thead><tr><th>Data</th><th>UF</th><th>Placa</th><th>Resultado</th><th class="ll-quem">Quem</th><th>Custo</th><th></th></tr></thead>' +
       '<tbody id="em-hist"></tbody></table></div></div>';
     tela.insertBefore(barra, tela.firstChild);
     // quadro de saldos (só aparece para o admin)
@@ -75,6 +76,8 @@
     $('em-placa').addEventListener('input', function () { this.value = this.value.toUpperCase().replace(/[^A-Z0-9]/g, ''); });
     $('em-placa').addEventListener('keydown', function (e) { if (e.key === 'Enter') emitir(); });
     $('em-h-btn').onclick = emHistorico;
+    $('em-h-func').addEventListener('change', emHistorico);
+    if (window.ccFuncs) window.ccFuncs();
     $('em-h-dia').addEventListener('change', function () { if (this.value) $('em-h-mes').value = ''; });
     $('em-h-mes').addEventListener('change', function () { if (this.value) $('em-h-dia').value = ''; });
     return true;
@@ -179,13 +182,14 @@
       var ab = r.status === 'ok' ? '<a href="/emissao/' + r.id + '.pdf" target="_blank" style="color:var(--acc)">abrir PDF</a>' : '';
       return '<tr><td>' + d + '</td><td>' + esc(r.uf) + '</td><td style="font-family:var(--mono)">' + esc(r.placa) + '</td><td>' + res +
         (r.status === 'erro' ? '<div style="font-size:11px;color:var(--mut)">' + esc(r.erro).slice(0, 120) + '</div>' : '') +
-        '</td><td>' + esc(r.usuario) + '</td><td>' + esc(r.status === 'ok' ? r.custo : '') + '</td><td>' + ab + '</td></tr>';
+        '</td><td class="ll-quem">' + esc(r.usuario || '') + '</td><td>' + esc(r.status === 'ok' ? r.custo : '') + '</td><td>' + ab + '</td></tr>';
     }).join('');
   }
   function emLista() {
     api('/api/emissao').then(function (j) {
       var it = j.itens || [];
       $('em-lista').innerHTML = it.length ? linhas(it, true) : '<tr><td colspan="7" style="color:var(--mut)">Nenhuma emissão hoje.</td></tr>';
+      if (window.ccQuem) window.ccQuem('em-lista', j.admin);
     }).catch(function () {});
   }
   function emHistorico() {
@@ -193,11 +197,14 @@
     if (dia) q.push('dia=' + dia);
     if (mes) q.push('mes=' + mes);
     if (placa) q.push('placa=' + placa);
+    if ($('em-h-func').value) q.push('usuario=' + encodeURIComponent($('em-h-func').value));
     if (!q.length) { $('em-h-resumo').textContent = 'Escolha o dia, o mês ou a placa.'; return; }
     api('/api/emissao?' + q.join('&')).then(function (j) {
       var it = j.itens || [], ok = it.filter(function (r) { return r.status === 'ok'; }).length;
-      $('em-h-resumo').innerHTML = '<b>' + it.length + '</b> pedido(s) · <b>' + ok + '</b> emitido(s) · custo total <b>' + brl(j.total_custo) + '</b>';
+      $('em-h-resumo').innerHTML = '<b>' + it.length + '</b> pedido(s) · <b>' + ok + '</b> emitido(s) · custo total <b>' + brl(j.total_custo) + '</b>' +
+        (window.ccPorUsuario ? window.ccPorUsuario(j.por_usuario, 'emitido(s)') : '');
       $('em-hist').innerHTML = it.length ? linhas(it, false) : '<tr><td colspan="7" style="color:var(--mut)">Nada encontrado.</td></tr>';
+      if (window.ccQuem) window.ccQuem('em-hist', j.admin);
     });
   }
 

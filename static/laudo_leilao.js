@@ -66,17 +66,18 @@
       '<input type="checkbox" id="ll-teste"> Modo teste (grátis, dados fictícios)</label>' +
       '</div><div id="ll-msg"></div></div>' +
       '<div class="fb"><div class="fb-title">Consultas de hoje</div>' +
-      '<div style="overflow:auto"><table class="ll-tab"><thead><tr><th>Hora</th><th>Placa</th><th>Pacote</th><th>Resultado</th><th>Quem</th><th>Custo</th><th></th></tr></thead>' +
+      '<div style="overflow:auto"><table class="ll-tab"><thead><tr><th>Hora</th><th>Placa</th><th>Pacote</th><th>Resultado</th><th class="ll-quem">Quem</th><th>Custo</th><th></th></tr></thead>' +
       '<tbody id="ll-lista"><tr><td colspan="7">Carregando...</td></tr></tbody></table></div></div>' +
       '<div class="fb"><div class="fb-title">📚 Histórico de consultas (ficam guardadas com data e hora)</div>' +
       '<div class="ll-linha" style="margin-bottom:10px">' +
       '<div class="fg" style="margin:0"><label>Dia</label><input type="date" id="ll-h-dia"></div>' +
       '<div class="fg" style="margin:0"><label>Mês</label><input type="month" id="ll-h-mes"></div>' +
       '<div class="fg" style="margin:0"><label>Placa</label><input id="ll-h-placa" maxlength="8" placeholder="ABC1D23" style="text-transform:uppercase;width:130px"></div>' +
+      '<div class="fg ll-adm" style="margin:0;display:none"><label>Funcionário</label><select id="ll-h-func"><option value="">Todos</option></select></div>' +
       '<button class="btn-main" id="ll-h-btn" style="height:38px">Buscar</button>' +
       '<button class="btn-sec" id="ll-h-limpa" style="height:38px">Limpar</button>' +
       '</div><div id="ll-h-resumo" style="font-size:12px;color:var(--mut);margin-bottom:6px">Escolha o dia, o mês ou a placa e clique em Buscar.</div>' +
-      '<div style="overflow:auto"><table class="ll-tab"><thead><tr><th>Data</th><th>Placa</th><th>Pacote</th><th>Resultado</th><th>Quem</th><th>Custo</th><th></th></tr></thead>' +
+      '<div style="overflow:auto"><table class="ll-tab"><thead><tr><th>Data</th><th>Placa</th><th>Pacote</th><th>Resultado</th><th class="ll-quem">Quem</th><th>Custo</th><th></th></tr></thead>' +
       '<tbody id="ll-hist"></tbody></table></div></div>';
     if (irmao && irmao.parentNode) irmao.parentNode.insertBefore(tela, irmao.nextSibling);
     else document.querySelector('.app').appendChild(tela);
@@ -91,6 +92,8 @@
     });
     $('ll-btn').onclick = consultar;
     $('ll-h-btn').onclick = llHistorico;
+    $('ll-h-func').addEventListener('change', llHistorico);
+    ccFuncs();
     $('ll-h-limpa').onclick = function () { $('ll-h-dia').value = ''; $('ll-h-mes').value = ''; $('ll-h-placa').value = '';
       $('ll-hist').innerHTML = ''; $('ll-h-resumo').textContent = 'Escolha o dia, o mês ou a placa e clique em Buscar.'; };
     $('ll-h-dia').addEventListener('change', function () { if (this.value) $('ll-h-mes').value = ''; });
@@ -148,7 +151,7 @@
       var ab = r.status === 'ok' ? '<a href="/laudo-leilao/' + r.id + '" target="_blank" style="color:var(--acc)">abrir</a>' : '';
       var custo = r.teste ? '—' : esc(r.custo ? (/^R\$/.test(r.custo) ? r.custo : brl(String(r.custo).replace(',', '.'))) : '');
       return '<tr><td>' + d + '</td><td style="font-family:var(--mono)">' + esc(r.placa) + '</td><td>' + (NOMES[r.pacote] || esc(r.pacote)) +
-        (r.teste ? ' <span class="ll-tag">teste</span>' : '') + '</td><td>' + res + '</td><td>' + esc(r.usuario) + '</td><td>' + custo + '</td><td>' + ab + '</td></tr>';
+        (r.teste ? ' <span class="ll-tag">teste</span>' : '') + '</td><td>' + res + '</td><td class="ll-quem">' + esc(r.usuario || '') + '</td><td>' + custo + '</td><td>' + ab + '</td></tr>';
     }).join('');
   }
 
@@ -157,6 +160,7 @@
       var tb = $('ll-lista'); if (!tb) return;
       if (!j.itens || !j.itens.length) { tb.innerHTML = '<tr><td colspan="7" style="color:var(--mut)">Nenhuma consulta hoje.</td></tr>'; return; }
       tb.innerHTML = linhas(j.itens, true);
+      ccQuem('ll-lista', j.admin);
     }).catch(function () {});
   }
 
@@ -166,17 +170,46 @@
     if (dia) q.push('dia=' + dia);
     if (mes) q.push('mes=' + mes);
     if (placa) q.push('placa=' + placa);
+    if ($('ll-h-func').value) q.push('usuario=' + encodeURIComponent($('ll-h-func').value));
     if (!q.length) { $('ll-h-resumo').textContent = 'Escolha o dia, o mês ou a placa.'; return; }
     $('ll-h-resumo').textContent = 'Buscando...';
     api('/api/laudo-leilao?' + q.join('&')).then(function (j) {
       var it = j.itens || [];
       var ok = it.filter(function (r) { return r.status === 'ok' && !r.teste; }).length;
       $('ll-h-resumo').innerHTML = '<b>' + it.length + '</b> consulta(s) encontrada(s) · <b>' + ok + '</b> laudo(s) emitido(s) · custo total <b>' + brl(j.total_custo) + '</b>' +
-        (it.length >= 500 ? ' (mostrando as 500 mais recentes)' : '');
+        (it.length >= 500 ? ' (mostrando as 500 mais recentes)' : '') + ccPorUsuario(j.por_usuario, 'laudo(s)');
       $('ll-hist').innerHTML = it.length ? linhas(it, false) : '<tr><td colspan="7" style="color:var(--mut)">Nada encontrado.</td></tr>';
+      ccQuem('ll-hist', j.admin);
     }).catch(function () { $('ll-h-resumo').textContent = 'Erro ao buscar.'; });
   }
   window.llLista = llLista;
+
+  // ── "Quem fez": só o admin vê (o servidor nem manda o nome para os outros) ──
+  function ccQuem(tbodyId, admin) {
+    var tb = $(tbodyId); if (!tb) return;
+    var tab = tb.closest('table');
+    tab.querySelectorAll('.ll-quem').forEach(function (c) { c.style.display = admin ? '' : 'none'; });
+  }
+  function ccPorUsuario(por, rotulo) {
+    if (!por) return '';
+    var nomes = Object.keys(por).sort(function (a, b) { return por[b].qtd - por[a].qtd; });
+    if (!nomes.length) return '';
+    return '<div style="margin-top:6px;display:flex;flex-wrap:wrap;gap:8px">' + nomes.map(function (n) {
+      return '<span style="border:1px solid var(--bord);border-radius:6px;padding:3px 9px;background:var(--surf2)">👤 <b>' + esc(n) + '</b>: ' +
+        por[n].qtd + ' ' + rotulo + ' · ' + brl(por[n].custo) + '</span>';
+    }).join('') + '</div>';
+  }
+  function ccFuncs() {
+    api('/api/consultas/funcionarios').then(function (j) {
+      if (!j || !j.ok) return;
+      document.querySelectorAll('.ll-adm').forEach(function (e) { e.style.display = ''; });
+      ['ll-h-func', 'em-h-func'].forEach(function (id) {
+        var s = $(id); if (!s) return;
+        s.innerHTML = '<option value="">Todos</option>' + j.funcionarios.map(function (n) { return '<option>' + esc(n) + '</option>'; }).join('');
+      });
+    }).catch(function () {});
+  }
+  window.ccQuem = ccQuem; window.ccPorUsuario = ccPorUsuario; window.ccFuncs = ccFuncs;
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', montar); else montar();
 })();
