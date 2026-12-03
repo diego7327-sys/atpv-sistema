@@ -476,11 +476,12 @@ def montar_html(dados, fotos, sit=None):
         csv_html = f'''<div class="grade g4c">
           <div class="cel"><div class="rot">Nº do CSV</div><div class="val">{v(csv.get("numero"))}</div></div>
           <div class="cel"><div class="rot">Tipo</div><div class="val">{v(csv.get("tipo"))}</div></div>
-          <div class="cel"><div class="rot">Monta oficial</div><div class="val forte">{v(monta_final)}</div></div>
+          <div class="cel"><div class="rot">Monta oficial</div><div class="val forte">{v(monta_of + " MONTA" if monta_of else "", "Ver o documento do CSV")}</div></div>
           <div class="cel"><div class="rot">Resultado / data</div><div class="val">{v(csv.get("resultado"))} · {v(csv.get("data"))}</div></div>
           <div class="cel"><div class="rot">Inspeção (ITL)</div><div class="val">{v(csv.get("itl"))}</div></div>
           <div class="cel"><div class="rot">Município</div><div class="val">{v(csv.get("municipio"))}</div></div></div>
-          <div class="obs">O PDF oficial do CSV (com fotos da inspeção) segue anexo a este laudo.</div>'''
+          ''' + (f'<div class="csv-img"><img src="{html.escape(csv["imagem"])}"></div>' if csv.get("imagem") else
+                 '<div class="obs">Consta CSV registrado para o veículo; o detalhamento não foi disponibilizado pela base consultada.</div>')
     elif pacote in ("compra_segura", "premium"):
         csv_html = '<div class="vazio">Não existe CSV registrado para este veículo.</div>'
 
@@ -616,6 +617,8 @@ h2 {{ break-after:avoid; page-break-after:avoid; font-size:9.8pt; color:#0b2a55;
 .vd-preco {{ min-width:150px; background:#fff; border:1.5px solid #0b2a55; border-radius:10px; padding:8px 10px; text-align:center;
   display:flex; flex-direction:column; justify-content:center; }}
 .vd-pn {{ font-size:14pt; font-weight:800; color:#0b2a55; }}
+.csv-img {{ margin-top:6px; border:1px solid #d9dee7; border-radius:6px; padding:4px; break-inside:avoid; }}
+.csv-img img {{ width:100%; display:block; }}
 .exigir {{ margin:0; padding-left:18px; font-size:8.6pt; line-height:1.5; }}
 .g4c {{ grid-template-columns:repeat(3,1fr); }}
 .ajuda {{ border:1.5px dashed #0b2a55; border-radius:10px; padding:8px 12px; margin-top:8px; text-align:center; page-break-inside:avoid; }}

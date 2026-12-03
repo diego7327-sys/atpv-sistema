@@ -32,7 +32,7 @@ import laudo_gerador as G
 
 APIBRASIL_URL = "https://gateway.apibrasil.io/api/v2/consulta/veiculos/credits"
 APIFULL_URL = "https://api.apifull.com.br/api/"
-PACOTES_ATIVOS = {"simples"}
+PACOTES_ATIVOS = {"simples", "compra_segura"}
 PLACA_RE = re.compile(r"^[A-Z]{3}[0-9][A-Z0-9][0-9]{2}$")
 
 SCHEMA = """
@@ -210,8 +210,12 @@ def consultar_fipe(placa):
         j = _post_json(APIFULL_URL + "fipe", {"link": "fipe", "placa": placa}, token, timeout=40)
     except Exception as e:
         return None, {"erro": str(e)[:200]}
-    if _s(j.get("status")).lower() != "sucesso":
-        return None, j
+    return _fipe_de(j), j
+
+
+def _fipe_de(j):
+    if not isinstance(j, dict) or _s(j.get("status")).lower() != "sucesso":
+        return None
     d = j.get("dados")
     cands = []
     pilha = [d]
@@ -222,11 +226,13 @@ def consultar_fipe(placa):
             kv = next((chaves[k] for k in ("valor", "valorfipe", "valor_fipe", "preco", "price") if k in chaves), None)
             if kv and _valor_brl(o[kv]):
                 cands.append(o)
-            pilha.extend(v for v in o.values() if isinstance(v, (dict, list)))
+            pilha.extend(v for k, v in o.items() if isinstance(v, (dict, list)) and k.lower() != "historico")
         elif isinstance(o, list):
             pilha.extend(o)
+    # só conta como versão da FIPE o que tem modelo ou código (o histórico mês a mês não)
+    cands = [c for c in cands if any(k.lower() in ("modelo", "codigofipe", "codigo_fipe", "marcamodelo") for k in c)]
     if not cands:
-        return None, j
+        return None
 
     def pega(o, *nomes):
         low = {k.lower(): v for k, v in o.items()}
@@ -246,7 +252,151 @@ def consultar_fipe(placa):
     }
     if len(cands) > 1:
         fipe["obs"] = f"{len(cands)} versões encontradas na FIPE; mostrada a primeira."
-    return fipe, j
+    return fipe
+
+
+# ───────────────────────── API Full: situação do veículo (Compra Segura) ─────────────────────────
+# link -> (campo, preço) ; todas precisam responder "sucesso", senão o laudo NÃO sai
+CONSULTAS_SITUACAO = {
+    "debitos-veicular-v2": ("placa", 1.71),     # cadastro, proprietário, indicadores, débitos
+    "bin-estadual": ("parametro", 1.44),        # licenciamento, restrições no Detran
+    "gravame-v2": ("parametro", 1.53),          # financiamento (SNG)
+    "roubo-furto-v2": ("parametro", 1.26),      # roubo e furto
+    "csv-v2": ("placa", 4.56),                  # CSV + recall + base nacional
+}
+
+
+def _apifull(link, campo, placa, tentativas=2):
+    token = os.environ.get("APIFULL_TOKEN", "").strip()
+    if not token:
+        raise RuntimeError("APIFULL_TOKEN não configurado no Render")
+    ult = ""
+    for _ in range(tentativas):
+        try:
+            j = _post_json(APIFULL_URL + link, {"link": link, campo: placa}, token, timeout=150)
+            if _s(j.get("status")).lower() == "sucesso" and j.get("dados") is not None:
+                return j
+            ult = _s(j.get("message") or j.get("mensagem") or j.get("status"))
+        except Exception as e:
+            ult = str(e)
+        time.sleep(2)
+    raise RuntimeError(f"A consulta {link} não respondeu ({ult[:120]}) — laudo NÃO emitido.")
+
+
+def consultar_situacao(placa):
+    """Roda as 5 consultas ao mesmo tempo. Devolve {link: resposta}."""
+    res, erros = {}, []
+
+    def um(link, campo):
+        try:
+            res[link] = _apifull(link, campo, placa)
+        except Exception as e:
+            erros.append(str(e))
+    ths = [threading.Thread(target=um, args=(l, c)) for l, (c, _) in CONSULTAS_SITUACAO.items()]
+    for t in ths:
+        t.start()
+    for t in ths:
+        t.join()
+    if erros:
+        raise RuntimeError(erros[0])
+    return res
+
+
+def _sim(x):
+    return _s(x).upper() in ("SIM", "S", "TRUE", "1") or x is True
+
+
+def converter_situacao(raws, tem_sinistro):
+    """Respostas da API Full -> bloco 'situação' que o gerador do laudo entende."""
+    dv = ((raws["debitos-veicular-v2"].get("dados") or {}).get("retorno") or {})
+    vei = dv.get("veiculo") or {}
+    deb = dv.get("debitos") or {}
+    ind_api = vei.get("indicadores") or {}
+    be = ((raws["bin-estadual"].get("dados") or {}).get("retorno") or {})
+    gv = ((raws["gravame-v2"].get("dados") or {}).get("retorno") or {})
+    rf = ((raws["roubo-furto-v2"].get("dados") or {}).get("retorno") or {})
+    cv = ((raws["csv-v2"].get("dados") or {}).get("VEICULAR") or {})
+
+    prop = vei.get("proprietario") or {}
+    tipo_doc = _s(prop.get("tipo")).upper()
+    if tipo_doc == "CNPJ" and _s(prop.get("nome")):
+        proprietario = _s(prop.get("nome")) + " (pessoa jurídica)"
+    elif prop:
+        proprietario = "PESSOA FÍSICA (nome omitido – LGPD)"
+    else:
+        proprietario = ""
+
+    restr = []
+    for k in ("outrasRestricoesUm", "outrasRestricoesDois", "outrasRestricoesTres", "outrasRestricoesQuatro"):
+        r = _s(be.get(k)).upper()
+        if r and r != "NADA CONSTA" and r not in restr:
+            restr.append(r)
+    bn = (cv.get("BIN_NACIONAL") or {}).get("RESTRICOES") or {}
+    for m in bn.get("MENSAGENS_RESTRICOES") or []:
+        t = _s(m if isinstance(m, str) else (m.get("MENSAGEM") or m.get("DESCRICAO") or "")).upper()
+        if t and t != "NADA CONSTA" and t not in restr:
+            restr.append(t)
+
+    rec = cv.get("RECALL") or {}
+    try:
+        tem_recall = int(_s(rec.get("QUANTIDADE_OCORRENCIAS")) or 0) > 0
+    except ValueError:
+        tem_recall = bool(ind_api.get("recall"))
+    tem_recall = tem_recall or bool(ind_api.get("recall"))
+
+    rf_sim = _sim(rf.get("existeOcorrencia")) or bool(ind_api.get("rouboFurto")) or _s(bn.get("EXISTE_RESTRICAO_ROUBO_FURTO")) == "1"
+    ocs_rf = []
+    for o in rf.get("ocorrencias") or []:
+        if isinstance(o, dict):
+            low = {k.lower(): v for k, v in o.items()}
+            ocs_rf.append({"boletim": _s(low.get("boletim") or low.get("numeroboletim") or low.get("bo")),
+                           "data": _s(low.get("data") or low.get("dataocorrencia")),
+                           "municipio": _s(low.get("municipio") or low.get("municipioocorrencia"))})
+
+    indicadores = {
+        "alienacaoFiduciaria": bool(gv.get("temGravame")) or bool(ind_api.get("alienacaoFiduciaria")),
+        "intencaoVenda": bool(ind_api.get("intencaoVenda")),
+        "recuperadoSinistro": bool(ind_api.get("recuperadoSinistro")),
+        "indicadorSinistro": bool(tem_sinistro),
+        "renainf": bool(ind_api.get("renainf")),
+        "renajud": bool(ind_api.get("renajud")) or _s(bn.get("EXISTE_RESTRICAO_RENAJUD")) == "1",
+        "rouboFurto": rf_sim,
+        "comunicadoVenda": bool(ind_api.get("comunicadoVenda")) or ("NAO CONSTA" not in _s(be.get("comunicadoVenda")).upper()
+                                                                   and bool(_s(be.get("comunicadoVenda")))),
+        "recall": tem_recall,
+    }
+
+    csv = {}
+    c = cv.get("CSV") or {}
+    ocs_csv = [o for o in (c.get("OCORRENCIAS") or []) if isinstance(o, dict)]
+    if ocs_csv:
+        o = ocs_csv[0]
+        csv = {"numero": _s(o.get("IDENTIFICACAO_CSV")), "tipo": _s(o.get("TIPO_CSV")),
+               "data": _s(o.get("DATA_INSPECAO")), "itl": _s(o.get("ITL")),
+               "municipio": _s(o.get("MUNICIPIO_UF")), "resultado": _s(o.get("MENSAGEM")), "monta": ""}
+        try:
+            im = json.loads(o.get("IMAGE_FILE") or "{}")
+            if im.get("FILE_BASE64"):
+                csv["imagem"] = f"data:{(im.get('MIME_TYPE') or 'image/png').lower()};base64,{im['FILE_BASE64']}"
+        except Exception:
+            pass
+
+    return {
+        "proprietario": proprietario,
+        "municipio": _s(vei.get("municipioEmplacamento")), "uf": _s(vei.get("uf")),
+        "situacao": _s(vei.get("situacao")),
+        "situacaoLicenciamento": _s(be.get("situacaoLicenciamento")),
+        "anoLicenciamentoPago": _s(vei.get("anoLicenciamentoPago") or be.get("licData")),
+        "licenciamentoValidoAte": _s(be.get("licenciamentoValidoAte")),
+        "restricoes": restr,
+        "indicadores": indicadores,
+        "debitos": {k: _s(deb.get(k)) for k in ("ipva", "licenciamento", "multas", "seguro", "valorTotalDebitos")}
+                   | {"existemDebitos": bool(deb.get("existemDebitos"))},
+        "gravame": {"temGravame": bool(gv.get("temGravame")), "financeiraNome": _s(gv.get("financeiraNome")),
+                    "numeroContrato": _s(gv.get("numeroContrato")), "dataGravame": _s(gv.get("dataGravame"))},
+        "rouboFurto": {"existeOcorrencia": rf_sim, "ocorrencias": ocs_rf},
+        "csv": csv,
+    }
 
 
 # ───────────────────────── registro das rotas ─────────────────────────
@@ -264,29 +414,47 @@ def registrar(app, db, login_required):
         with db(commit=True) as cur:
             cur.execute(f"UPDATE laudos_leilao SET {sets} WHERE id = %s", list(campos.values()) + [id_])
 
-    def _processar(id_, placa, pacote, teste):
+    def _processar(id_, placa, pacote, teste, reuso=None):
+        """reuso = respostas já pagas (só admin, para remontar sem consultar de novo)."""
         try:
             agora = _agora()
             data_consulta = agora.strftime("%d/%m/%Y às %H:%M")
             id_val = f"DD-{agora.year}-{id_:06d}"
             bruto = {}
-            j, lei, sin = consultar_leilao(placa, teste)
+            if reuso:
+                j = reuso["leilao"]
+                vei = (j.get("data") or {}).get("veicular") or {}
+                lei, sin = vei.get("leilao") or {}, vei.get("indicio_sinistro") or {}
+            else:
+                j, lei, sin = consultar_leilao(placa, teste)
             bruto["leilao_apibrasil"] = j
+            custo = 0.0 if teste else float(_valor_brl(j.get("valor_consulta")) or 13.0)
             dados, bases, fotos = converter_leilao(placa, lei, sin, data_consulta, id_val)
             sit = {"pacote": pacote, "idValidacao": id_val, "basesLeilao": bases,
                    "renavam": dados["dados"]["retorno"]["leilao"].get("renavam", "")}
-            if teste:
+            if teste and not reuso:
                 sit["modelo_ilustrativo"] = True
             else:
-                fipe, jf = consultar_fipe(placa)
+                if reuso:
+                    jf = reuso.get("fipe")
+                    fipe = _fipe_de(jf)
+                else:
+                    fipe, jf = consultar_fipe(placa)
+                    custo += 0.11
                 bruto["fipe_apifull"] = jf
                 if fipe:
                     sit["fipe"] = fipe
+                if pacote in ("compra_segura", "premium"):
+                    raws = reuso.get("situacao") if reuso else consultar_situacao(placa)
+                    if not reuso:
+                        custo += sum(p for _, p in CONSULTAS_SITUACAO.values())
+                    bruto["situacao_apifull"] = raws
+                    sit.update(converter_situacao(raws, bases[1]["temRegistro"]))
             doc = G.montar_html(dados, fotos if pacote == "premium" else [], sit)
             tem_leilao = dados["dados"]["retorno"]["leilao"]["existeRegistro"]
             tem_sin = bases[1]["temRegistro"]
             resultado = ("CONSTA LEILÃO" if tem_leilao else "NADA CONSTA") + (" · SINISTRO" if tem_sin else "")
-            custo = "" if teste else _s(j.get("valor_consulta") or j.get("tax"))
+            custo = "" if (teste or reuso) else ("R$ " + f"{custo:.2f}".replace(".", ","))
             bruto_txt = json.dumps(bruto, ensure_ascii=False)
             chave = ""
             if ARM and ARM.r2_ativo():
@@ -402,6 +570,34 @@ def registrar(app, db, login_required):
                         (placa, "api:" + link, session.get("user_nome", ""), _agora().strftime("%Y-%m-%d %H:%M:%S")))
             id_ = cur.fetchone()["id"]
         threading.Thread(target=_teste_api, args=(id_, link, placa), daemon=True).start()
+        return jsonify(ok=True, id=id_)
+
+    @app.route("/api/laudo-leilao/remontar", methods=["POST"])
+    @login_required
+    def laudo_remontar():
+        """Só admin: monta um laudo de TESTE com respostas já pagas (não consulta nada de novo)."""
+        if session.get("perfil") != "admin":
+            return jsonify(ok=False, erro="só admin"), 403
+        b = request.get_json(silent=True) or {}
+
+        def bruto_de(i):
+            with db() as cur:
+                cur.execute("SELECT bruto, r2_chave, placa FROM laudos_leilao WHERE id=%s", (int(i),))
+                r = cur.fetchone()
+            txt = r["bruto"] or (ARM.r2_ler(r["r2_chave"] + ".json").decode("utf-8") if r["r2_chave"] else "{}")
+            return json.loads(txt), r["placa"]
+        base, placa = bruto_de(b["laudo_id"])
+        reuso = {"leilao": base["leilao_apibrasil"], "fipe": base.get("fipe_apifull"),
+                 "situacao": {link: bruto_de(i)[0] for link, i in (b.get("consultas") or {}).items()}}
+        if set(reuso["situacao"]) != set(CONSULTAS_SITUACAO):
+            return jsonify(ok=False, erro="faltam consultas"), 400
+        with db(commit=True) as cur:
+            cur.execute("""INSERT INTO laudos_leilao (placa, pacote, teste, usuario, criado, status)
+                           VALUES (%s,%s,TRUE,%s,%s,'processando') RETURNING id""",
+                        (placa, _s(b.get("pacote")) or "compra_segura", session.get("user_nome", ""),
+                         _agora().strftime("%Y-%m-%d %H:%M:%S")))
+            id_ = cur.fetchone()["id"]
+        _processar(id_, placa, _s(b.get("pacote")) or "compra_segura", True, reuso)
         return jsonify(ok=True, id=id_)
 
     @app.route("/api/laudo-leilao/<int:id_>/bruto", methods=["GET"])
