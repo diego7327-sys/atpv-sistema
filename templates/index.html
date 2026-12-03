@@ -915,10 +915,10 @@ tr:hover td{background:var(--surf2)}
         </div>
         <div class="g2">
           <div class="fg"><label>Nº do processo (instauração)</label><input id="ag_proc" placeholder="262500000206395"></div>
-          <div class="fg"><label>Nº do protocolo</label><input id="ag_protoc" placeholder="Ex.: 242500000345896"></div>
+          <div class="fg"><label>Nº do protocolo</label><input id="ag_protoc" placeholder="Ex.: 242500000345896" oninput="agSyncProt('top')"></div>
         </div>
         <div class="g2">
-          <div class="fg"><label>Data que protocolei</label><input id="ag_dprot" type="date"></div>
+          <div class="fg"><label>Data que protocolei</label><input id="ag_dprot" type="date" onchange="agSyncProt('top')"></div>
           <div class="fg"><label>Data que vence (prazo final)</label><input id="ag_dvenc" type="date"></div>
         </div>
         <div class="fg"><label>Órgão autuador</label><input id="ag_orgao" list="ag-orgaos" placeholder="Ex.: GOINFRA – GO">
@@ -937,8 +937,8 @@ tr:hover td{background:var(--surf2)}
               <div class="fg"><label>Resultado</label><select id="agf_res"><option>Aguardando</option><option>Deferido</option><option>Indeferido</option><option>Deferido em parte</option><option>Não conhecido</option><option>Arquivado</option><option>Prescrito</option></select></div>
             </div>
             <div class="g2">
-              <div class="fg"><label>Nº protocolo da defesa</label><input id="agf_prot" placeholder="Ex.: 262500000073942"></div>
-              <div class="fg"><label>Data que protocolou</label><input id="agf_dprot" type="date"></div>
+              <div class="fg"><label>Nº protocolo da defesa <span style="font-weight:400;text-transform:none">(= protocolo lá de cima)</span></label><input id="agf_prot" placeholder="Ex.: 262500000073942" oninput="agSyncProt('fase')"></div>
+              <div class="fg"><label>Data que protocolou</label><input id="agf_dprot" type="date" onchange="agSyncProt('fase')"></div>
             </div>
             <div class="g2">
               <div class="fg"><label>Data do resultado</label><input id="agf_dres" type="date"></div>
@@ -3645,6 +3645,17 @@ function agAitDesenha(){
   var l=AG.aits||[];
   agG('ag-aits').innerHTML=l.length?l.map(function(a,i){ return '<div style="display:flex;justify-content:space-between;align-items:center;padding:5px 8px;margin-top:4px;border:1px solid var(--bord);border-radius:6px;font-family:var(--mono);font-size:13px"><span>'+(i+1)+'. '+agEsc(a)+'</span><button type="button" class="ag-bt" style="color:var(--err)" onclick="agAitTira('+i+')">✕</button></div>'; }).join('')
     :'<div class="ag-note" style="margin:4px 0 0">Nenhum auto cadastrado.</div>';
+}
+// protocolo e data digitados uma vez só: o de cima e o da fase nova andam juntos
+function agFasePorTipo(t){ t=(t||'').toLowerCase();
+  return /jari/.test(t)?'Recurso JARI':/cetran/.test(t)?'Recurso CETRAN':/judicial/.test(t)?'Ação judicial':/^multa/.test(t)?'Defesa de autuação (multa)':/defesa pr[ée]via|suspens|cassa/.test(t)?'Defesa prévia':''; }
+function agSyncProt(origem){
+  var pt=agG('ag_protoc'), dt=agG('ag_dprot'), pf=agG('agf_prot'), df=agG('agf_dprot');
+  if(origem==='fase'){ pt.value=pf.value; if(df.value) dt.value=df.value; return; }
+  var v=pt.value.trim(), ja=(AG.fases||[]).some(function(f){ return (f.protocolo||'').replace(/\D/g,'')===v.replace(/\D/g,'') && v; });
+  if(ja){ return; }
+  if(!pf.value.trim()){ var fz=agFasePorTipo(agG('ag_tipo').value); if(fz) agG('agf_fase').value=fz; }
+  pf.value=pt.value; if(dt.value) df.value=dt.value; else if(v && !df.value) { df.value=AG.hoje||''; dt.value=df.value; }
 }
 function agFaseCls(r){ r=(r||'').toLowerCase(); return /^deferido/.test(r)?'rs-def':/indeferido|n[ãa]o conhecido/.test(r)?'rs-ind':/aguard/.test(r)?'rs-agu':'rs-out'; }
 function agFaseDesenha(){

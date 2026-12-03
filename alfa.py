@@ -981,6 +981,15 @@ def registrar(app, db, login_required):
                 if d.get('protocolo'):
                     corpo['protocolo'] = d['protocolo']
                     corpo['data_protocolo'] = d.get('data_protocolo') or datetime.now(_TZ).date().isoformat()
+                    # registra também a fase (Defesas e recursos já feitos), se ainda não tem esse protocolo
+                    fases = x.get('fases') or []
+                    dig = re.sub(r'\D', '', d['protocolo'])
+                    if not any(re.sub(r'\D', '', str(f.get('protocolo') or '')) == dig for f in fases if isinstance(f, dict)):
+                        t = str(x.get('tipo') or '').lower()
+                        fz = ('Recurso JARI' if 'jari' in t else 'Recurso CETRAN' if 'cetran' in t else 'Ação judicial' if 'judicial' in t
+                              else 'Defesa de autuação (multa)' if t.startswith('multa') else 'Defesa prévia' if re.search(r'defesa pr[ée]via|suspens|cassa', t) else 'Outro')
+                        corpo['fases'] = list(fases) + [{"fase": fz, "protocolo": d['protocolo'], "data_prot": corpo['data_protocolo'],
+                                                         "resultado": "Aguardando", "data_res": "", "obs": ""}]
                 if d.get('processo'):
                     corpo['processo'] = d['processo']
                 dl = datetime.strptime(d['data'], '%Y-%m-%d').date() if d.get('data') else None
