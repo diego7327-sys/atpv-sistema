@@ -337,10 +337,9 @@ def converter_situacao(raws, tem_sinistro):
 
     prop = vei.get("proprietario") or {}
     tipo_doc = _s(prop.get("tipo")).upper()
-    if tipo_doc == "CNPJ" and _s(prop.get("nome")):
-        proprietario = _s(prop.get("nome")) + " (pessoa jurídica)"
-    elif prop:
-        proprietario = "PESSOA FÍSICA (nome omitido – LGPD)"
+    nome_prop = _s(prop.get("nome"))
+    if nome_prop:
+        proprietario = nome_prop + (" (pessoa jurídica)" if tipo_doc == "CNPJ" else " (pessoa física)" if tipo_doc == "CPF" else "")
     else:
         proprietario = ""
 
