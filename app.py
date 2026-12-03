@@ -764,6 +764,47 @@ def api_hist_post():
                 print("ATPV→OS falhou:", e)
     return jsonify({"ok": True, "id": novo, "os_numero": os_num})
 
+@app.route("/api/historico/<int:aid>", methods=["PUT"])
+@login_required
+def api_hist_put(aid):
+    """Salvar de novo um atendimento já salvo: grava o que foi acrescentado/corrigido (não mexe no recebimento)."""
+    data = request.get_json() or {}
+    snap = data.get("snap") or {}
+    cond, params = _escopo_empresa()
+    with db(commit=True) as cur:
+        cur.execute("SELECT id, valor_cobrado FROM atendimentos WHERE id = %s" + cond, [aid] + params)
+        atual = cur.fetchone()
+        if not atual:
+            return jsonify({"erro": "Atendimento não encontrado"}), 404
+        cur.execute("""UPDATE atendimentos SET nome=%s, placa=%s, modelo=%s, vendedor_nome=%s, chassi=%s,
+                       contratante_nome=%s, contratante_cpf=%s, contratante_tipo=%s, ct_pgto=%s, obs=%s, snap=%s
+                       WHERE id=%s""",
+                    (data.get("nome", ""), data.get("placa", ""), data.get("modelo", ""),
+                     snap.get("v_nome", ""), snap.get("ve_chassi", ""),
+                     data.get("contratante_nome", ""), data.get("contratante_cpf", ""),
+                     data.get("contratante_tipo", ""), data.get("ct_pgto", ""), data.get("obs", ""), Json(snap), aid))
+        os_num = None
+        gancho = app.config.get('OS_ATPV_ATUALIZA')
+        if gancho:
+            cur.execute("SAVEPOINT os_atpv")
+            try:
+                os_num = gancho(cur, aid, data, snap)
+            except Exception as e:
+                cur.execute("ROLLBACK TO SAVEPOINT os_atpv")
+                print("ATPV→OS (atualizar) falhou:", e)
+        novo_v = str(data.get("valor_cobrado") or "").strip()
+        if novo_v and novo_v != str(atual['valor_cobrado'] or '').strip():
+            cur.execute("UPDATE atendimentos SET valor_cobrado=%s WHERE id=%s", (novo_v, aid))
+            gv = app.config.get('OS_ATPV_VALOR')
+            if gv:
+                cur.execute("SAVEPOINT os_atpv_v")
+                try:
+                    gv(cur, aid, novo_v)
+                except Exception as e:
+                    cur.execute("ROLLBACK TO SAVEPOINT os_atpv_v")
+                    print("ATPV→OS (valor) falhou:", e)
+    return jsonify({"ok": True, "id": aid, "atualizado": True, "os_numero": os_num})
+
 @app.route("/api/historico/<int:aid>", methods=["DELETE"])
 @login_required
 def api_hist_del(aid):
@@ -1000,8 +1041,8 @@ def api_contrat_get():
     with db() as cur:
         if q:
             cur.execute("""SELECT * FROM contratantes
-                           WHERE lower(nome) LIKE %s OR cpf LIKE %s
-                           ORDER BY id DESC LIMIT 20""", ('%'+q+'%', '%'+q+'%'))
+                           WHERE lower(nome) LIKE %s OR cpf LIKE %s OR regexp_replace(COALESCE(tel,''),'\\D','','g') LIKE %s
+                           ORDER BY id DESC LIMIT 20""", ('%'+q+'%', '%'+q+'%', '%'+(re.sub(r'\D','',q) or '#')+'%'))
         else:
             cur.execute("SELECT * FROM contratantes ORDER BY id DESC LIMIT 20")
         return jsonify([dict(r) for r in cur.fetchall()])
@@ -1010,11 +1051,21 @@ def api_contrat_get():
 @login_required
 def api_contrat_post():
     d = request.get_json() or {}
-    if not d.get("nome"):
-        return jsonify({"erro": "Nome obrigatório"}), 400
+    tel = (d.get("tel") or "").strip()
+    if not d.get("nome") and not tel:
+        return jsonify({"erro": "Informe o nome ou o telefone"}), 400
     cpf = (d.get("cpf") or "").strip()
-    vals = (d.get("nome"), cpf, d.get("tipo",""), d.get("tel",""), d.get("pgto",""), agora())
+    vals = (d.get("nome") or "", cpf, d.get("tipo",""), tel, d.get("pgto",""), agora())
     with db(commit=True) as cur:
+        dig_tel = re.sub(r"\D", "", tel)
+        if not cpf and dig_tel:
+            cur.execute("""SELECT id FROM contratantes WHERE regexp_replace(COALESCE(tel,''),'\\D','','g') = %s
+                           AND (COALESCE(nome,'') = '' OR upper(nome) = upper(%s)) ORDER BY id DESC LIMIT 1""", (dig_tel, d.get("nome") or ""))
+            ja = cur.fetchone()
+            if ja:
+                cur.execute("""UPDATE contratantes SET nome=CASE WHEN %s <> '' THEN %s ELSE nome END, tipo=%s, pgto=%s, atualizado=%s
+                               WHERE id=%s""", (d.get("nome") or "", d.get("nome") or "", d.get("tipo",""), d.get("pgto",""), agora(), ja['id']))
+                return jsonify({"ok": True})
         if cpf:
             cur.execute("""INSERT INTO contratantes (nome,cpf,tipo,tel,pgto,atualizado)
                            VALUES (%s,%s,%s,%s,%s,%s)

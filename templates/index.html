@@ -915,10 +915,10 @@ tr:hover td{background:var(--surf2)}
         </div>
         <div class="g2">
           <div class="fg"><label>Nº do processo (instauração)</label><input id="ag_proc" placeholder="262500000206395"></div>
-          <div class="fg"><label>Nº do protocolo</label><input id="ag_protoc" placeholder="Ex.: 242500000345896"></div>
+          <div class="fg"><label>Nº do protocolo</label><input id="ag_protoc" placeholder="Ex.: 242500000345896" oninput="agSyncProt('top')"></div>
         </div>
         <div class="g2">
-          <div class="fg"><label>Data que protocolei</label><input id="ag_dprot" type="date"></div>
+          <div class="fg"><label>Data que protocolei</label><input id="ag_dprot" type="date" onchange="agSyncProt('top')"></div>
           <div class="fg"><label>Data que vence (prazo final)</label><input id="ag_dvenc" type="date"></div>
         </div>
         <div class="fg"><label>Órgão autuador</label><input id="ag_orgao" list="ag-orgaos" placeholder="Ex.: GOINFRA – GO">
@@ -937,8 +937,8 @@ tr:hover td{background:var(--surf2)}
               <div class="fg"><label>Resultado</label><select id="agf_res"><option>Aguardando</option><option>Deferido</option><option>Indeferido</option><option>Deferido em parte</option><option>Não conhecido</option><option>Arquivado</option><option>Prescrito</option></select></div>
             </div>
             <div class="g2">
-              <div class="fg"><label>Nº protocolo da defesa</label><input id="agf_prot" placeholder="Ex.: 262500000073942"></div>
-              <div class="fg"><label>Data que protocolou</label><input id="agf_dprot" type="date"></div>
+              <div class="fg"><label>Nº protocolo da defesa <span style="font-weight:400;text-transform:none">(= protocolo lá de cima)</span></label><input id="agf_prot" placeholder="Ex.: 262500000073942" oninput="agSyncProt('fase')"></div>
+              <div class="fg"><label>Data que protocolou</label><input id="agf_dprot" type="date" onchange="agSyncProt('fase')"></div>
             </div>
             <div class="g2">
               <div class="fg"><label>Data do resultado</label><input id="agf_dres" type="date"></div>
@@ -2496,8 +2496,9 @@ function carregarItem(i){
     // Quem assinou: volta o atendimento no mesmo estado em que foi salvo.
     var qa=document.querySelector('input[name="quem_assina"][value="'+(snap._quem_assina==='proc'?'proc':'dono')+'"]');
     if(qa){ qa.checked=true; alternarProcurador(); }
+    window.ATEND_CHAVE={nome:snap.v_nome||'',placa:snap.ve_placa||''};
     atualizarContadores();gerarPreview();ftab('vendedor');
-    showAlert('Atendimento carregado!','ok');
+    showAlert('Atendimento carregado! Se mudar algo, clique em Salvar histórico para gravar.','ok');
   }).catch(function(){ showAlert('Falha ao abrir o atendimento.','err'); });
 }
 function delHist(i,e){
@@ -2516,10 +2517,32 @@ function salvar(){
     showAlert('Falta o valor deste ATPV: digite em ★ Contratante → "Valor do serviço" (ou clique em 🎁 Cortesia se não for cobrar) e clique em Salvar histórico de novo.','warn');
     return;
   }
-  var igual=todosHist.slice(0,2).some(function(h){return h.nome===nome&&h.placa===placa;});
-  if(igual){showAlert('Já está salvo no histórico.','warn');return;}
   var snap={};CAMPOS_TODOS.forEach(function(k){snap[k]=g(k);});
   snap._quem_assina = ehProcurador() ? 'proc' : 'dono';
+  // já salvo (aberto do histórico ou acabou de salvar) e é o mesmo atendimento → grava o que mudou
+  var ch=window.ATEND_CHAVE||{};
+  var mesmo = ATEND_ATUAL && (nome ? ch.nome===nome : (placa && ch.placa===placa));
+  if(!mesmo){
+    var igual=todosHist.slice(0,2).filter(function(h){return h.nome===nome&&h.placa===placa;})[0];
+    if(igual){ ATEND_ATUAL=igual.id; mesmo=true; }
+  }
+  var corpo={
+      nome:nome||'—',placa:placa||'—',modelo:g('ve_modelo'),snap:snap,
+      contratante_nome:g('ct_nome'),contratante_cpf:g('ct_cpf'),
+      contratante_tipo:g('ct_tipo'),ct_pgto:g('ct_pgto'),
+      valor_cobrado:g('ct_valor_servico'),status_pgto:g('ct_status_pgto'),obs:g('ct_obs'),
+      pedido_por:(document.getElementById('ct_pedido_por')||{}).value||''};
+  if(mesmo){
+    fetch('/api/historico/'+ATEND_ATUAL,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(corpo)})
+    .then(function(r){ return r.json(); }).then(function(d){
+      if(d.erro){ showAlert(d.erro,'err'); return; }
+      window.ATEND_CHAVE={nome:nome,placa:placa};
+      carregarHist(); showAlert('✓ Alterações salvas no atendimento'+(d.os_numero?' — OS '+d.os_numero:'')+'!','ok');
+      salvarCadastros();
+      if(g('ct_nome')||g('ct_tel')) salvarContratanteAtual(true);
+    }).catch(function(){ showAlert('Falha ao salvar as alterações.','err'); });
+    return;
+  }
   fetch('/api/historico',{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({
       nome:nome||'—',placa:placa||'—',modelo:g('ve_modelo'),snap:snap,
@@ -2530,11 +2553,11 @@ function salvar(){
     })
   }).then(function(r){ return r.json(); })
   .then(function(d){
-    if(d && d.id) ATEND_ATUAL=d.id;
+    if(d && d.id){ ATEND_ATUAL=d.id; window.ATEND_CHAVE={nome:nome,placa:placa}; }
     var _pp=document.getElementById('ct_pedido_por'); if(_pp) _pp.value='';
     carregarHist();showAlert(d && d.os_numero?'✓ Atendimento salvo — OS '+d.os_numero+' criada (registre o recebimento pelo 💰 Receber no histórico).':'✓ Atendimento salvo!','ok');
     salvarCadastros();
-    if(g('ct_nome')) salvarContratanteAtual();
+    if(g('ct_nome')||g('ct_tel')) salvarContratanteAtual(true);
   });
 }
 function salvarCadastros(){
@@ -2561,7 +2584,7 @@ function limparAba(){
   showAlert('Campos da aba "'+tabAtual+'" limpos!','ok');
 }
 function limparTudo(){
-  ATEND_ATUAL=null;
+  ATEND_ATUAL=null; window.ATEND_CHAVE=null;
   CAMPOS_TODOS.forEach(function(k){var el=document.getElementById(k);if(el){el.value='';el.classList.remove('ia');}});
   voltarParaProprietario();
   document.getElementById('paste-txt').value='';
@@ -2735,11 +2758,11 @@ function preencherContratante(idx){
   document.getElementById('ct_busca').value='';
   atualizar();showAlert('✓ Contratante: '+p.nome,'ok');
 }
-function salvarContratanteAtual(){
+function salvarContratanteAtual(quieto){
   var dados={nome:g('ct_nome'),cpf:g('ct_cpf'),tipo:g('ct_tipo'),pgto:g('ct_pgto'),tel:g('ct_tel')};
-  if(!dados.nome){showAlert('Informe o nome do contratante.','warn');return;}
+  if(!dados.nome&&!dados.tel){ if(!quieto) showAlert('Informe o nome ou o telefone do contratante.','warn'); return; }
   fetch('/api/contratantes',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(dados)})
-  .then(function(){showAlert('✓ Contratante salvo!','ok');});
+  .then(function(){ if(!quieto) showAlert('✓ Contratante salvo!','ok'); });
 }
 
 // ═══ COFRE SECRETO ═══════════════════════════════════════════
@@ -3645,6 +3668,17 @@ function agAitDesenha(){
   var l=AG.aits||[];
   agG('ag-aits').innerHTML=l.length?l.map(function(a,i){ return '<div style="display:flex;justify-content:space-between;align-items:center;padding:5px 8px;margin-top:4px;border:1px solid var(--bord);border-radius:6px;font-family:var(--mono);font-size:13px"><span>'+(i+1)+'. '+agEsc(a)+'</span><button type="button" class="ag-bt" style="color:var(--err)" onclick="agAitTira('+i+')">✕</button></div>'; }).join('')
     :'<div class="ag-note" style="margin:4px 0 0">Nenhum auto cadastrado.</div>';
+}
+// protocolo e data digitados uma vez só: o de cima e o da fase nova andam juntos
+function agFasePorTipo(t){ t=(t||'').toLowerCase();
+  return /jari/.test(t)?'Recurso JARI':/cetran/.test(t)?'Recurso CETRAN':/judicial/.test(t)?'Ação judicial':/^multa/.test(t)?'Defesa de autuação (multa)':/defesa pr[ée]via|suspens|cassa/.test(t)?'Defesa prévia':''; }
+function agSyncProt(origem){
+  var pt=agG('ag_protoc'), dt=agG('ag_dprot'), pf=agG('agf_prot'), df=agG('agf_dprot');
+  if(origem==='fase'){ pt.value=pf.value; if(df.value) dt.value=df.value; return; }
+  var v=pt.value.trim(), ja=(AG.fases||[]).some(function(f){ return (f.protocolo||'').replace(/\D/g,'')===v.replace(/\D/g,'') && v; });
+  if(ja){ return; }
+  if(!pf.value.trim()){ var fz=agFasePorTipo(agG('ag_tipo').value); if(fz) agG('agf_fase').value=fz; }
+  pf.value=pt.value; if(dt.value) df.value=dt.value; else if(v && !df.value) { df.value=AG.hoje||''; dt.value=df.value; }
 }
 function agFaseCls(r){ r=(r||'').toLowerCase(); return /^deferido/.test(r)?'rs-def':/indeferido|n[ãa]o conhecido/.test(r)?'rs-ind':/aguard/.test(r)?'rs-agu':'rs-out'; }
 function agFaseDesenha(){
