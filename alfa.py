@@ -577,7 +577,7 @@ def registrar(app, db, login_required):
             atual_br = datetime.strptime(str(x.get('data'))[:10], '%Y-%m-%d').strftime('%d/%m/%Y')
         except Exception:
             atual_br = str(x.get('data') or '')
-        resumo = {"cliente": x.get('cliente_nome') or '', "tipo": x.get('tipo') or '', "processo": x.get('processo') or '',
+        resumo = {"agenda_id": x.get('id'), "cliente": x.get('cliente_nome') or '', "tipo": x.get('tipo') or '', "processo": x.get('processo') or '',
                   "os": x.get('os_numero') or '', "de": atual_br, "para": dl.strftime('%d/%m/%Y') + movida, "nota": nota[:300]}
         pid = uuid.uuid4().hex[:16]
         with db(commit=True) as cur:

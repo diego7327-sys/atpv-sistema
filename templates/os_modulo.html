@@ -1236,7 +1236,7 @@ function osEnviarCliente(){
 }
 // cobrança PIX de uma OS: código copia-e-cola já com o nº da OS (aparece no extrato como identificador)
 function osPixChaveFmt(c){ var d=String(c||'').replace(/\D/g,''); if(d.length===14&&/^[\d.\-\/ ]+$/.test(c)) return 'CNPJ '+d.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/,'$1.$2.$3/$4-$5'); return String(c||''); }
-function osCobrarTexto(v){
+function osCobrarTexto(v, cod){
   var emp=(OS.cad||{}).empresa||{}, d=OS.atual, o=d.os, v2=d.veiculo||{}, L=[];
   var serv=(d.itens||[]).map(function(i){ return i.descricao; }).filter(Boolean).slice(0,3).join(', ')||o.processo_tipo||'';
   L.push('*'+(emp.empresa_nome||'Diego Despachante').toUpperCase()+'*');
@@ -1247,13 +1247,18 @@ function osCobrarTexto(v){
   L.push('');
   L.push('*Valor: '+osR(v)+'*');
   L.push('');
-  L.push('Pague pelo *PIX copia e cola*');
-  L.push('(o código vai na próxima mensagem).');
+  if(cod){
+    L.push('*PIX copia e cola* 👇');
+    L.push('(copie só o código abaixo e cole no app do banco)');
+    L.push('');
+    L.push(cod);
+  } else {
+    L.push('Pague pelo *PIX copia e cola*');
+    L.push('(o código vai na próxima mensagem).');
+  }
   L.push('');
-  L.push('Ou pela chave PIX:');
-  L.push(osPixChaveFmt(emp.pix_chave));
-  if(emp.pix_nome) L.push(emp.pix_nome);
-  if(emp.pix_banco) L.push(emp.pix_banco);
+  L.push('⚠️ Pague *somente pelo PIX copia e cola* acima: ele já leva o nº da OS e o valor certo.');
+  L.push('Se outra pessoa for pagar, envie este código para ela.');
   L.push('');
   L.push('Depois mande o comprovante aqui. Obrigado!');
   return L.join('\n');
@@ -1270,10 +1275,10 @@ function osCobrarPix(){
     '<div class="nv-cel" style="margin-top:10px"><div class="nv-chat"><div class="nv-bolha" id="ocp-msg"></div></div></div>'+
     '<p class="os-small" style="margin-top:8px">O código PIX leva o identificador <b>OS'+o.numero+'</b>. Quando cair na conta, confira esse identificador no extrato e dê a baixa no 💰 Recebimento.</p>'+
     '<div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:8px">'+
-    '<button class="nv-bt nv-whats" style="width:auto;padding:10px 16px" onclick="osAbrirZap(osE(\'ocp-cel\').value, osCobrarTexto(OS.cobrarV))">1 · Enviar cobrança no WhatsApp</button>'+
-    '<button class="nv-bt nv-whats" style="width:auto;padding:10px 16px" onclick="osAbrirZap(osE(\'ocp-cel\').value, OS.cobrarCod)">2 · Enviar o código PIX</button>'+
+    '<button class="nv-bt" style="width:auto;padding:10px 16px;background:var(--acc,#00d4aa);color:#05231d;font-weight:700" onclick="osCopiarTxt(osCobrarTexto(OS.cobrarV, OS.cobrarCod),\'✓ Mensagem com o código PIX copiada.\')">📋 Copiar mensagem + código</button>'+
     '<button class="btn-sec" onclick="osCopiarTxt(OS.cobrarCod,\'✓ Código PIX copiado.\')">Copiar código PIX</button>'+
-    '<button class="btn-sec" onclick="osCopiarTxt(osCobrarTexto(OS.cobrarV),\'✓ Mensagem copiada.\')">Copiar mensagem</button></div></div>');
+    '<button class="nv-bt nv-whats" style="width:auto;padding:10px 16px" onclick="osAbrirZap(osE(\'ocp-cel\').value, osCobrarTexto(OS.cobrarV, OS.cobrarCod))">📲 Enviar cobrança + código no WhatsApp</button>'+
+    '<button class="btn-sec" onclick="osAbrirZap(osE(\'ocp-cel\').value, OS.cobrarCod)">Enviar só o código PIX</button></div></div>');
   osCobrarAtual();
 }
 function osCobrarAtual(){
@@ -1281,7 +1286,8 @@ function osCobrarAtual(){
   if(!(v>0)) v=0;
   OS.cobrarV=Math.round(v*100)/100;
   OS.cobrarCod=osPixPayload(OS.cobrarV,'OS'+o.numero);
-  osE('ocp-msg').innerHTML=osEsc(osCobrarTexto(OS.cobrarV)).replace(/\*([^*\n]+)\*/g,'<b>$1</b>').replace(/\n/g,'<br>');
+  var _h=osEsc(osCobrarTexto(OS.cobrarV, OS.cobrarV>0?OS.cobrarCod:'')); if(OS.cobrarV>0) _h=_h.split(osEsc(OS.cobrarCod)).join('<span style="word-break:break-all;font-family:monospace;font-size:11px">'+osEsc(OS.cobrarCod)+'</span>');
+  osE('ocp-msg').innerHTML=_h.replace(/\*([^*\n]+)\*/g,'<b>$1</b>').replace(/\n/g,'<br>');
   var box=osE('ocp-pix'); box.dataset.cod='';
   if(!(v>0)){ box.innerHTML='<p class="os-small os-dev">Informe o valor.</p>'; return; }
   osPixBloco(box, OS.cobrarV, 'OS'+o.numero);
