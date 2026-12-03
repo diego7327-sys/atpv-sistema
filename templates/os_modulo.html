@@ -1257,11 +1257,8 @@ function osCobrarTexto(v, cod){
     L.push('(o código vai na próxima mensagem).');
   }
   L.push('');
-  L.push('Ou pela chave PIX:');
-  L.push(osPixChaveFmt(emp.pix_chave));
-  if(emp.pix_nome) L.push(emp.pix_nome);
-  if(emp.pix_banco) L.push(emp.pix_banco);
-  L.push('⚠️ Pela chave, escreva na mensagem do PIX: *OS '+o.numero+'*');
+  L.push('⚠️ Pague *somente pelo PIX copia e cola* acima: ele já leva o nº da OS e o valor certo.');
+  L.push('Se outra pessoa for pagar, envie este código para ela.');
   L.push('');
   L.push('Depois mande o comprovante aqui. Obrigado!');
   return L.join('\n');
