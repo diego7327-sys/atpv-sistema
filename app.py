@@ -3030,6 +3030,14 @@ try:
 except Exception as _e_laudo:
     print("Laudo de leilão não carregou: %s" % _e_laudo)
 
+# ── CONSULTAS: emissão de documentos (CRLV-e) ──
+try:
+    from emissao_docs import registrar as _registrar_emissao
+    if DATABASE_URL:
+        _registrar_emissao(app, db, login_required)
+except Exception as _e_emis:
+    print("Emissão de documentos não carregou: %s" % _e_emis)
+
 # ── ALFA: assistente do escritório (só consulta) ──────────────
 try:
     from alfa import registrar as _registrar_alfa
