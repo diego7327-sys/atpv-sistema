@@ -188,6 +188,13 @@ ALTER TABLE IF EXISTS usuarios  ADD COLUMN IF NOT EXISTS forma_padrao_id BIGINT;
 
 -- FISCAL: cada item é REPASSE (taxa/débito pago a terceiro, reembolso) ou HONORÁRIO (receita do escritório)
 ALTER TABLE ordens_servico ADD COLUMN IF NOT EXISTS pedido_por TEXT DEFAULT '';
+-- QUEM PEDIU / CONTATO (quando não é o proprietário: intermediário, filho, mãe, pai, parente…) — na OS e no cadastro da placa
+ALTER TABLE ordens_servico ADD COLUMN IF NOT EXISTS solicitante_nome    TEXT DEFAULT '';
+ALTER TABLE ordens_servico ADD COLUMN IF NOT EXISTS solicitante_tel     TEXT DEFAULT '';
+ALTER TABLE ordens_servico ADD COLUMN IF NOT EXISTS solicitante_vinculo TEXT DEFAULT '';
+ALTER TABLE IF EXISTS veiculos ADD COLUMN IF NOT EXISTS contato_nome    TEXT DEFAULT '';
+ALTER TABLE IF EXISTS veiculos ADD COLUMN IF NOT EXISTS contato_tel     TEXT DEFAULT '';
+ALTER TABLE IF EXISTS veiculos ADD COLUMN IF NOT EXISTS contato_vinculo TEXT DEFAULT '';
 ALTER TABLE os_itens ADD COLUMN IF NOT EXISTS natureza  TEXT DEFAULT '';
 ALTER TABLE os_itens ADD COLUMN IF NOT EXISTS categoria TEXT DEFAULT '';
 ALTER TABLE os_itens ADD COLUMN IF NOT EXISTS orgao     TEXT DEFAULT '';
@@ -757,9 +764,10 @@ CAMPOS_CLIENTE = ("cpf_cnpj", "nome", "nasc", "rg", "rg_org", "cnh", "ecivil", "
                   "endereco", "numero", "complemento", "bairro", "cidade", "fone", "cel",
                   "email", "tipo", "forma_pgto_padrao", "obs")
 CAMPOS_VEICULO = ("placa", "renavam", "chassi", "modelo", "ano_fab", "ano_mod", "cor",
-                  "combustivel", "categoria", "municipio")
+                  "combustivel", "categoria", "municipio", "contato_nome", "contato_tel", "contato_vinculo")
 CAMPOS_OS_EDIT = ("obs_cliente", "despachante", "codigo_web", "protocolo", "proprietario_anterior",
-                  "restricao_financeira", "financeira", "obs", "pedido_por")
+                  "restricao_financeira", "financeira", "obs", "pedido_por",
+                  "solicitante_nome", "solicitante_tel", "solicitante_vinculo")
 
 
 # ── utilidades ────────────────────────────────────────────────
@@ -2021,6 +2029,12 @@ def registrar(app, db, login_required):
                  session.get('empresa_id'), d.get("atendimento_id") or None, d.get("processo_tipo_id") or None,
                  _num(d.get("desconto")), (d.get("obs_cliente") or "").strip(), (d.get("pedido_por") or "").strip().upper()))
             oid = cur.fetchone()['id']
+            sn, st_, sv = ((d.get("solicitante_nome") or "").strip().upper(), (d.get("solicitante_tel") or "").strip(),
+                           (d.get("solicitante_vinculo") or "").strip().upper())
+            if sn or st_:
+                cur.execute("UPDATE ordens_servico SET solicitante_nome=%s, solicitante_tel=%s, solicitante_vinculo=%s WHERE id=%s",
+                            (sn, st_, sv, oid))
+                _contato_placa(cur, d.get("veiculo_id") or None, sn, st_, sv)
             _ocorrencia(cur, oid, 'outras', ('Orçamento criado' if tipo == 'orcamento' else 'OS aberta') +
                         ' por ' + _eu())
             for it in (d.get("itens") or []):
@@ -2076,6 +2090,10 @@ def registrar(app, db, login_required):
                             ", atualizado = NOW() WHERE id = %s", vals + [o['id']])
                 if mudou:
                     _ocorrencia(cur, o['id'], 'outras', 'Cadastro alterado: ' + ', '.join(mudou))
+            if any(k in d for k in ('solicitante_nome', 'solicitante_tel', 'solicitante_vinculo')):
+                cur.execute("SELECT veiculo_id, solicitante_nome, solicitante_tel, solicitante_vinculo FROM ordens_servico WHERE id=%s", (o['id'],))
+                x = cur.fetchone()
+                _contato_placa(cur, x['veiculo_id'], x['solicitante_nome'], x['solicitante_tel'], x['solicitante_vinculo'])
         return jsonify({"ok": True})
 
     @app.route("/api/os/<int:numero>/status", methods=["POST"])
@@ -3467,6 +3485,13 @@ def registrar(app, db, login_required):
                      (ex.get('cidade') or '').strip().upper(), (ex.get('cep') or '').strip()))
         return cur.fetchone()['id']
 
+    def _contato_placa(cur, veiculo_id, nome, tel, vinc):
+        """Guarda no cadastro da placa quem pediu (o último contato informado)."""
+        if not veiculo_id or not ((nome or '').strip() or (tel or '').strip()):
+            return
+        cur.execute("UPDATE veiculos SET contato_nome=%s, contato_tel=%s, contato_vinculo=%s WHERE id=%s",
+                    ((nome or '').strip().upper(), (tel or '').strip(), (vinc or '').strip().upper(), veiculo_id))
+
     def _resp_por_tel(cur, tel):
         """Só o celular de quem pediu (sem nome): acha pelo celular ou cadastra 'SOLICITANTE <cel>'."""
         dig = _so_dig(tel)
@@ -3485,14 +3510,24 @@ def registrar(app, db, login_required):
         ct_tipo = (data.get('contratante_tipo') or g('ct_tipo') or '').strip()
         ct_nome, ct_doc = (data.get('contratante_nome') or g('ct_nome')), (data.get('contratante_cpf') or g('ct_cpf'))
         resp = None
-        if (ct_nome or '').strip() or _so_dig(ct_doc):
+        # responsável/revenda (quem paga) só com CPF/CNPJ; sem documento vira "quem pediu" (contato) — ver _solic_do_snap
+        if _so_dig(ct_doc):
             revenda = ct_tipo in ('empresa', 'concessionaria', 'despachante')
             resp = _cli_achar_criar(cur, ct_nome, ct_doc, g('ct_tel'), 'revenda' if revenda else None)
-        elif g('ct_tel'):
-            resp = _resp_por_tel(cur, g('ct_tel'))
         if resp == prop:
             resp = None
         return resp
+
+    def _solic_do_snap(data, snap):
+        g = lambda k: (snap.get(k) or '').strip()
+        ct_doc = data.get('contratante_cpf') or g('ct_cpf')
+        if _so_dig(ct_doc):
+            return None
+        nome = (data.get('contratante_nome') or g('ct_nome') or '').strip().upper()
+        tel = g('ct_tel')
+        if not nome and not tel:
+            return None
+        return (nome, tel, g('ct_vinculo').upper())
 
     def os_atpv_atualiza(cur, aid, data, snap):
         """Atendimento do ATPV salvo de novo (com dados novos): completa a OS sem apagar nada."""
@@ -3502,6 +3537,11 @@ def registrar(app, db, login_required):
             return os_de_atpv(cur, aid, data, snap)
         g = lambda k: (snap.get(k) or '').strip()
         prop = _cli_achar_criar(cur, g('v_nome'), g('v_cpf'), g('v_cel'))
+        sol = _solic_do_snap(data, snap)
+        if sol:
+            cur.execute("""UPDATE ordens_servico SET solicitante_nome=%s, solicitante_tel=%s, solicitante_vinculo=%s
+                           WHERE id=%s RETURNING veiculo_id""", (sol[0], sol[1], sol[2], o['id']))
+            _contato_placa(cur, cur.fetchone()['veiculo_id'], *sol)
         if not o['responsavel_id']:
             resp = _resp_do_snap(cur, data, snap, o['cliente_id'])
             if resp:
@@ -3555,6 +3595,11 @@ def registrar(app, db, login_required):
                     (numero, prop, resp, vid, str(session.get('user_id') or ''), _eu(), st_os, (data.get('obs') or g('ct_obs') or '').strip(),
                      session.get('empresa_id'), aid, TIPO_ATPV, 'CORTESIA' if cortesia else '', (data.get('pedido_por') or '').strip().upper()))
         oid = cur.fetchone()['id']
+        sol = _solic_do_snap(data, snap)
+        if sol:
+            cur.execute("UPDATE ordens_servico SET solicitante_nome=%s, solicitante_tel=%s, solicitante_vinculo=%s WHERE id=%s",
+                        (sol[0], sol[1], sol[2], oid))
+            _contato_placa(cur, vid, *sol)
         if cortesia:
             _ocorrencia(cur, oid, 'outras', 'ATPV feito como CORTESIA (sem cobrança) — OS concluída com honorário R$ 0,00')
         _add_item(cur, oid, {"descricao": "ATPV-E — PROCURAÇÃO / AUTORIZAÇÃO DE TRANSFERÊNCIA", "valor": str(valor), "natureza": "honorario"})
