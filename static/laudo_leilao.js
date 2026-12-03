@@ -5,7 +5,7 @@
   var PACOTES = [
     { id: 'simples', nome: 'Simples', custo: '≈ R$ 13,20', ativo: true,
       itens: 'Leilão com score · indício de sinistro · monta indicada · FIPE' },
-    { id: 'compra_segura', nome: 'Compra Segura', custo: '≈ R$ 25', ativo: false,
+    { id: 'compra_segura', nome: 'Compra Segura', custo: '≈ R$ 23,70', ativo: true,
       itens: 'Simples + CSV · situação no Detran · gravame · roubo/furto · recall · débitos' },
     { id: 'premium', nome: 'Premium', custo: '≈ R$ 42', ativo: false,
       itens: 'Compra Segura + histórico de proprietários + fotos do leilão' }
