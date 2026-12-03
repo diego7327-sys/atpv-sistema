@@ -4728,6 +4728,16 @@ function alfaCard(p,mi,pi){
   if(p.tipo==='devedores') return alfaCardDev(p);
   if(p.tipo==='fechamento') return alfaCardFech(p);
   if(p.tipo==='criar_processo') return alfaCardProc(p,mi,pi);
+  if(p.tipo==='criar_pendencia'){
+    var c=p.resumo||{}, q='<div class="alfa-card"><h5>⏰ LEMBRETE (PENDÊNCIA) NA OS '+c.numero+' — CONFIRA</h5>';
+    q+=alfaLin('Cliente',alfaEsc(c.cliente||''))+alfaLin('Placa',alfaEsc(c.placa||''))+alfaLin('Responsável',alfaEsc(c.responsavel||''))+alfaLin('Lembrar em','<b>'+alfaEsc(c.data||'')+'</b>');
+    q+='<div class="tot"><span>Pendência</span><span style="text-align:right">'+alfaEsc(c.descricao||'')+'</span></div>';
+    if(p.estado==='feita') q+='<div class="est" style="color:var(--acc)">✓ Lembrete criado na <a class="alfa-os" onclick="alfaIrOS('+c.numero+')">OS '+c.numero+'</a> (aba Pendências)</div>';
+    else if(p.estado==='cancelada') q+='<div class="est" style="color:var(--mut)">✕ Cancelado</div>';
+    else q+=(p.erro?'<div class="est" style="color:#ff8a95">'+alfaEsc(p.erro)+'</div>':'')+
+      '<div class="bts"><button class="no" onclick="alfaProp('+mi+','+pi+',\'cancelar\',this)">Cancelar</button><button class="ok" onclick="alfaProp('+mi+','+pi+',\'confirmar\',this)">✓ Confirmar lembrete</button></div>';
+    return q+'</div>';
+  }
   if(p.tipo==='anotar_os'){
     var a=p.resumo||{}, k='<div class="alfa-card"><h5>📝 ANOTAR NA OS '+a.numero+' — CONFIRA</h5>';
     k+=alfaLin('Cliente',alfaEsc(a.cliente||''))+alfaLin('Placa',alfaEsc(a.placa||''))+alfaLin('Campo',a.campo==='protocolo'?'Protocolo':'Observação (acrescenta)');
@@ -4774,7 +4784,7 @@ function alfaEnviar(){
   i.value=''; i.style.height='auto';
   ALFA.hist.push({papel:'user',texto:t}); ALFA.ocupado=true; alfaRender();
   fetch('/api/alfa/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mensagens:ALFA.hist.filter(function(m){ return !m.erro; }).map(function(m){
-     var t=m.texto||''; (m.propostas||[]).filter(function(p){ return p.tipo!=='fechamento'&&p.tipo!=='devedores'; }).forEach(function(p){ t+='\n[cartão '+(p.tipo==='anotar_os'?'anotação na OS '+(p.resumo||{}).numero:((p.resumo||{}).tipo||(p.resumo||{}).tipo_proc||'OS'))+' para '+((p.resumo||{}).cliente||'')+': '+(p.estado==='feita'?'CONFIRMADO, criada OS '+p.numero:p.estado==='cancelada'?'cancelado pela pessoa':'ainda aguardando o Confirmar')+']'; });
+     var t=m.texto||''; (m.propostas||[]).filter(function(p){ return p.tipo!=='fechamento'&&p.tipo!=='devedores'; }).forEach(function(p){ t+='\n[cartão '+(p.tipo==='anotar_os'?'anotação na OS '+(p.resumo||{}).numero:p.tipo==='criar_pendencia'?'lembrete/pendência na OS '+(p.resumo||{}).numero:((p.resumo||{}).tipo||(p.resumo||{}).tipo_proc||'OS'))+' para '+((p.resumo||{}).cliente||'')+': '+(p.estado==='feita'?'CONFIRMADO, criada OS '+p.numero:p.estado==='cancelada'?'cancelado pela pessoa':'ainda aguardando o Confirmar')+']'; });
      return {papel:m.papel,texto:t}; })})})
    .then(function(r){ return r.json().then(function(j){ return {ok:r.ok,j:j}; }); })
    .then(function(x){ ALFA.ocupado=false;
