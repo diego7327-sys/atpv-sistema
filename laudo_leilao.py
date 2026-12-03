@@ -78,6 +78,11 @@ def _s(x):
     return "" if x is None else str(x).strip()
 
 
+def _t(x):
+    """Texto da APIBrasil para exibir: vem com "_" no lugar de espaço (ALLIANZ_SEGUROS_SA)."""
+    return re.sub(r"\s+", " ", _s(x).replace("_", " ")).strip()
+
+
 # ───────────────────────── APIBrasil: Leilão com Score ─────────────────────────
 def consultar_leilao(placa, teste):
     token = os.environ.get("APIBRASIL_TOKEN", "").strip()
@@ -103,58 +108,58 @@ def converter_leilao(placa, lei, sin, data_consulta, id_consulta):
     ocs = [o for o in (lei.get("ocorrencias") or []) if isinstance(o, dict)]
     registros = []
     for o in ocs:
-        data = _s(o.get("data_leilao"))
+        data = _t(o.get("data_leilao"))
         registros.append({
-            "leiloeiro": _s(o.get("leiloeiro")), "comitente": _s(o.get("comitente")),
-            "lote": "" if _s(o.get("lote")) in ("0", "") else _s(o.get("lote")),
+            "leiloeiro": _t(o.get("leiloeiro")), "comitente": _t(o.get("comitente")),
+            "lote": "" if _t(o.get("lote")) in ("0", "") else _t(o.get("lote")),
             "dataLeilao": "" if data.startswith("01/01/0001") else data,
-            "patio": _s(o.get("patio")),
-            "condicoesVeiculo": _s(o.get("condicao_geral_veiculo")),
-            "situacaoChassi": _s(o.get("situacao_chassi")),
-            "condicoesMotor": _s(o.get("condicao_motor")),
-            "condicoesCambio": _s(o.get("condicao_cambio")),
-            "condicoesMecanica": _s(o.get("condicao_mecanica")),
-            "observacao": _s(o.get("observacoes")),
+            "patio": _t(o.get("patio")),
+            "condicoesVeiculo": _t(o.get("condicao_geral_veiculo")),
+            "situacaoChassi": _t(o.get("situacao_chassi")),
+            "condicoesMotor": _t(o.get("condicao_motor")),
+            "condicoesCambio": _t(o.get("condicao_cambio")),
+            "condicoesMecanica": _t(o.get("condicao_mecanica")),
+            "observacao": _t(o.get("observacoes")),
             "imagens": [i for i in (o.get("imagens") or []) if isinstance(i, str)],
         })
     try:
-        qtd = int(_s(lei.get("quantidade_ocorrencias")) or 0)
+        qtd = int(_t(lei.get("quantidade_ocorrencias")) or 0)
     except ValueError:
         qtd = 0
     ck = lei.get("check_list_veiculo") or {}
-    tem_ck = _s(ck.get("existe_informacao")) == "1"
+    tem_ck = _t(ck.get("existe_informacao")) == "1"
 
     def parte(k):
         if not tem_ck:
             return "NAO INFORMADO"
         p = ck.get(k)
         if isinstance(p, dict):
-            return _s(p.get("descricao")) or _s(p.get("codigo")) or "NAO INFORMADO"
-        return _s(p) or "NAO INFORMADO"
+            return _t(p.get("descricao")) or _t(p.get("codigo")) or "NAO INFORMADO"
+        return _t(p) or "NAO INFORMADO"
 
     checklist = {
         "frente": parte("frente"), "traseira": parte("traseira"), "teto": parte("teto"),
         "interior": parte("interior"), "lateralEsquerda": parte("lateral_esquerda"),
         "lateralDireita": parte("lateral_direita"),
-        "rodas": (_s(ck.get("rodas_faltantes")) or "NAO INFORMADO") if tem_ck else "NAO INFORMADO",
-        "queimado": (_s(ck.get("local_queimado")) or "NAO INFORMADO") if tem_ck else "NAO INFORMADO",
-        "airBag": (_s(ck.get("airbags_rompidos")) or "NAO INFORMADO") if tem_ck else "NAO INFORMADO",
-        "obs": (_s(ck.get("observacoes")) or "NAO INFORMADO") if tem_ck else "NAO INFORMADO",
+        "rodas": (_t(ck.get("rodas_faltantes")) or "NAO INFORMADO") if tem_ck else "NAO INFORMADO",
+        "queimado": (_t(ck.get("local_queimado")) or "NAO INFORMADO") if tem_ck else "NAO INFORMADO",
+        "airBag": (_t(ck.get("airbags_rompidos")) or "NAO INFORMADO") if tem_ck else "NAO INFORMADO",
+        "obs": (_t(ck.get("observacoes")) or "NAO INFORMADO") if tem_ck else "NAO INFORMADO",
     }
     L = {
         "existeRegistro": bool(qtd or registros),
-        "placa": _s(dv.get("placa")) or placa,
-        "chassi": _s(dv.get("chassi")), "modelo": _s(dv.get("marca_modelo")),
+        "placa": _t(dv.get("placa")) or placa,
+        "chassi": _t(dv.get("chassi")), "modelo": _t(dv.get("marca_modelo")),
         "situacaoChassi": next((r["situacaoChassi"] for r in registros if r["situacaoChassi"]), ""),
-        "anoFabricacao": _s(dv.get("ano_fabricacao")), "anoModelo": _s(dv.get("ano_modelo")),
-        "combustivel": _s(dv.get("combustivel")), "cor": _s(dv.get("cor")),
-        "renavam": _s(dv.get("renavam")), "segmento": _s(dv.get("categoria")), "subSegmento": "",
-        "score": "", "aceitaVeiculo": _s(sc.get("aceitacao")),
-        "percentualSobreRef": _s(sc.get("percentual_sobre_tabela_referencia")),
-        "exigenciaVistoriaEspecial": _s(sc.get("exige_vistoria_especial")),
-        "scorePontuacao": _s(sc.get("pontuacao")), "descricaoPontuacao": _s(sc.get("descricao_pontuacao")),
-        "motor": _s(dv.get("motor")), "numeroCaixaCambio": _s(dv.get("cambio")),
-        "numeroCarroceria": _s(dv.get("carroceria")),
+        "anoFabricacao": _t(dv.get("ano_fabricacao")), "anoModelo": _t(dv.get("ano_modelo")),
+        "combustivel": _t(dv.get("combustivel")), "cor": _t(dv.get("cor")),
+        "renavam": _t(dv.get("renavam")), "segmento": _t(dv.get("categoria")), "subSegmento": "",
+        "score": "", "aceitaVeiculo": _t(sc.get("aceitacao")),
+        "percentualSobreRef": _t(sc.get("percentual_sobre_tabela_referencia")),
+        "exigenciaVistoriaEspecial": _t(sc.get("exige_vistoria_especial")),
+        "scorePontuacao": _t(sc.get("pontuacao")), "descricaoPontuacao": _t(sc.get("descricao_pontuacao")),
+        "motor": _t(dv.get("motor")), "numeroCaixaCambio": _t(dv.get("cambio")),
+        "numeroCarroceria": _t(dv.get("carroceria")),
         "registrosLeilao": registros, "checkList": checklist,
     }
     dados = {"status": "sucesso", "dados": {
@@ -171,7 +176,7 @@ def converter_leilao(placa, lei, sin, data_consulta, id_consulta):
         res_leilao = f"{n} registro(s)" + (f" ({det}{' e outros' if n > 1 else ''})" if det else "")
     else:
         res_leilao = "Nenhum registro encontrado"
-    tem_sin = _s(sin.get("existe_ocorrencia")) == "1"
+    tem_sin = _t(sin.get("existe_ocorrencia")) == "1"
     bases = [
         {"base": "Leilão com Score", "resultado": res_leilao, "temRegistro": bool(n)},
         {"base": "Indício de sinistro (bases de seguradoras)",
@@ -230,7 +235,7 @@ def consultar_fipe(placa):
                 return _s(low.get(n.lower()))
         return ""
 
-    o = cands[0]
+    o = next((c for c in cands if c.get("principal") is True), cands[0])
     kv = next(k for k in o if k.lower() in ("valor", "valorfipe", "valor_fipe", "preco", "price"))
     fipe = {
         "valor": _valor_brl(o[kv]),
