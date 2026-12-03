@@ -302,6 +302,24 @@ def consultar_situacao(placa):
     return res
 
 
+def _arquivo(campo):
+    """IMAGE_FILE / PDF_FILE da API Full: texto JSON {"MIME_TYPE":..,"FILE_BASE64":..} (às vezes já objeto)."""
+    if not campo:
+        return "", ""
+    o = campo
+    if isinstance(campo, str):
+        try:
+            o = json.loads(campo, strict=False)
+        except Exception:
+            m = re.search(r'"FILE_BASE64"\s*:\s*"([^"]+)"', campo)
+            t = re.search(r'"MIME_TYPE"\s*:\s*"([^"]+)"', campo)
+            o = {"FILE_BASE64": m.group(1) if m else "", "MIME_TYPE": t.group(1) if t else ""}
+    if not isinstance(o, dict):
+        return "", ""
+    b64 = re.sub(r"\s+", "", _s(o.get("FILE_BASE64") or o.get("file_base64"))).replace("\\/", "/")
+    return _s(o.get("MIME_TYPE") or o.get("mime_type")).lower(), b64
+
+
 def _sim(x):
     return _s(x).upper() in ("SIM", "S", "TRUE", "1") or x is True
 
@@ -374,12 +392,9 @@ def converter_situacao(raws, tem_sinistro):
         csv = {"numero": _s(o.get("IDENTIFICACAO_CSV")), "tipo": _s(o.get("TIPO_CSV")),
                "data": _s(o.get("DATA_INSPECAO")), "itl": _s(o.get("ITL")),
                "municipio": _s(o.get("MUNICIPIO_UF")), "resultado": _s(o.get("MENSAGEM")), "monta": ""}
-        try:
-            im = json.loads(o.get("IMAGE_FILE") or "{}")
-            if im.get("FILE_BASE64"):
-                csv["imagem"] = f"data:{(im.get('MIME_TYPE') or 'image/png').lower()};base64,{im['FILE_BASE64']}"
-        except Exception:
-            pass
+        mime, b64 = _arquivo(o.get("IMAGE_FILE"))
+        if b64:
+            csv["imagem"] = f"data:{mime or 'image/png'};base64,{b64}"
 
     return {
         "proprietario": proprietario,
@@ -599,6 +614,29 @@ def registrar(app, db, login_required):
             id_ = cur.fetchone()["id"]
         _processar(id_, placa, _s(b.get("pacote")) or "compra_segura", True, reuso)
         return jsonify(ok=True, id=id_)
+
+    @app.route("/api/laudo-leilao/<int:id_>/csv-img", methods=["GET"])
+    @login_required
+    def laudo_csv_img(id_):
+        if session.get("perfil") != "admin":
+            return jsonify(ok=False, erro="só admin"), 403
+        import base64
+        with db() as cur:
+            cur.execute("SELECT bruto, r2_chave FROM laudos_leilao WHERE id=%s", (id_,))
+            r = cur.fetchone()
+        txt = r["bruto"] or (ARM.r2_ler(r["r2_chave"] + ".json").decode("utf-8") if r["r2_chave"] else "{}")
+        j = json.loads(txt)
+        cv = (j.get("dados") or {}).get("VEICULAR") or ((j.get("situacao_apifull") or {}).get("csv-v2") or {}).get("dados", {}).get("VEICULAR") or {}
+        ocs = (cv.get("CSV") or {}).get("OCORRENCIAS") or []
+        if not ocs:
+            return jsonify(ok=False, erro="sem CSV"), 404
+        o = ocs[0]
+        tipo = request.args.get("tipo", "img")
+        mime, b64 = _arquivo(o.get("PDF_FILE" if tipo == "pdf" else "IMAGE_FILE"))
+        if not b64:
+            return jsonify(ok=False, erro="sem arquivo", tipo_campo=str(type(o.get("IMAGE_FILE"))),
+                           inicio=_s(o.get("IMAGE_FILE"))[:80]), 404
+        return Response(base64.b64decode(b64), mimetype=mime or ("application/pdf" if tipo == "pdf" else "image/png"))
 
     @app.route("/api/laudo-leilao/<int:id_>/bruto", methods=["GET"])
     @login_required
