@@ -559,10 +559,25 @@ def registrar(app, db, login_required):
     @app.route("/api/laudo-leilao", methods=["GET"])
     @login_required
     def laudo_lista():
+        """?dia=AAAA-MM-DD  |  ?mes=AAAA-MM  |  ?placa=ABC1D23  (combináveis). Sem filtro: só as de hoje."""
+        dia = _s(request.args.get("dia"))[:10]
+        mes = _s(request.args.get("mes"))[:7]
+        placa = re.sub(r"[^A-Z0-9]", "", _s(request.args.get("placa")).upper())
+        cond, par = ["pacote NOT LIKE 'api:%%'"], []
+        if not (dia or mes or placa):
+            dia = _agora().strftime("%Y-%m-%d")
+        if re.fullmatch(r"\d{4}-\d{2}-\d{2}", dia):
+            cond.append("criado LIKE %s"); par.append(dia + "%")
+        if re.fullmatch(r"\d{4}-\d{2}", mes):
+            cond.append("criado LIKE %s"); par.append(mes + "%")
+        if placa:
+            cond.append("placa LIKE %s"); par.append("%" + placa + "%")
         with db() as cur:
-            cur.execute("""SELECT id, placa, pacote, teste, usuario, criado, status, erro, resultado, custo
-                           FROM laudos_leilao WHERE pacote NOT LIKE 'api:%%' ORDER BY id DESC LIMIT 80""")
-            return jsonify(ok=True, itens=[dict(r) for r in cur.fetchall()])
+            cur.execute(f"""SELECT id, placa, pacote, teste, usuario, criado, status, erro, resultado, custo
+                            FROM laudos_leilao WHERE {' AND '.join(cond)} ORDER BY id DESC LIMIT 500""", par)
+            itens = [dict(r) for r in cur.fetchall()]
+        total = sum(_valor_brl(i["custo"]) or 0 for i in itens if i["status"] == "ok" and not i["teste"])
+        return jsonify(ok=True, itens=itens, total_custo=round(total, 2))
 
     BARRA = """<style>
 *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
