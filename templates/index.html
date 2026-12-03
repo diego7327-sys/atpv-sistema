@@ -4582,6 +4582,7 @@ setInterval(carregarHist,300000);
 .alfa-m.eu{background:rgba(0,212,170,.14);border:1px solid rgba(0,212,170,.35);align-self:flex-end;border-top-right-radius:4px}
 .alfa-m.err{border-color:rgba(255,71,87,.5);color:#ff8a95}
 .alfa-m ul{margin:4px 0 4px 18px;padding:0}.alfa-m li{margin:2px 0}
+.alfa-card a.alfa-os,.alfa-card h5 a{color:var(--acc);font-weight:700;cursor:pointer;text-decoration:underline}
 .alfa-m a.alfa-os{color:var(--acc);font-weight:700;cursor:pointer;text-decoration:underline}
 .alfa-pens{color:var(--mut);font-style:italic}
 .alfa-sug{display:flex;flex-direction:column;gap:6px;margin-top:2px}
@@ -4635,7 +4636,7 @@ function alfaFmt(t){
   if(lista) out+='</ul>';
   return out.replace(/(<br>)+$/,'').replace(/^#+\s*/gm,'');
 }
-function alfaIrOS(n){ try{ if(typeof modulo==='function') modulo('os'); setTimeout(function(){ if(typeof osAbrir==='function') osAbrir(n); },300); }catch(e){} }
+function alfaIrOS(n,aba){ try{ if(window.innerWidth<=700) alfaFechar(); if(typeof modulo==='function') modulo('os'); setTimeout(function(){ if(typeof osAbrir==='function') osAbrir(n, aba||undefined); },300); }catch(e){} }
 function alfaSalvar(){ try{ sessionStorage.setItem('alfa_hist',JSON.stringify(ALFA.hist.slice(-30))); }catch(e){} }
 function alfaRender(){
   var b=document.getElementById('alfa-msgs'), h='';
@@ -4657,7 +4658,7 @@ function alfaCardProc(p,mi,pi){
      alfaLin('Órgão',alfaEsc(r.orgao||''))+alfaLin('AIT',alfaEsc((r.aits||[]).join(', ')))+alfaLin('Protocolado em',alfaEsc(r.data_protocolo||''))+alfaLin('Prazo final',alfaEsc(r.data_vencimento||''))+
      alfaLin('Lembrete',alfaEsc((r.lembrete||'')+(r.acao?' — '+r.acao:'')));
   (r.avisos||[]).forEach(function(a){ h+='<div style="color:#ffa502;font-size:12px;margin:3px 0">'+alfaEsc(a)+'</div>'; });
-  h+='<div class="tot"><span>OS</span><span>'+(r.os_vincular?'liga na OS '+r.os_vincular:(r.cortesia?'nova — CORTESIA':'nova — '+alfaR(r.valor)))+'</span></div>';
+  h+='<div class="tot"><span>OS</span><span>'+(r.os_vincular?'liga na <a class="alfa-os" onclick="alfaIrOS('+r.os_vincular+')">OS '+r.os_vincular+'</a>':(r.cortesia?'nova — CORTESIA':'nova — '+alfaR(r.valor)))+'</span></div>';
   if(p.estado==='feita') h+='<div class="est" style="color:var(--acc)">✓ Processo criado em Recursos'+(p.numero?' — <a class="alfa-os" onclick="alfaIrOS('+p.numero+')">OS '+p.numero+'</a>':'')+'</div>';
   else if(p.estado==='cancelada') h+='<div class="est" style="color:var(--mut)">✕ Cancelado</div>';
   else h+=(p.erro?'<div class="est" style="color:#ff8a95">'+alfaEsc(p.erro)+'</div>':'')+
@@ -4729,17 +4730,17 @@ function alfaCard(p,mi,pi){
   if(p.tipo==='fechamento') return alfaCardFech(p);
   if(p.tipo==='criar_processo') return alfaCardProc(p,mi,pi);
   if(p.tipo==='criar_pendencia'){
-    var c=p.resumo||{}, q='<div class="alfa-card"><h5>⏰ LEMBRETE (PENDÊNCIA) NA OS '+c.numero+' — CONFIRA</h5>';
+    var c=p.resumo||{}, q='<div class="alfa-card"><h5>⏰ LEMBRETE (PENDÊNCIA) NA <a onclick="alfaIrOS('+c.numero+',\'pendencias\')">OS '+c.numero+'</a> — CONFIRA</h5>';
     q+=alfaLin('Cliente',alfaEsc(c.cliente||''))+alfaLin('Placa',alfaEsc(c.placa||''))+alfaLin('Responsável',alfaEsc(c.responsavel||''))+alfaLin('Lembrar em','<b>'+alfaEsc(c.data||'')+'</b>');
     q+='<div class="tot"><span>Pendência</span><span style="text-align:right">'+alfaEsc(c.descricao||'')+'</span></div>';
-    if(p.estado==='feita') q+='<div class="est" style="color:var(--acc)">✓ Lembrete criado na <a class="alfa-os" onclick="alfaIrOS('+c.numero+')">OS '+c.numero+'</a> (aba Pendências)</div>';
+    if(p.estado==='feita') q+='<div class="est" style="color:var(--acc)">✓ Lembrete criado na <a class="alfa-os" onclick="alfaIrOS('+c.numero+',\'pendencias\')">OS '+c.numero+'</a> (aba Pendências)</div>';
     else if(p.estado==='cancelada') q+='<div class="est" style="color:var(--mut)">✕ Cancelado</div>';
     else q+=(p.erro?'<div class="est" style="color:#ff8a95">'+alfaEsc(p.erro)+'</div>':'')+
       '<div class="bts"><button class="no" onclick="alfaProp('+mi+','+pi+',\'cancelar\',this)">Cancelar</button><button class="ok" onclick="alfaProp('+mi+','+pi+',\'confirmar\',this)">✓ Confirmar lembrete</button></div>';
     return q+'</div>';
   }
   if(p.tipo==='anotar_os'){
-    var a=p.resumo||{}, k='<div class="alfa-card"><h5>📝 ANOTAR NA OS '+a.numero+' — CONFIRA</h5>';
+    var a=p.resumo||{}, k='<div class="alfa-card"><h5>📝 ANOTAR NA <a onclick="alfaIrOS('+a.numero+')">OS '+a.numero+'</a> — CONFIRA</h5>';
     k+=alfaLin('Cliente',alfaEsc(a.cliente||''))+alfaLin('Placa',alfaEsc(a.placa||''))+alfaLin('Campo',a.campo==='protocolo'?'Protocolo':'Observação (acrescenta)');
     if(a.atual) k+='<div style="font-size:11px;color:var(--mut);margin:4px 0;white-space:pre-wrap">Já tem: '+alfaEsc(a.atual)+'</div>';
     k+='<div class="tot"><span>Anotar</span><span style="text-align:right">'+alfaEsc(a.texto||'')+'</span></div>';
