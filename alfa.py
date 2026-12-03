@@ -21,7 +21,7 @@ MAX_VOLTAS = 6                                                  # ferramentas po
 _TZ = timezone(timedelta(hours=-3))
 
 RE_RECURSO = re.compile(r'RECURSO|DEFESA|SUSPENS|CASSA|JARI|CETRAN|PROCESSO JUDICIAL', re.I)
-TIPOS_PROC = ['Defesa prévia – suspensão CNH', 'Defesa suspensão CNH – JARI', 'Defesa suspensão CNH – CETRAN', 'Processo judicial – suspensão CNH',
+TIPOS_PROC = ['Defesa prévia – suspensão CNH', 'Defesa suspensão CNH – JARI', 'Defesa suspensão CNH – CETRAN', 'Processo judicial – suspensão CNH', 'Processo judicial',
               'Multa – defesa prévia', 'Multa – JARI', 'Multa – CETRAN', 'Cassação', 'Aguardando Diário Oficial', 'Outro']
 
 DESCARTA = ('id', 'criado', 'atualizado', 'empresa_id', 'codigo_web', 'excluida_em', 'excluida_por', 'pesq_auto',
