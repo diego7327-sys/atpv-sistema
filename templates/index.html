@@ -4655,6 +4655,13 @@ function alfaFmt(t){
   if(lista) out+='</ul>';
   return out.replace(/(<br>)+$/,'').replace(/^#+\s*/gm,'');
 }
+function alfaIrProc(id,cli){
+  try{ if(window.innerWidth<=700) alfaFechar(); modulo('agenda');
+    var abre=function(reg){ if(!reg||!reg.id) return; AG.itens[reg.id]=reg; agEditar(reg.id); setTimeout(function(){ var f=document.querySelector('#fc-agenda .ag-form'); if(f) f.scrollIntoView({behavior:'smooth',block:'start'}); },150); };
+    var p= id ? agApi('/api/agenda/'+id) : agApi('/api/agenda/busca?q='+encodeURIComponent(cli)+'&situacao=pendentes').then(function(b){ return (b.itens||[])[0]; });
+    setTimeout(function(){ p.then(abre).catch(function(){ showAlert('Não achei o processo.','err'); }); },300);
+  }catch(e){}
+}
 function alfaIrOS(n,aba){ try{ if(window.innerWidth<=700) alfaFechar(); if(typeof modulo==='function') modulo('os'); setTimeout(function(){ if(typeof osAbrir==='function') osAbrir(n, aba||undefined); },300); }catch(e){} }
 function alfaSalvar(){ try{ sessionStorage.setItem('alfa_hist',JSON.stringify(ALFA.hist.slice(-30))); }catch(e){} }
 function alfaRender(){
@@ -4751,14 +4758,16 @@ function alfaCard(p,mi,pi){
   if(p.tipo==='remarcar_processo'){
     var r2=p.resumo||{}, w='<div class="alfa-card"><h5>⚖️ REMARCAR LEMBRETE DO PROCESSO — CONFIRA</h5>';
     w+=alfaLin('Cliente',alfaEsc(r2.cliente||''))+alfaLin('Tipo',alfaEsc(r2.tipo||''))+(r2.processo?alfaLin('Processo',alfaEsc(r2.processo)):'')+
-       (r2.os?alfaLin('OS','<a class="alfa-os" onclick="alfaIrOS('+r2.os+')">'+r2.os+'</a>'):'')+
+       (r2.os?alfaLin('OS',r2.os):'')+
        alfaLin('Lembrete hoje',alfaEsc(r2.de||''))+alfaLin('Passa para','<b>'+alfaEsc(r2.data_feita||r2.para||'')+'</b>');
     w+='<div class="tot"><span>Fazer</span><span style="text-align:right">'+alfaEsc(r2.nota||'')+'</span></div>';
+    var ir='<div class="bts" style="margin-top:8px">'+(r2.os?'<button class="no" style="color:var(--acc);border-color:rgba(0,212,170,.5)" onclick="alfaIrOS('+r2.os+')">🧾 Abrir OS '+r2.os+'</button>':'')+
+      '<button class="no" style="color:#cfb0ff;border-color:rgba(176,124,255,.55)" onclick="alfaIrProc('+(r2.agenda_id||0)+',\''+alfaEsc(String(r2.cliente||'').replace(/'/g,''))+'\')">⚖️ Abrir o processo (Recursos)</button></div>';
     if(p.estado==='feita') w+='<div class="est" style="color:var(--acc)">✓ Lembrete remarcado em Recursos'+(p.data?' para '+alfaEsc(p.data):'')+'</div>';
     else if(p.estado==='cancelada') w+='<div class="est" style="color:var(--mut)">✕ Cancelado</div>';
     else w+=(p.erro?'<div class="est" style="color:#ff8a95">'+alfaEsc(p.erro)+'</div>':'')+
       '<div class="bts"><button class="no" onclick="alfaProp('+mi+','+pi+',\'cancelar\',this)">Cancelar</button><button class="ok" onclick="alfaProp('+mi+','+pi+',\'confirmar\',this)">✓ Confirmar e remarcar</button></div>';
-    return w+'</div>';
+    return w+ir+'</div>';
   }
   if(p.tipo==='criar_pendencia'){
     var c=p.resumo||{}, q='<div class="alfa-card"><h5>⏰ LEMBRETE (PENDÊNCIA) NA <a onclick="alfaIrOS('+c.numero+',\'pendencias\')">OS '+c.numero+'</a> — CONFIRA</h5>';
