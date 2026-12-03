@@ -89,6 +89,12 @@ def consultar_leilao(placa, teste):
     if not token:
         raise RuntimeError("APIBRASIL_TOKEN não configurado no Render")
     j = _post_json(APIBRASIL_URL, {"tipo": "leilao-completo-score", "placa": placa, "homolog": bool(teste)}, token)
+
+    try:
+        from saldos_api import anotar_apibrasil
+        anotar_apibrasil(j)
+    except Exception:
+        pass
     if j.get("error") or int(j.get("status_code") or 0) != 200:
         raise RuntimeError("APIBrasil: " + _s(j.get("message") or j.get("mensagem") or "erro na consulta")[:200])
     vei = ((j.get("data") or {}).get("veicular") or {})
@@ -261,6 +267,12 @@ def consultar_historico(placa, teste):
     if not token:
         raise RuntimeError("APIBRASIL_TOKEN não configurado no Render")
     j = _post_json(APIBRASIL_URL, {"tipo": "historico-proprietarios", "placa": placa, "homolog": bool(teste)}, token)
+
+    try:
+        from saldos_api import anotar_apibrasil
+        anotar_apibrasil(j)
+    except Exception:
+        pass
     if j.get("error") or int(j.get("status_code") or 0) != 200:
         raise RuntimeError("Histórico de proprietários: " + _s(j.get("message") or "erro")[:200] + " — laudo NÃO emitido.")
     return j

@@ -3038,6 +3038,14 @@ try:
 except Exception as _e_emis:
     print("Emissão de documentos não carregou: %s" % _e_emis)
 
+# ── CONSULTAS: saldo das APIs (só admin) ──
+try:
+    from saldos_api import registrar as _registrar_saldos
+    if DATABASE_URL:
+        _registrar_saldos(app, db, login_required)
+except Exception as _e_sald:
+    print("Saldos das APIs não carregou: %s" % _e_sald)
+
 # ── ALFA: assistente do escritório (só consulta) ──────────────
 try:
     from alfa import registrar as _registrar_alfa

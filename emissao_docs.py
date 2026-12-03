@@ -153,6 +153,12 @@ def emitir_crlv(uf, placa, renavam, documento):
         corpo["renavam"] = renavam
         corpo["cpf"] = documento
     j = _post_json(APIBRASIL_URL, corpo, token, timeout=180)
+
+    try:
+        from saldos_api import anotar_apibrasil
+        anotar_apibrasil(j)
+    except Exception:
+        pass
     if j.get("error") or int(j.get("status_code") or 0) != 200:
         raise RuntimeError(_s(j.get("message") or "a base não emitiu")[:300])
     resp = j.get("response") or j.get("data") or {}
