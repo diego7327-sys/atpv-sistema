@@ -4748,6 +4748,18 @@ function alfaCard(p,mi,pi){
   if(p.tipo==='devedores') return alfaCardDev(p);
   if(p.tipo==='fechamento') return alfaCardFech(p);
   if(p.tipo==='criar_processo') return alfaCardProc(p,mi,pi);
+  if(p.tipo==='remarcar_processo'){
+    var r2=p.resumo||{}, w='<div class="alfa-card"><h5>⚖️ REMARCAR LEMBRETE DO PROCESSO — CONFIRA</h5>';
+    w+=alfaLin('Cliente',alfaEsc(r2.cliente||''))+alfaLin('Tipo',alfaEsc(r2.tipo||''))+(r2.processo?alfaLin('Processo',alfaEsc(r2.processo)):'')+
+       (r2.os?alfaLin('OS','<a class="alfa-os" onclick="alfaIrOS('+r2.os+')">'+r2.os+'</a>'):'')+
+       alfaLin('Lembrete hoje',alfaEsc(r2.de||''))+alfaLin('Passa para','<b>'+alfaEsc(r2.data_feita||r2.para||'')+'</b>');
+    w+='<div class="tot"><span>Fazer</span><span style="text-align:right">'+alfaEsc(r2.nota||'')+'</span></div>';
+    if(p.estado==='feita') w+='<div class="est" style="color:var(--acc)">✓ Lembrete remarcado em Recursos'+(p.data?' para '+alfaEsc(p.data):'')+'</div>';
+    else if(p.estado==='cancelada') w+='<div class="est" style="color:var(--mut)">✕ Cancelado</div>';
+    else w+=(p.erro?'<div class="est" style="color:#ff8a95">'+alfaEsc(p.erro)+'</div>':'')+
+      '<div class="bts"><button class="no" onclick="alfaProp('+mi+','+pi+',\'cancelar\',this)">Cancelar</button><button class="ok" onclick="alfaProp('+mi+','+pi+',\'confirmar\',this)">✓ Confirmar e remarcar</button></div>';
+    return w+'</div>';
+  }
   if(p.tipo==='criar_pendencia'){
     var c=p.resumo||{}, q='<div class="alfa-card"><h5>⏰ LEMBRETE (PENDÊNCIA) NA <a onclick="alfaIrOS('+c.numero+',\'pendencias\')">OS '+c.numero+'</a> — CONFIRA</h5>';
     q+=alfaLin('Cliente',alfaEsc(c.cliente||''))+alfaLin('Placa',alfaEsc(c.placa||''))+alfaLin('Responsável',alfaEsc(c.responsavel||''))+alfaLin('Lembrar em','<b>'+alfaEsc(c.data||'')+'</b>');
@@ -4789,7 +4801,7 @@ function alfaProp(mi,pi,acao,bt){
   var p=ALFA.hist[mi].propostas[pi]; bt.disabled=true; bt.textContent='Aguarde…';
   fetch('/api/alfa/proposta/'+p.id,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({acao:acao})})
    .then(function(r){ return r.json().then(function(j){ return {ok:r.ok,j:j}; }); })
-   .then(function(x){ if(x.ok){ if(x.j.cancelada) p.estado='cancelada'; else { p.estado='feita'; p.numero=x.j.numero; if(x.j.processo_id){ try{ if(typeof agCarregar==='function') agCarregar(); }catch(e){} } } p.erro=''; }
+   .then(function(x){ if(x.ok){ if(x.j.cancelada) p.estado='cancelada'; else { p.estado='feita'; p.numero=x.j.numero; if(x.j.data) p.data=x.j.data; if(x.j.processo_id||x.j.data){ try{ if(typeof agCarregar==='function') agCarregar(); }catch(e){} } } p.erro=''; }
       else { p.erro=x.j.erro||'Erro.'; if(x.j.resultado&&/^\d+$/.test(x.j.resultado)){ p.estado='feita'; p.numero=+x.j.resultado; } }
       alfaSalvar(); alfaRender(); })
    .catch(function(){ p.erro='Sem conexão. Tente de novo.'; alfaRender(); });
@@ -4804,7 +4816,7 @@ function alfaEnviar(){
   i.value=''; i.style.height='auto';
   ALFA.hist.push({papel:'user',texto:t}); ALFA.ocupado=true; alfaRender();
   fetch('/api/alfa/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mensagens:ALFA.hist.filter(function(m){ return !m.erro; }).map(function(m){
-     var t=m.texto||''; (m.propostas||[]).filter(function(p){ return p.tipo!=='fechamento'&&p.tipo!=='devedores'; }).forEach(function(p){ t+='\n[cartão '+(p.tipo==='anotar_os'?'anotação na OS '+(p.resumo||{}).numero:p.tipo==='criar_pendencia'?'lembrete/pendência na OS '+(p.resumo||{}).numero:((p.resumo||{}).tipo||(p.resumo||{}).tipo_proc||'OS'))+' para '+((p.resumo||{}).cliente||'')+': '+(p.estado==='feita'?'CONFIRMADO, criada OS '+p.numero:p.estado==='cancelada'?'cancelado pela pessoa':'ainda aguardando o Confirmar')+']'; });
+     var t=m.texto||''; (m.propostas||[]).filter(function(p){ return p.tipo!=='fechamento'&&p.tipo!=='devedores'; }).forEach(function(p){ t+='\n[cartão '+(p.tipo==='anotar_os'?'anotação na OS '+(p.resumo||{}).numero:p.tipo==='criar_pendencia'?'lembrete/pendência na OS '+(p.resumo||{}).numero:p.tipo==='remarcar_processo'?'remarcar lembrete do processo de '+(p.resumo||{}).cliente:((p.resumo||{}).tipo||(p.resumo||{}).tipo_proc||'OS'))+' para '+((p.resumo||{}).cliente||'')+': '+(p.estado==='feita'?'CONFIRMADO, criada OS '+p.numero:p.estado==='cancelada'?'cancelado pela pessoa':'ainda aguardando o Confirmar')+']'; });
      return {papel:m.papel,texto:t}; })})})
    .then(function(r){ return r.json().then(function(j){ return {ok:r.ok,j:j}; }); })
    .then(function(x){ ALFA.ocupado=false;
