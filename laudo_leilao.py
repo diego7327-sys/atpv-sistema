@@ -344,7 +344,7 @@ def registrar(app, db, login_required):
     def laudo_lista():
         with db() as cur:
             cur.execute("""SELECT id, placa, pacote, teste, usuario, criado, status, erro, resultado, custo
-                           FROM laudos_leilao ORDER BY id DESC LIMIT 80""")
+                           FROM laudos_leilao WHERE pacote NOT LIKE 'api:%%' ORDER BY id DESC LIMIT 80""")
             return jsonify(ok=True, itens=[dict(r) for r in cur.fetchall()])
 
     BARRA = """<style>
@@ -372,6 +372,37 @@ def registrar(app, db, login_required):
         doc = doc.replace("<body>", "<body>" + BARRA, 1)
         doc = doc.replace("<head>", f"<head><title>Laudo de leilão {r['placa']}</title>", 1)
         return Response(doc, mimetype="text/html")
+
+    # ── só admin: roda UMA consulta da API Full e guarda a resposta crua (para mapear os campos) ──
+    LINKS_TESTE = {"bin-estadual": "parametro", "debitos-veicular-v2": "placa", "gravame-v2": "parametro",
+                   "roubo-furto-v2": "parametro", "recall": "placa", "csv-v2": "placa", "bin-nacional": "placa",
+                   "proprietario-atual": "placa", "renajud-v2": "parametro", "fipe": "placa"}
+
+    def _teste_api(id_, link, placa):
+        try:
+            token = os.environ.get("APIFULL_TOKEN", "").strip()
+            j = _post_json(APIFULL_URL + link, {"link": link, LINKS_TESTE[link]: placa}, token, timeout=120)
+            _atualiza(id_, status="ok", resultado=_s(j.get("status"))[:40], bruto=json.dumps(j, ensure_ascii=False))
+        except Exception as e:
+            _atualiza(id_, status="erro", erro=str(e)[:400])
+
+    @app.route("/api/laudo-leilao/teste-api", methods=["POST"])
+    @login_required
+    def laudo_teste_api():
+        if session.get("perfil") != "admin":
+            return jsonify(ok=False, erro="só admin"), 403
+        b = request.get_json(silent=True) or {}
+        link = _s(b.get("link"))
+        placa = re.sub(r"[^A-Z0-9]", "", _s(b.get("placa")).upper())
+        if link not in LINKS_TESTE or not PLACA_RE.match(placa):
+            return jsonify(ok=False, erro="link ou placa inválidos"), 400
+        with db(commit=True) as cur:
+            cur.execute("""INSERT INTO laudos_leilao (placa, pacote, teste, usuario, criado, status)
+                           VALUES (%s,%s,TRUE,%s,%s,'processando') RETURNING id""",
+                        (placa, "api:" + link, session.get("user_nome", ""), _agora().strftime("%Y-%m-%d %H:%M:%S")))
+            id_ = cur.fetchone()["id"]
+        threading.Thread(target=_teste_api, args=(id_, link, placa), daemon=True).start()
+        return jsonify(ok=True, id=id_)
 
     @app.route("/api/laudo-leilao/<int:id_>/bruto", methods=["GET"])
     @login_required
