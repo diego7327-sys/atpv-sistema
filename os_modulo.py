@@ -1232,6 +1232,40 @@ def registrar(app, db, login_required):
                         "situacao": STATUS_OS.get(o['status'], o['status']), "total": o['total'], "pago": o['pago'], "saldo": o['devedor']})
         return _cliente_saida(c), out
 
+    @app.route("/api/relatorio/parceiros", methods=["GET"])
+    @equipe
+    def os_rel_parceiros():
+        """Relatórios → Por parceiro: garagens/concessionárias/revendas que entram como RESPONSÁVEL nas OS do período."""
+        if not _admin():
+            return jsonify({"erro": "Só o administrador vê este relatório."}), 403
+        cond, params = ["o.responsavel_id IS NOT NULL", "o.excluida_em IS NULL", "o.status <> 'cancelada'", "o.tipo = 'os'"], []
+        try:
+            if request.args.get("de"):
+                de = datetime.strptime(request.args["de"][:10], "%Y-%m-%d").date()
+                cond.append("o.data_abertura >= %s"); params.append(datetime.combine(de, datetime.min.time(), BRT))
+            if request.args.get("ate"):
+                ate = datetime.strptime(request.args["ate"][:10], "%Y-%m-%d").date()
+                cond.append("o.data_abertura < %s"); params.append(datetime.combine(ate + timedelta(days=1), datetime.min.time(), BRT))
+        except ValueError:
+            return jsonify({"erro": "Data inválida"}), 400
+        with db() as cur:
+            cur.execute("""SELECT o.*, r.nome AS parceiro_nome, r.cpf_cnpj AS parceiro_doc, r.tipo AS parceiro_tipo, """ + SQL_TOTAIS + """
+                           FROM ordens_servico o JOIN clientes r ON r.id = o.responsavel_id
+                           WHERE """ + " AND ".join(cond), params)
+            rows = cur.fetchall()
+            pf = {}
+            for row in rows:
+                x = _os_saida(row)
+                g_ = pf.setdefault(row['responsavel_id'], {"id": row['responsavel_id'], "nome": row['parceiro_nome'], "doc": row['parceiro_doc'] or '',
+                                                           "revenda": row['parceiro_tipo'] == 'revenda', "os": 0, "total": 0, "pago": 0, "saldo": 0})
+                g_['os'] += 1
+                g_['total'] = round(g_['total'] + (x.get('total') or 0), 2)
+                g_['pago'] = round(g_['pago'] + (x.get('pago') or 0), 2)
+                g_['saldo'] = round(g_['saldo'] + (x.get('devedor') or 0), 2)
+        lst = sorted(pf.values(), key=lambda v: (-v['os'], v['nome'] or ''))
+        return jsonify({"itens": lst, "total_os": sum(v['os'] for v in lst), "total": round(sum(v['total'] for v in lst), 2),
+                        "saldo": round(sum(v['saldo'] for v in lst), 2)})
+
     @app.route("/api/clientes/<int:cid>/relatorio", methods=["GET"])
     @equipe
     def os_cliente_relatorio(cid):
