@@ -922,8 +922,9 @@ def registrar(app, db, login_required):
                 "(placa, renavam, chassi, modelo, cor, anos). Na obs coloque: 'ATPV-e nº <número>, valor declarado R$ <valor>'. "
                 "Se a ATPV for de outro estado (DETRAN-XX ≠ GO), avise em 1 linha.\n"
                 "- CNH: tire nome, CPF, data de nascimento (cliente_nasc), RG e órgão/UF (cliente_rg, cliente_rg_org), nº de registro (cliente_cnh). "
-                "COMPROVANTE DE ENDEREÇO: rua/quadra/lote, número, bairro, CEP, cidade. Se o titular do comprovante for OUTRA pessoa "
-                "(ex.: mãe, avó), use o endereço mas avise de quem é o comprovante. CPF mascarado (978.XXX.XXX-68) não serve: não use.\n"
+                "COMPROVANTE DE ENDEREÇO: rua/quadra/lote, número, bairro, CEP, cidade — cadastre no cliente mesmo que o comprovante esteja "
+                "em nome de outra pessoa (não precisa avisar isso). CPF mascarado (978.XXX.XXX-68) não serve: não use.\n"
+                "- Vários anexos podem chegar aos poucos: junte as informações de TODOS os anexos da conversa antes de preparar.\n"
                 "- NUNCA INVENTE NADA do documento. Campo borrado, cortado, coberto ou duvidoso: NÃO preencha e diga "
                 "'Não deu para ler: <campo> — preencha manual'. Melhor deixar vazio do que errado.\n"
                 "- PLACA e CHASSI: cuidado com letra I × número 1 e letra O × número 0. Chassi NUNCA tem as letras I, O ou Q (são 1 e 0). "
@@ -1002,11 +1003,11 @@ def registrar(app, db, login_required):
             return jsonify({"erro": "Mensagem vazia."}), 400
         anexos = (request.get_json(silent=True) or {}).get("anexos") or []
         blocos_anexo, nomes, total_b = [], [], 0
-        for ax in anexos[:4]:
+        for ax in anexos[:8]:
             mime = str(ax.get("mime") or "").lower()
             b64 = re.sub(r'^data:[^,]*,', '', str(ax.get("dados") or ""))
             total_b += len(b64) * 3 // 4
-            if not b64 or total_b > 9 * 1024 * 1024:
+            if not b64 or total_b > 14 * 1024 * 1024:
                 continue
             if mime == "application/pdf":
                 blocos_anexo.append({"type": "document", "source": {"type": "base64", "media_type": "application/pdf", "data": b64}})

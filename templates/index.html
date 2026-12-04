@@ -4701,12 +4701,13 @@ var ALFA={hist:[],ocupado:false,rec:null,anexos:[],novos:[]};
 // anexos (PDF/foto): ficam valendo na conversa toda (o Alfa relê a cada pergunta); somem em "Nova conversa"
 function alfaAnxRender(){
   var el=document.getElementById('alfa-anx'); if(!el) return;
-  el.innerHTML=ALFA.anexos.map(function(a,i){ return '<span title="Anexo desta conversa">'+(a.mime==='application/pdf'?'📄':'🖼️')+' '+alfaEsc(a.nome)+' <b onclick="alfaAnxTirar('+i+')" title="Tirar">✕</b></span>'; }).join('');
+  el.innerHTML=ALFA.anexos.length?ALFA.anexos.map(function(a,i){ return '<span title="Anexo desta conversa">'+(a.mime==='application/pdf'?'📄':'🖼️')+' '+alfaEsc(a.nome)+' <b onclick="alfaAnxTirar('+i+')" title="Tirar">✕</b></span>'; }).join('')+
+    (ALFA.novos.length?'<div style="width:100%;font-size:11.5px;color:var(--mut)">'+ALFA.novos.length+' anexo(s) pronto(s). Pode anexar mais (📎, colar ou arrastar) — quando terminar, diga o que fazer e envie.</div>':''):'';
 }
 function alfaAnxTirar(i){ ALFA.anexos.splice(i,1); alfaAnxRender(); }
 function alfaArquivos(lista){
   [].slice.call(lista||[]).forEach(function(f){
-    if(ALFA.anexos.length>=4){ showAlert('Máximo de 4 anexos por conversa.','warn'); return; }
+    if(ALFA.anexos.length>=8){ showAlert('Máximo de 8 anexos por conversa.','warn'); return; }
     var ehPdf=f.type==='application/pdf'||/\.pdf$/i.test(f.name), ehImg=/^image\//.test(f.type);
     if(!ehPdf&&!ehImg){ showAlert('Só PDF ou foto.','warn'); return; }
     if(ehPdf&&f.size>8*1024*1024){ showAlert('PDF muito grande (máx. 8 MB).','warn'); return; }
@@ -4921,7 +4922,7 @@ function alfaEnviar(){
   if(!t && ALFA.novos.length) t='Leia o anexo.';
   if(!t||ALFA.ocupado) return;
   i.value=''; i.style.height='auto';
-  ALFA.hist.push({papel:'user',texto:t,clips:ALFA.novos.slice()}); ALFA.novos=[]; ALFA.ocupado=true; alfaRender();
+  ALFA.hist.push({papel:'user',texto:t,clips:ALFA.novos.slice()}); ALFA.novos=[]; alfaAnxRender(); ALFA.ocupado=true; alfaRender();
   fetch('/api/alfa/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({anexos:ALFA.anexos,mensagens:ALFA.hist.filter(function(m){ return !m.erro; }).map(function(m){
      var t=m.texto||''; (m.propostas||[]).filter(function(p){ return p.tipo!=='fechamento'&&p.tipo!=='devedores'; }).forEach(function(p){ t+='\n[cartão '+(p.tipo==='anotar_os'?'anotação na OS '+(p.resumo||{}).numero:p.tipo==='criar_pendencia'?'lembrete/pendência na OS '+(p.resumo||{}).numero:p.tipo==='remarcar_processo'?'atualizar processo de '+(p.resumo||{}).cliente:((p.resumo||{}).tipo||(p.resumo||{}).tipo_proc||'OS'))+' para '+((p.resumo||{}).cliente||'')+': '+(p.estado==='feita'?'CONFIRMADO, criada OS '+p.numero:p.estado==='cancelada'?'cancelado pela pessoa':'ainda aguardando o Confirmar')+']'; });
      return {papel:m.papel,texto:t}; })})})
