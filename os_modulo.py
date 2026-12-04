@@ -2203,6 +2203,43 @@ def registrar(app, db, login_required):
             return jsonify({"erro": str(e)}), 400
         return jsonify({"ok": True})
 
+    @app.route("/api/os/orcamentos-extrato", methods=["GET"])
+    @equipe
+    def os_orc_extrato():
+        """Extrato de orçamentos do período (pela data em que o orçamento foi feito): quais viraram OS e quais não."""
+        if not _admin():
+            return jsonify({"erro": "Só o administrador vê o extrato de orçamentos."}), 403
+        a = request.args
+        de = _data(a.get("de")) or _hoje().replace(day=1)
+        ate = _data(a.get("ate")) or _hoje()
+        dq = lambda c: "(%s AT TIME ZONE 'America/Sao_Paulo')::date" % c
+        with db() as cur:
+            cur.execute("""SELECT o.*, COALESCE(NULLIF(o.user_nome,''),'—') AS quem, """ + dq('o.criado') + """ AS dia_cr, """ + dq('o.data_abertura') + """ AS dia_ab,
+                                  c.nome AS cliente_nome, v.placa, pt.nome AS tipo_nome,
+                                  (SELECT string_agg(i.descricao, ' + ' ORDER BY i.id) FROM os_itens i WHERE i.os_id = o.id) AS servicos, """ + SQL_TOTAIS + """
+                           FROM ordens_servico o LEFT JOIN clientes c ON c.id = o.cliente_id LEFT JOIN veiculos v ON v.id = o.veiculo_id
+                           LEFT JOIN processo_tipos pt ON pt.id = o.processo_tipo_id
+                           WHERE o.excluida_em IS NULL AND o.foi_orcamento AND """ + dq('o.criado') + """ BETWEEN %s AND %s
+                           ORDER BY o.numero DESC""", (de, ate))
+            hoje = _hoje()
+            itens = []
+            for r in cur.fetchall():
+                o = _os_saida(r)
+                virou = r['status'] != 'orcamento'
+                val = r.get('validade')
+                itens.append({"numero": r['numero'], "feito": _d(r['dia_cr']), "quem": r['quem'], "cliente": r['cliente_nome'] or '',
+                              "placa": r['placa'] or '', "tipo": r['tipo_nome'] or '', "servicos": r['servicos'] or '',
+                              "total": o['total'], "virou": virou,
+                              "virou_em": _d(r['dia_ab']) if virou else None,
+                              "situacao": STATUS_OS.get(r['status'], r['status']),
+                              "validade": _d(val) if val else None, "vencido": bool(not virou and val and val < hoje)})
+        v = [x for x in itens if x['virou']]; n = [x for x in itens if not x['virou']]
+        res = {"qtd": len(itens), "viraram": len(v), "nao_viraram": len(n),
+               "valor": round(sum(x['total'] for x in itens), 2), "valor_viraram": round(sum(x['total'] for x in v), 2),
+               "valor_nao": round(sum(x['total'] for x in n), 2),
+               "taxa": round(100.0 * len(v) / len(itens), 1) if itens else 0}
+        return jsonify({"de": _d(de), "ate": _d(ate), "itens": itens, "resumo": res})
+
     @app.route("/api/os/<int:numero>/converter", methods=["POST"])
     @equipe
     def os_converter(numero):
