@@ -48,7 +48,8 @@
       '<div class="cv-g" style="align-items:flex-end">' +
       campo('cv-placa', 'Placa', 'maxlength="8" placeholder="ABC1D23" style="font-family:var(--mono);font-size:18px;letter-spacing:.1em;text-transform:uppercase;width:150px"') +
       '<button class="btn-sec" id="cv-puxar" style="height:42px">↓ Puxar do ATPV / OS</button>' +
-      '<button class="btn-main" id="cv-ler" style="height:42px">📎 Ler ATPV-e (PDF)</button><input type="file" id="cv-arq" accept="application/pdf,.pdf" style="display:none">' +
+      '<button class="btn-main" id="cv-ler" style="height:42px">📎 Ler ATPV-e (PDF)</button>' +
+      '<button class="btn-sec" id="cv-limpar" style="height:42px;color:var(--red);border-color:var(--red)">🧹 Limpar dados</button><input type="file" id="cv-arq" accept="application/pdf,.pdf" style="display:none">' +
       '<span id="cv-puxou" style="font-size:12px;color:var(--mut)"></span></div>' +
       '<div class="cv-bx ve"><div class="cv-t">🚗 Veículo e CRV / ATPV</div><div class="cv-g">' +
       campo('cv-renavam', 'Renavam', 'maxlength="11"') + campo('cv-afab', 'Ano fab.', 'maxlength="4" style="width:80px"') +
@@ -102,6 +103,7 @@
     $('cv-placa').addEventListener('input', function () { this.value = this.value.toUpperCase().replace(/[^A-Z0-9]/g, ''); });
     $('cv-placa').addEventListener('keydown', function (e) { if (e.key === 'Enter') puxar(); });
     $('cv-puxar').onclick = puxar;
+    $('cv-limpar').onclick = function () { if (confirm('Limpar todos os campos do comunicado?')) limpar(); };
     $('cv-ler').onclick = function () { $('cv-arq').value = ''; $('cv-arq').click(); };
     $('cv-arq').addEventListener('change', function () { if (this.files && this.files[0]) lerAtpv(this.files[0]); });
     ['cv-vdoc', 'cv-cdoc'].forEach(function (id) { $(id).addEventListener('input', function () { this.value = mDoc(this.value); }); });
@@ -116,6 +118,14 @@
   }
 
   var IBGE = { c: null, v: null }, VFIX = false, CFB = null, EXTRA = {}, ATPV = null;
+  function limpar() {
+    ['cv-placa', 'cv-renavam', 'cv-afab', 'cv-amod', 'cv-crv', 'cv-codseg', 'cv-demis', 'cv-vdoc', 'cv-vnome', 'cv-cdoc', 'cv-cnome',
+     'cv-ccep', 'cv-clog', 'cv-cnum', 'cv-ccomp', 'cv-cbai', 'cv-ccid', 'cv-data', 'cv-valor', 'cv-vcid'].forEach(function (id) { if ($(id)) $(id).value = ''; });
+    $('cv-via').value = '1'; $('cv-ufemis').value = 'GO';
+    IBGE = { c: null, v: null }; VFIX = false; CFB = null; EXTRA = {}; ATPV = null; atual = null;
+    $('cv-puxou').textContent = ''; $('cv-conf').innerHTML = ''; msg('');
+    $('cv-placa').focus();
+  }
   function lerAtpv(arq) {
     if (!/\.pdf$/i.test(arq.name) && arq.type !== 'application/pdf') { msg('Escolha o PDF do ATPV-e.', 'erro'); return; }
     $('cv-puxou').textContent = '⏳ lendo o ATPV-e...';
