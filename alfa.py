@@ -161,7 +161,7 @@ FERRAMENTAS = [
      "description": "PREPARA (não cria) uma Ordem de Serviço ou orçamento para a pessoa conferir e clicar em Confirmar. "
                     "Antes, busque o cliente (buscar_cliente) e os serviços (listar_servicos). "
                     "Cliente: passe cliente_id se já existe; se for novo, passe o CPF (o sistema puxa o nome na Receita) ou o nome completo, e o celular se tiver. "
-                    "Placa nova: o sistema puxa chassi, modelo, cor e ano sozinho. "
+                    "Placa nova: o sistema puxa chassi, modelo, cor e ano sozinho; se veio documento do veículo anexado, passe TODOS os dados dele (renavam, chassi, modelo, cor, anos, combustível, categoria, município). "
                     "Itens: use servico_id da tabela; valor só se for diferente do padrão; item fora da tabela precisa de descricao, valor e tipo ('taxa' = repasse a terceiro, 'hon' = honorário). "
                     "Nunca invente CPF, placa ou valor — pergunte o que faltar.",
      "input_schema": {"type": "object", "properties": {
@@ -169,6 +169,10 @@ FERRAMENTAS = [
          "cliente_id": {"type": "integer"},
          "cliente_nome": {"type": "string"}, "cliente_cpf": {"type": "string"}, "cliente_cel": {"type": "string"},
          "placa": {"type": "string"}, "modelo": {"type": "string", "description": "marca/modelo do veículo, se for cadastrar veículo novo"},
+         "renavam": {"type": "string"}, "chassi": {"type": "string"}, "cor": {"type": "string"},
+         "ano_fab": {"type": "string"}, "ano_mod": {"type": "string"}, "combustivel": {"type": "string"},
+         "categoria": {"type": "string"}, "municipio": {"type": "string", "description": "município do veículo"},
+         "proprietario_anterior": {"type": "string", "description": "quando VAI MUDAR de nome: nome do dono atual (que sai)"},
          "itens": {"type": "array", "items": {"type": "object", "properties": {
              "servico_id": {"type": "integer"}, "descricao": {"type": "string"}, "valor": {"type": "number"},
              "qtd": {"type": "number"}, "tipo": {"type": "string", "enum": ["taxa", "hon"]}}}},
@@ -376,12 +380,21 @@ def registrar(app, db, login_required):
                 return {"erro": "Placa '%s' inválida (precisa de 7 letras/números)." % a.get('placa')}
             st, lst = _interno('GET', '/api/os-veiculos', {"q": placa})
             achou = [x for x in (lst if isinstance(lst, list) else []) if ''.join(ch for ch in (x.get('placa') or '').upper() if ch.isalnum()) == placa]
+            doc_vei = {k: str(a.get(k)).strip().upper() for k in ('renavam', 'chassi', 'modelo', 'cor', 'ano_fab', 'ano_mod',
+                                                                    'combustivel', 'categoria', 'municipio') if str(a.get(k) or '').strip()}
             if achou:
                 vei = achou[0]
+                completar = {k: v for k, v in doc_vei.items() if not str(vei.get(k) or '').strip()}
             else:
-                novo_vei = {"placa": placa, "modelo": (a.get('modelo') or '').strip().upper()}
-                st, j = _interno('GET', '/api/auto/placa/' + placa)   # veículo novo: puxa chassi, modelo, cor, anos
-                if st == 200 and j.get('ok'):
+                completar = {}
+                novo_vei = dict(doc_vei); novo_vei['placa'] = placa
+                if doc_vei.get('chassi') and doc_vei.get('modelo'):
+                    st, j = 0, {'doc': True}            # dados já vieram do documento — não gasta consulta
+                else:
+                    st, j = _interno('GET', '/api/auto/placa/' + placa)   # veículo novo: puxa chassi, modelo, cor, anos
+                if j.get('doc'):
+                    pass
+                elif st == 200 and j.get('ok'):
                     dd = j.get('dados') or {}
                     for k in ('chassi', 'modelo', 'cor', 'ano_fab', 'ano_mod'):
                         if dd.get(k) and not novo_vei.get(k):
@@ -422,8 +435,10 @@ def registrar(app, db, login_required):
         total += hon
         if not itens and hon <= 0:
             return {"erro": "Falta o serviço: diga qual serviço (da tabela) ou o honorário."}
+        prop_ant = re.sub(r'\s+', ' ', str(a.get('proprietario_anterior') or '')).strip().upper()
         dados = {"tipo": tipo, "cliente_id": (cli or {}).get('id'), "novo_cliente": novo_cli,
                  "veiculo_id": (vei or {}).get('id'), "novo_veiculo": novo_vei,
+                 "completar_veiculo": (completar if placa else {}), "proprietario_anterior": prop_ant,
                  "itens": itens, "honorario": _br(hon), "obs": (a.get('obs') or '').strip()}
         resumo = {"tipo": "Orçamento" if tipo == 'orcamento' else "Ordem de Serviço",
                   "cliente": (cli or novo_cli or {}).get('nome'),
@@ -435,6 +450,7 @@ def registrar(app, db, login_required):
                   "chassi": (vei or novo_vei or {}).get('chassi') or '',
                   "cliente_nasc": (novo_cli or {}).get('nasc') or '',
                   "avisos": avisos,
+                  "proprietario_anterior": prop_ant, "renavam": (vei or novo_vei or {}).get('renavam') or (completar if placa else {}).get('renavam') or '',
                   "itens": linhas, "honorario": round(hon, 2), "total": round(total, 2), "obs": dados['obs']}
         pid = uuid.uuid4().hex[:16]
         with db(commit=True) as cur:
@@ -825,6 +841,13 @@ def registrar(app, db, login_required):
                 "- No módulo Recursos, 'os_bitdesp_antiga' é a OS do sistema ANTIGO (BitDesp): ela NÃO existe aqui. Escreva sempre 'BitDesp 32035' (nunca 'OS 32035'), "
                 "não tente abrir nem anotar nela; mexa no PROCESSO com remarcar_processo. Só é OS deste sistema o campo os_numero.\n"
                 "- Protocolo / nº do processo de um processo de recurso → remarcar_processo com 'protocolo' (e/ou 'numero_processo'), sem mudar a data se não pediram.\n"
+                "- ANEXOS: a pessoa pode mandar PDF ou foto (tela 'DADOS DO VEÍCULO' do DETRAN, CRLV, CNH, documento). Leia com atenção e use os dados. "
+                "Quando for documento de VEÍCULO e a pessoa quiser abrir OS (baixa, transferência, qualquer serviço): ANTES de preparar, SEMPRE pergunte "
+                "'Vai continuar no mesmo nome (<nome do proprietário do documento>) ou vai mudar de nome?'. "
+                "Se continuar: o cliente é o proprietário do documento (busque pelo CPF; se não tiver cadastro, passe cliente_cpf e cliente_nome do documento). "
+                "Se mudar: pergunte o CPF (e nome, se não achar) do NOVO proprietário; ele é o cliente, e o dono atual vai em proprietario_anterior. "
+                "Passe em preparar_os todos os dados do veículo do documento (placa, renavam, chassi, modelo, cor, ano_fab, ano_mod, combustivel, categoria, municipio). "
+                "Avise em 1 linha se o documento mostra restrição (alienação, restrição judicial/administrativa, roubo/furto, sinistro, CRLV impedido).\n"
                 "- LEMBRETE e PENDÊNCIA são a MESMA COISA. 'Coloca um lembrete', 'me lembra', 'verificar daqui X dias', 'cria pendência' numa OS → use criar_pendencia "
                 "(com 'dias' quando disserem 'daqui X dias', ou 'data'; sem data o sistema põe 3 dias úteis). Se não souber qual OS, pergunte (ou use a OS de que estavam falando). "
                 "Nunca diga que não consegue criar lembrete. Lembrete de PROCESSO de recurso/suspensão fica no módulo Recursos (preparar_processo).\n"
@@ -890,6 +913,23 @@ def registrar(app, db, login_required):
             msgs.pop(0)
         if not msgs or msgs[-1]["role"] != "user":
             return jsonify({"erro": "Mensagem vazia."}), 400
+        anexos = (request.get_json(silent=True) or {}).get("anexos") or []
+        blocos_anexo, nomes, total_b = [], [], 0
+        for ax in anexos[:4]:
+            mime = str(ax.get("mime") or "").lower()
+            b64 = re.sub(r'^data:[^,]*,', '', str(ax.get("dados") or ""))
+            total_b += len(b64) * 3 // 4
+            if not b64 or total_b > 9 * 1024 * 1024:
+                continue
+            if mime == "application/pdf":
+                blocos_anexo.append({"type": "document", "source": {"type": "base64", "media_type": "application/pdf", "data": b64}})
+            elif mime in ("image/jpeg", "image/png", "image/webp", "image/gif"):
+                blocos_anexo.append({"type": "image", "source": {"type": "base64", "media_type": mime, "data": b64}})
+            else:
+                continue
+            nomes.append(str(ax.get("nome") or "arquivo")[:80])
+        if blocos_anexo:
+            msgs[-1]["content"] = blocos_anexo + [{"type": "text", "text": "[Anexos desta conversa: " + ", ".join(nomes) + "]\n" + msgs[-1]["content"]}]
 
         modelo, t_in, t_out, usadas, erro = MODELO, 0, 0, [], ''
         resposta = ''
@@ -1084,12 +1124,20 @@ def registrar(app, db, login_required):
                     raise ValueError(j.get('erro') or 'falha ao cadastrar o veículo')
                 vid = j['veiculo']['id']
                 d['veiculo_id'], d['novo_veiculo'] = vid, None
+            if vid and d.get('completar_veiculo'):
+                cv = dict(d['completar_veiculo']); cv['id'] = vid
+                st, x = _interno('GET', '/api/os-veiculos/%d' % int(vid))
+                if st == 200 and (x.get('veiculo') or {}).get('placa'):
+                    cv['placa'] = x['veiculo']['placa']
+                    _interno('POST', '/api/os-veiculos', corpo=cv)
             corpo = {"tipo": d['tipo'], "cliente_id": cid, "veiculo_id": vid, "honorario": d.get('honorario') or '0,00',
                      "obs": ((d.get('obs') or '') + ' (criada pelo Alfa)').strip(), "itens": d.get('itens') or []}
             st, j = _interno('POST', '/api/os', corpo=corpo)
             if st != 200 or not j.get('numero'):
                 raise ValueError(j.get('erro') or 'falha ao criar a OS')
             numero = j['numero']
+            if d.get('proprietario_anterior'):
+                _interno('PUT', '/api/os/%s' % numero, corpo={"proprietario_anterior": d['proprietario_anterior']})
         except Exception as e:
             with db(commit=True) as cur:
                 cur.execute("UPDATE alfa_propostas SET status='pendente', resultado=%s, dados=%s WHERE id=%s",
