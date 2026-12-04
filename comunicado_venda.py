@@ -27,6 +27,7 @@ import os
 import re
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from datetime import timedelta
 
@@ -99,15 +100,24 @@ class CarvenErro(RuntimeError):
     pass
 
 
-def _http(metodo, caminho, corpo=None, token=None, binario=False, timeout=60):
-    url = _url_base() + caminho
+class _SemRedirecionar(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *a, **k):
+        return None
+
+
+_ABRIR = urllib.request.build_opener(_SemRedirecionar)
+
+
+def _http(metodo, caminho, corpo=None, token=None, binario=False, timeout=60, _url=None, _saltos=0):
+    url = _url or (_url_base() + caminho)
     dados = json.dumps(corpo).encode("utf-8") if corpo is not None else None
-    cab = {"Content-Type": "application/json", "Accept": "application/json", "Cache-Control": "no-cache"}
+    cab = {"Content-Type": "application/json", "Accept": "application/json", "Cache-Control": "no-cache",
+           "User-Agent": "Mozilla/5.0 (atpv-sistema)"}
     if token:
         cab["Authorization"] = f"Bearer {token}"
     req = urllib.request.Request(url, data=dados, method=metodo, headers=cab)
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:
+        with _ABRIR.open(req, timeout=timeout) as r:
             b = r.read()
             if binario and (r.headers.get("Content-Type", "").startswith("application/pdf") or b[:4] == b"%PDF"):
                 return r.status, b
@@ -116,6 +126,12 @@ def _http(metodo, caminho, corpo=None, token=None, binario=False, timeout=60):
             except Exception:
                 return r.status, {"status": "erro", "msg": b[:200].decode("utf-8", "ignore")}
     except urllib.error.HTTPError as e:
+        if e.code in (301, 302, 303, 307, 308):
+            destino = urllib.parse.urljoin(url, e.headers.get("Location") or "")
+            # segue o redirecionamento mantendo o método e o corpo (ex.: http->https, sem www->www, barra no fim)
+            if _saltos < 3 and destino and "/api/" in destino:
+                return _http(metodo, caminho, corpo, token, binario, timeout, _url=destino, _saltos=_saltos + 1)
+            return e.code, {"status": "erro", "msg": f"HTTP {e.code} redirecionado para {destino[:150]}"}
         b = e.read()
         try:
             return e.code, json.loads(b.decode("utf-8") or "{}")
