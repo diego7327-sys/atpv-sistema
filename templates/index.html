@@ -4843,7 +4843,66 @@ function alfaImprimirDev(de,ate,bt){
     w.document.close(); setTimeout(function(){ try{ w.print(); }catch(x){} },400);
   }).catch(function(){ bt.disabled=false; w.close(); alert('Sem conexão.'); });
 }
+function alfaCardRelFunc(p){
+  var r=p.resumo||{}, br=function(d){ return d?d.slice(8,10)+'/'+d.slice(5,7)+'/'+d.slice(0,4):''; };
+  var per=br(r.de)+(r.ate&&r.ate!==r.de?' a '+br(r.ate):'');
+  var pf=r.por_func||{}, ks=Object.keys(pf).sort(function(a,b){ return pf[b][0]-pf[a][0]; });
+  return '<div class="alfa-card"><h5>👥 RELATÓRIO DOS FUNCIONÁRIOS — '+alfaEsc(per)+(r.funcionario?' · '+alfaEsc(r.funcionario):'')+'</h5>'+
+    '<div class="lin"><span>OS abertas</span><b>'+(r.os_abertas||0)+'</b></div>'+
+    '<div class="lin"><span>Valor das OS</span><b>'+alfaR(r.valor_das_os)+'</b></div>'+
+    '<div class="lin"><span>Recebido (informado)</span><b>'+alfaR(r.recebido)+'</b></div>'+
+    ks.slice(0,10).map(function(k){ return '<div class="lin"><span>'+alfaEsc(k)+'</span><span>'+pf[k][0]+' OS · '+alfaR(pf[k][1])+'</span></div>'; }).join('')+
+    '<div class="bts"><button class="ok" onclick="alfaImprimirFunc(\''+alfaEsc(r.de||'')+'\',\''+alfaEsc(r.ate||'')+'\',\''+alfaEsc(r.funcionario||'')+'\',this)">🖨 Relatório detalhado (PDF)</button></div></div>';
+}
+function alfaImprimirFunc(de,ate,fx,bt){
+  var w=window.open('','_blank'); if(!w){ alert('Libere os pop-ups para imprimir.'); return; }
+  w.document.write('<p style="font-family:Arial">Montando o relatório…</p>'); bt.disabled=true;
+  var br=function(d){ return d?d.slice(8,10)+'/'+d.slice(5,7)+'/'+d.slice(0,4):''; }, hr=function(t){ return (t||'').slice(11,16); };
+  var R=function(v){ return Number(v||0).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2}); }, E=alfaEsc;
+  Promise.all([fetch('/api/os?de='+de+'&ate='+ate).then(function(r){ return r.json(); }),
+               fetch('/api/os-recebimentos/periodo?de='+de+'&ate='+ate).then(function(r){ return r.json(); })]).then(function(res){
+    bt.disabled=false;
+    if(res[1].erro){ w.document.body.innerHTML='<p style="font-family:Arial">'+E(res[1].erro)+'</p>'; return; }
+    var oss=(res[0].itens||[]).filter(function(x){ return x.status!=='cancelada'; }).sort(function(a,b){ return (a.numero||0)-(b.numero||0); });
+    var rec=res[1].itens||[], N=function(n){ return ((n||'—')+'').trim().toUpperCase()||'—'; };
+    var P={}, F=function(n){ n=N(n); return P[n]=P[n]||{os:[],rec:[],cad:0,v:0,p:0,f:0,r:0,ab:0}; };
+    oss.forEach(function(x){ var f=F(x.pedido_por||x.user_nome); f.os.push(x); f.v+=x.total||0; f.p+=x.pago||0; f.f+=x.devedor||0;
+      if(x.pedido_por && N(x.user_nome)!==N(x.pedido_por)) F(x.user_nome).cad++; });
+    rec.forEach(function(r){ var f=F(r.user_nome); f.rec.push(r); f.r+=r.valor||0; if(r.status==='pendente') f.ab+=r.valor||0; });
+    var ks=Object.keys(P).filter(function(k){ return !fx||k.indexOf(fx)>=0; }).sort(function(a,b){ return P[b].os.length-P[a].os.length||P[b].r-P[a].r; });
+    var T={o:0,v:0,p:0,f:0,r:0,ab:0}; ks.forEach(function(k){ var f=P[k]; T.o+=f.os.length; T.v+=f.v; T.p+=f.p; T.f+=f.f; T.r+=f.r; T.ab+=f.ab; });
+    var per=br(de)+(ate!==de?' a '+br(ate):'');
+    var res1='<table class="res"><tr><th>Funcionário</th><th class="r">OS atendidas</th><th class="r">Cadastrou p/ outro</th><th class="r">Valor das OS</th><th class="r">Já pago nas OS</th><th class="r">Falta receber</th><th class="r">Recebimentos informados</th><th class="r">Aguardando baixa</th></tr>'+
+      ks.map(function(k){ var f=P[k]; return '<tr><td><b>'+E(k)+'</b></td><td class="r">'+f.os.length+'</td><td class="r">'+(f.cad||'')+'</td><td class="r">'+R(f.v)+'</td><td class="r">'+R(f.p)+'</td><td class="r'+(f.f>0.004?' fl':'')+'">'+R(f.f)+'</td><td class="r">'+R(f.r)+' <span class="mut">('+f.rec.length+')</span></td><td class="r'+(f.ab>0.004?' ab':'')+'">'+R(f.ab)+'</td></tr>'; }).join('')+
+      '<tr class="tt"><td>TOTAL</td><td class="r">'+T.o+'</td><td></td><td class="r">'+R(T.v)+'</td><td class="r">'+R(T.p)+'</td><td class="r">'+R(T.f)+'</td><td class="r">'+R(T.r)+'</td><td class="r">'+R(T.ab)+'</td></tr></table>';
+    var det=ks.map(function(k){ var f=P[k];
+      var to=f.os.length?'<table><tr><th>OS</th><th>Hora</th><th>Cliente</th><th>Placa</th><th>Serviço</th><th>Cadastrou</th><th>Situação</th><th class="r">Total</th><th class="r">Pago</th><th class="r">Falta</th></tr>'+
+        f.os.map(function(x){ var cad=N(x.user_nome); return '<tr><td><b>'+x.numero+'</b></td><td>'+hr(x.data_abertura)+'</td><td>'+E(x.cliente_nome||'')+(x.responsavel_nome?'<div class="mut">revenda: '+E(x.responsavel_nome)+'</div>':'')+'</td><td>'+E(x.placa||'')+'</td><td>'+E(x.processo_tipo||x.servicos||'')+'</td><td>'+(cad!==k?E(cad):'<span class="mut">ele(a)</span>')+'</td><td>'+E(x.status_label||x.status||'')+(x.hon_zero_motivo?'<div class="mut">'+E(x.hon_zero_motivo)+'</div>':'')+'</td>'+
+          '<td class="r">'+R(x.total)+'</td><td class="r">'+R(x.pago)+(x.aguardando>0?'<div class="ab">aguard. '+R(x.aguardando)+'</div>':'')+'</td><td class="r'+(x.devedor>0.004?' fl':'')+'">'+R(x.devedor)+'</td></tr>'; }).join('')+
+        '<tr class="tt"><td colspan="7">Subtotal ('+f.os.length+' OS)</td><td class="r">'+R(f.v)+'</td><td class="r">'+R(f.p)+'</td><td class="r">'+R(f.f)+'</td></tr></table>':'<p class="mut">Nenhuma OS atendida no período.</p>';
+      var tr=f.rec.length?'<table><tr><th>Hora</th><th>OS</th><th>Cliente</th><th>Forma</th><th>Conta</th><th>Situação</th><th class="r">Valor</th></tr>'+
+        f.rec.map(function(r){ return '<tr><td>'+(ate!==de?br((r.quando||'').slice(0,10))+' ':'')+hr(r.quando)+'</td><td><b>'+r.numero+'</b></td><td>'+E(r.cliente_nome||'')+'</td><td>'+E(r.forma||'')+'</td><td>'+E(r.conta||'')+'</td><td>'+(r.status==='pendente'?'<span class="ab">aguardando baixa</span>':'baixa ok'+(r.baixa_por?' — '+E(r.baixa_por):''))+'</td><td class="r">'+R(r.valor)+'</td></tr>'; }).join('')+
+        '<tr class="tt"><td colspan="6">Subtotal ('+f.rec.length+' recebimento(s))</td><td class="r">'+R(f.r)+'</td></tr></table>':'<p class="mut">Nenhum recebimento informado no período.</p>';
+      return '<div class="fu"><h2>'+E(k)+'</h2><div class="mini"><span>OS atendidas: <b>'+f.os.length+'</b></span><span>Valor: <b>R$ '+R(f.v)+'</b></span><span>Falta receber: <b>R$ '+R(f.f)+'</b></span><span>Recebeu (informado): <b>R$ '+R(f.r)+'</b></span>'+(f.ab>0.004?'<span class="ab">Aguardando baixa: <b>R$ '+R(f.ab)+'</b></span>':'')+(f.cad?'<span>Cadastrou p/ outro: <b>'+f.cad+'</b></span>':'')+'</div>'+
+        '<h3>Ordens de serviço</h3>'+to+'<h3>Recebimentos que informou</h3>'+tr+'</div>'; }).join('');
+    w.document.open();
+    w.document.write('<!DOCTYPE html><html><head><meta charset="utf-8"><title>Relatório dos funcionários '+per+'</title><style>'+
+      'body{font-family:Arial;font-size:11px;margin:14px;color:#111}h1{font-size:18px;margin:0 0 2px;color:#0a2d7a}h2{font-size:14px;margin:0 0 4px;color:#0a2d7a}h3{font-size:11.5px;margin:8px 0 2px;color:#333;text-transform:uppercase;letter-spacing:.4px}'+
+      'table{width:100%;border-collapse:collapse;margin-top:4px}td,th{border:1px solid #c4c9d4;padding:3px 5px;text-align:left;vertical-align:top}th{background:#0a2d7a;color:#fff;font-size:10.5px}.r{text-align:right;white-space:nowrap}'+
+      '.fl{color:#b42318;font-weight:bold}.ab{color:#b26a00;font-weight:bold}.mut{color:#666;font-size:10px}.tt td{background:#eef2fa;font-weight:bold}'+
+      '.t{display:flex;gap:10px;margin:10px 0}.t div{flex:1;border:2px solid #0a2d7a;border-radius:6px;padding:6px 8px;font-size:11.5px}.t b{display:block;font-size:16px}'+
+      '.fu{border-top:3px solid #0a2d7a;margin-top:16px;padding-top:8px;page-break-inside:avoid}.mini{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:11.5px;margin-bottom:4px}'+
+      '@page{size:A4 landscape;margin:9mm}@media print{.fu{page-break-inside:auto}}</style></head><body>'+
+      '<h1>Relatório dos funcionários — Diego Despachante</h1><div>Período: <b>'+per+'</b>'+(fx?' · funcionário: <b>'+E(fx)+'</b>':'')+' · gerado em '+new Date().toLocaleString('pt-BR')+'</div>'+
+      '<div class="t"><div>OS abertas<b>'+T.o+'</b></div><div>Valor das OS<b>R$ '+R(T.v)+'</b></div><div>Já pago nas OS<b>R$ '+R(T.p)+'</b></div><div>Falta receber<b style="color:#b42318">R$ '+R(T.f)+'</b></div><div>Recebimentos informados<b>R$ '+R(T.r)+'</b></div><div>Aguardando baixa<b style="color:#b26a00">R$ '+R(T.ab)+'</b></div></div>'+
+      '<h3>Resumo por funcionário</h3>'+res1+
+      '<p class="mut" style="margin-top:4px">OS atendidas = quem pediu/atendeu (campo "Pedido por"); se ninguém foi marcado, quem cadastrou. Recebimentos = quem informou o pagamento no sistema.</p>'+
+      det+'<p style="margin-top:30px">Conferido por: ______________________________ &nbsp;&nbsp; Data: ____/____/______</p></body></html>');
+    w.document.close(); setTimeout(function(){ try{ w.print(); }catch(x){} },500);
+  }).catch(function(){ bt.disabled=false; w.close(); alert('Sem conexão.'); });
+}
 function alfaCard(p,mi,pi){
+  if(p.tipo==='relfunc') return alfaCardRelFunc(p);
   if(p.tipo==='devedores') return alfaCardDev(p);
   if(p.tipo==='fechamento') return alfaCardFech(p);
   if(p.tipo==='criar_processo') return alfaCardProc(p,mi,pi);
@@ -4925,7 +4984,7 @@ function alfaEnviar(){
   i.value=''; i.style.height='auto';
   ALFA.hist.push({papel:'user',texto:t,clips:ALFA.novos.slice()}); ALFA.novos=[]; alfaAnxRender(); ALFA.ocupado=true; alfaRender();
   fetch('/api/alfa/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({anexos:ALFA.anexos,mensagens:ALFA.hist.filter(function(m){ return !m.erro; }).map(function(m){
-     var t=m.texto||''; (m.propostas||[]).filter(function(p){ return p.tipo!=='fechamento'&&p.tipo!=='devedores'; }).forEach(function(p){ t+='\n[cartão '+(p.tipo==='anotar_os'?'anotação na OS '+(p.resumo||{}).numero:p.tipo==='criar_pendencia'?'lembrete/pendência na OS '+(p.resumo||{}).numero:p.tipo==='remarcar_processo'?'atualizar processo de '+(p.resumo||{}).cliente:((p.resumo||{}).tipo||(p.resumo||{}).tipo_proc||'OS'))+' para '+((p.resumo||{}).cliente||'')+': '+(p.estado==='feita'?'CONFIRMADO, criada OS '+p.numero:p.estado==='cancelada'?'cancelado pela pessoa':'ainda aguardando o Confirmar')+']'; });
+     var t=m.texto||''; (m.propostas||[]).filter(function(p){ return p.tipo!=='fechamento'&&p.tipo!=='devedores'&&p.tipo!=='relfunc'; }).forEach(function(p){ t+='\n[cartão '+(p.tipo==='anotar_os'?'anotação na OS '+(p.resumo||{}).numero:p.tipo==='criar_pendencia'?'lembrete/pendência na OS '+(p.resumo||{}).numero:p.tipo==='remarcar_processo'?'atualizar processo de '+(p.resumo||{}).cliente:((p.resumo||{}).tipo||(p.resumo||{}).tipo_proc||'OS'))+' para '+((p.resumo||{}).cliente||'')+': '+(p.estado==='feita'?'CONFIRMADO, criada OS '+p.numero:p.estado==='cancelada'?'cancelado pela pessoa':'ainda aguardando o Confirmar')+']'; });
      return {papel:m.papel,texto:t}; })})})
    .then(function(r){ return r.json().then(function(j){ return {ok:r.ok,j:j}; }); })
    .then(function(x){ ALFA.ocupado=false;

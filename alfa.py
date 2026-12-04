@@ -64,6 +64,13 @@ FERRAMENTAS = [
          "valor": {"type": "number", "description": "valor em reais a simular, ex.: 1200"},
          "parcelas_max": {"type": "integer", "description": "até quantas parcelas mostrar (padrão 12, máximo 18)"}},
          "required": ["valor"]}},
+    {"name": "relatorio_funcionarios",
+     "description": "Relatório dos FUNCIONÁRIOS num período (padrão: hoje): por funcionário, OS abertas/atendidas (com valores, recebido e falta), "
+                    "recebimentos que cada um informou (forma, conta, se já teve baixa). Mostra um cartão com botão para imprimir/salvar em PDF detalhado. "
+                    "Só administrador. Use quando pedirem relatório dos funcionários / da equipe / de quem fez o quê.",
+     "input_schema": {"type": "object", "properties": {
+         "de": {"type": "string", "description": "AAAA-MM-DD (padrão hoje)"}, "ate": {"type": "string", "description": "AAAA-MM-DD (padrão = de)"},
+         "funcionario": {"type": "string", "description": "nome de um funcionário, se pedirem só dele"}}}},
     {"name": "resumo_escritorio",
      "description": "Resumo geral das Ordens de Serviço: OS abertas hoje/ontem/mês e por quem, OS por status e por tipo, "
                     "pendências com prazo, quantidade em aberto (devedor) e o que está aguardando baixa. Use para perguntas gerais sobre o dia.",
@@ -805,7 +812,48 @@ def registrar(app, db, login_required):
                 "por_funcionario": por_func,
                 "os": linhas[:120], **({"_obs": "mostrando 120 de %d" % len(linhas)} if len(linhas) > 120 else {})}
 
+    def _rel_func(a):
+        hoje = datetime.now(_TZ).date().isoformat()
+        de = (a.get('de') or hoje)[:10]; ate = (a.get('ate') or de)[:10]
+        st, rr = _interno('GET', '/api/os-recebimentos/periodo', {"de": de, "ate": ate})
+        if st == 403:
+            return {"erro": "Sem permissão: o relatório de funcionários é só do administrador."}
+        st, ro = _interno('GET', '/api/os', {"de": de, "ate": ate})
+        oss = [x for x in ((ro or {}).get('itens') or []) if x.get('status') != 'cancelada']
+        rec = (rr or {}).get('itens') or []
+        fx = re.sub(r'\s+', ' ', str(a.get('funcionario') or '')).strip().upper()
+        r2 = lambda v: round(v or 0, 2)
+        pf = {}
+        def F(n):
+            n = (n or '—').strip().upper() or '—'
+            return pf.setdefault(n, {"os": 0, "valor_os": 0, "recebido_nas_os": 0, "falta_nas_os": 0, "cadastrou_para_outro": 0,
+                                     "recebeu": 0, "aguardando_baixa": 0, "qtd_receb": 0})
+        for x in oss:
+            f = F(x.get('pedido_por') or x.get('user_nome'))
+            f['os'] += 1; f['valor_os'] = r2(f['valor_os'] + (x.get('total') or 0))
+            f['recebido_nas_os'] = r2(f['recebido_nas_os'] + (x.get('pago') or 0)); f['falta_nas_os'] = r2(f['falta_nas_os'] + (x.get('devedor') or 0))
+            if x.get('pedido_por') and (x.get('user_nome') or '').strip().upper() != x['pedido_por'].strip().upper():
+                F(x.get('user_nome'))['cadastrou_para_outro'] += 1
+        for r in rec:
+            f = F(r.get('user_nome')); f['qtd_receb'] += 1; f['recebeu'] = r2(f['recebeu'] + (r.get('valor') or 0))
+            if r.get('status') == 'pendente':
+                f['aguardando_baixa'] = r2(f['aguardando_baixa'] + (r.get('valor') or 0))
+        if fx:
+            pf = {k: v for k, v in pf.items() if fx in k}
+        res = {"periodo": {"de": de, "ate": ate}, "os_abertas": len(oss), "valor_das_os": r2(sum(x.get('total') or 0 for x in oss)),
+               "recebido_no_periodo": r2(sum(r.get('valor') or 0 for r in rec)), "por_funcionario": pf}
+        PROPOSTAS_TURNO.append({"id": "", "tipo": "relfunc", "resumo": {"de": de, "ate": ate, "funcionario": fx, "os_abertas": res['os_abertas'],
+                                "valor_das_os": res['valor_das_os'], "recebido": res['recebido_no_periodo'],
+                                "por_func": {k: [v['os'], v['recebeu']] for k, v in pf.items()}}})
+        res["_obs"] = "O cartão com o botão do PDF detalhado já aparece para a pessoa; responda curto (destaques), sem repetir tabela inteira."
+        return res
+
     def _ferramenta(nome, args):
+        if nome == 'relatorio_funcionarios':
+            try:
+                return _rel_func(args or {})
+            except Exception as e:
+                return {"erro": "Não consegui montar o relatório: %s" % e}
         if nome == 'simular_parcelamento':
             try:
                 st_, cfg_ = _interno('GET', '/api/config')
