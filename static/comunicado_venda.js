@@ -272,7 +272,7 @@
       if (!j.ok) { b.disabled = false; b.textContent = '2. Transmitir de novo'; msg('✗ Não transmitiu: ' + esc(j.erro), 'erro'); return; }
       $('cv-conf').innerHTML = '';
       msg('✓ Comunicado transmitido · situação: <b>' + esc(j.situacao || '—') + '</b> · <a href="/comunicado/' + id + '/comprovante.pdf" target="_blank" style="color:var(--acc)">abrir comprovante</a>' +
-        (j.situacao_cod === 2 ? '' : ' (se a situação ainda não for "Comunicada", clique em ↻ na lista daqui a pouco)'), 'ok');
+        (j.situacao_cod === 5 ? '' : ' (se a situação ainda não for "Comunicada", clique em ↻ na lista daqui a pouco)'), 'ok');
     }).catch(function (e) { b.disabled = false; b.textContent = '2. Transmitir comunicado'; msg('✗ ' + esc(e.message), 'erro'); });
   }
 
@@ -280,8 +280,8 @@
     if (r.status === 'erro') return '<span class="ll-er" title="' + esc(r.erro) + '">não registrou</span>';
     if (r.status === 'registrado') return '<span style="color:var(--warn)">registrado, falta transmitir</span>';
     var s = esc(r.situacao || r.status);
-    if (r.situacao_cod === 2 || r.situacao_cod === 3) return '<span class="ll-ok">' + s + '</span>';
-    if (r.situacao_cod === 5 || r.situacao_cod === 7 || r.situacao_cod === 8) return '<span class="ll-er">' + s + '</span>';
+    if (r.situacao_cod === 5 || r.situacao_cod === 8) return '<span class="ll-ok">' + s + '</span>';
+    if (r.situacao_cod === 7 || r.situacao_cod === 3 || r.situacao_cod === 4) return '<span class="ll-er">' + s + '</span>';
     return s;
   }
   function linhas(itens, soHora) {
@@ -291,7 +291,7 @@
       if (r.protocolo) acoes.push('<a href="#" data-a="atu" data-id="' + r.id + '" title="Atualizar situação" style="color:var(--acc)">↻</a>');
       if (r.status === 'registrado') acoes.push('<a href="#" data-a="conf" data-id="' + r.id + '" style="color:var(--acc)">conferir/transmitir</a>');
       if (r.status === 'transmitido') acoes.push('<a href="/comunicado/' + r.id + '/comprovante.pdf" target="_blank" style="color:var(--acc)">comprovante</a>');
-      if (r.status === 'transmitido' && r.situacao_cod !== 4) acoes.push('<a href="#" data-a="canc" data-id="' + r.id + '" style="color:var(--red)">cancelar</a>');
+      if (r.status === 'transmitido' && r.situacao_cod !== 6) acoes.push('<a href="#" data-a="canc" data-id="' + r.id + '" style="color:var(--red)">cancelar</a>');
       return '<tr><td>' + d + (r.ambiente === 'homologacao' || r.ambiente === 'teste' ? ' <span title="teste" style="font-size:10px;color:var(--warn)">TESTE</span>' : '') + '</td>' +
         '<td style="font-family:var(--mono)">' + esc(r.placa) + '</td><td style="font-size:12px">' + esc(r.vendedor_nome) + ' → ' + esc(r.comprador_nome) + '</td>' +
         '<td style="font-family:var(--mono);font-size:12px">' + esc(r.protocolo || '') + '</td><td>' + corSit(r) +
