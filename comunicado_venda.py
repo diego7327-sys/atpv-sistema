@@ -535,6 +535,11 @@ def registrar(app, db, login_required):
         except Exception:
             ib, nm = None, None
         d["venda_cidade"] = {"ibge": ib, "nome": nm}
+        try:   # reserva para quando o CEP do comprador não existir no ViaCEP (CEP geral de cidade pequena)
+            ib, nm = ibge_do_municipio(d["comprador"].get("municipio"), d["comprador"].get("uf"))
+        except Exception:
+            ib, nm = None, None
+        d["comprador_cidade"] = {"ibge": ib, "nome": nm}
         return jsonify(ok=True, dados=d)
 
     @app.route("/api/comunicado/preencher", methods=["GET"])
