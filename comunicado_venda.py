@@ -8,6 +8,8 @@ Variáveis no Render (nunca no código):
   CARVEN_CLIENT_ID, CARVEN_CLIENT_SECRET   (chaves geradas em Minha Conta > Configurações > Chave da API)
   CARVEN_URL   (opcional) padrão = homologação https://homologacao.carven.com.br ;
                produção = https://www.carven.com.br
+  MODO TESTE (só admin, não cobra): CARVEN_HML_CLIENT_ID, CARVEN_HML_CLIENT_SECRET,
+               CARVEN_HML_URL (opcional, padrão https://hml.carven.com.br)
 
 Rotas:
   GET  /api/comunicado/ambiente               -> homologação/produção e se as chaves estão no Render
@@ -36,6 +38,7 @@ from flask import jsonify, request, session, Response
 from laudo_leilao import _agora, _s, _valor_brl, PLACA_RE, _so_admin, _por_usuario
 
 HOMOLOG = "https://homologacao.carven.com.br"
+HML_TESTE = "https://hml.carven.com.br"
 CUSTO = 20.00
 
 SITUACOES = {1: "Cadastrada", 2: "Comunicada", 3: "Certidão gerada", 4: "Cancelada", 5: "Comunicação com ERRO",
@@ -71,12 +74,31 @@ def _so_dig(x):
     return re.sub(r"\D", "", _s(x))
 
 
-def _url_base():
+def _url_base(amb=None):
+    if amb == "teste":
+        return (os.environ.get("CARVEN_HML_URL", "").strip() or HML_TESTE).rstrip("/")
     return (os.environ.get("CARVEN_URL", "").strip() or HOMOLOG).rstrip("/")
 
 
 def _ambiente():
-    return "homologacao" if "homologacao" in _url_base() else "producao"
+    """Ambiente principal (o do CARVEN_URL)."""
+    u = _url_base()
+    return "homologacao" if ("homologacao" in u or "//hml." in u) else "producao"
+
+
+def _chaves(amb=None):
+    if amb == "teste":
+        return (os.environ.get("CARVEN_HML_CLIENT_ID", "").strip(), os.environ.get("CARVEN_HML_CLIENT_SECRET", "").strip())
+    return (os.environ.get("CARVEN_CLIENT_ID", "").strip(), os.environ.get("CARVEN_CLIENT_SECRET", "").strip())
+
+
+def _amb_da_linha(r):
+    """Cada comunicado fala sempre com o ambiente em que foi registrado."""
+    return "teste" if (r.get("ambiente") if hasattr(r, "get") else r["ambiente"]) == "teste" else None
+
+
+def _nao_cobra(ambiente):
+    return ambiente in ("teste", "homologacao")
 
 
 def _brl(v):
@@ -93,7 +115,7 @@ def _data_br(x):
 
 
 # ───────────────────────── cliente da API Carven ─────────────────────────
-_TOKEN = {"valor": "", "ate": 0.0}
+_TOKENS = {}
 
 
 class CarvenErro(RuntimeError):
@@ -108,8 +130,8 @@ class _SemRedirecionar(urllib.request.HTTPRedirectHandler):
 _ABRIR = urllib.request.build_opener(_SemRedirecionar)
 
 
-def _http(metodo, caminho, corpo=None, token=None, binario=False, timeout=60, _url=None, _saltos=0):
-    url = _url or (_url_base() + caminho)
+def _http(metodo, caminho, corpo=None, token=None, binario=False, timeout=60, _url=None, _saltos=0, amb=None):
+    url = _url or (_url_base(amb) + caminho)
     dados = json.dumps(corpo).encode("utf-8") if corpo is not None else None
     cab = {"Content-Type": "application/json", "Accept": "application/json", "Cache-Control": "no-cache",
            "User-Agent": "Mozilla/5.0 (atpv-sistema)"}
@@ -130,7 +152,7 @@ def _http(metodo, caminho, corpo=None, token=None, binario=False, timeout=60, _u
             destino = urllib.parse.urljoin(url, e.headers.get("Location") or "")
             # segue o redirecionamento mantendo o método e o corpo (ex.: http->https, sem www->www, barra no fim)
             if _saltos < 3 and destino and "/api/" in destino:
-                return _http(metodo, caminho, corpo, token, binario, timeout, _url=destino, _saltos=_saltos + 1)
+                return _http(metodo, caminho, corpo, token, binario, timeout, _url=destino, _saltos=_saltos + 1, amb=amb)
             return e.code, {"status": "erro", "msg": f"HTTP {e.code} redirecionado para {destino[:150]}"}
         b = e.read()
         try:
@@ -139,19 +161,21 @@ def _http(metodo, caminho, corpo=None, token=None, binario=False, timeout=60, _u
             return e.code, {"status": "erro", "msg": f"HTTP {e.code}"}
 
 
-def _login(forcar=False):
-    if not forcar and _TOKEN["valor"] and _TOKEN["ate"] > time.time() + 60:
-        return _TOKEN["valor"]
-    cid = os.environ.get("CARVEN_CLIENT_ID", "").strip()
-    sec = os.environ.get("CARVEN_CLIENT_SECRET", "").strip()
+def _login(forcar=False, amb=None):
+    t = _TOKENS.setdefault(amb or "principal", {"valor": "", "ate": 0.0})
+    if not forcar and t["valor"] and t["ate"] > time.time() + 60:
+        return t["valor"]
+    cid, sec = _chaves(amb)
     if not cid or not sec:
+        if amb == "teste":
+            raise CarvenErro("Chaves de TESTE da Carven não configuradas no Render (CARVEN_HML_CLIENT_ID e CARVEN_HML_CLIENT_SECRET).")
         raise CarvenErro("Chaves da Carven não configuradas no Render (CARVEN_CLIENT_ID e CARVEN_CLIENT_SECRET).")
-    st, j = _http("POST", "/api/auth/login", {"client_id": cid, "client_secret": sec})
+    st, j = _http("POST", "/api/auth/login", {"client_id": cid, "client_secret": sec}, amb=amb)
     tk = j.get("access_token") if isinstance(j, dict) else None
     if st != 200 or not tk:
         raise CarvenErro("Login na Carven recusado: " + _msg(j))
-    _TOKEN["valor"] = tk
-    _TOKEN["ate"] = time.time() + int(j.get("expires_after") or 3600)
+    t["valor"] = tk
+    t["ate"] = time.time() + int(j.get("expires_after") or 3600)
     return tk
 
 
@@ -167,11 +191,11 @@ def _msg(j):
     return m[:500]
 
 
-def carven(metodo, caminho, corpo=None, binario=False):
-    """Chama a Carven com o token; se o token venceu, entra de novo uma vez."""
-    st, j = _http(metodo, caminho, corpo, _login(), binario)
+def carven(metodo, caminho, corpo=None, binario=False, amb=None):
+    """Chama a Carven com o token; se o token venceu, entra de novo uma vez. amb='teste' = homologação (não cobra)."""
+    st, j = _http(metodo, caminho, corpo, _login(amb=amb), binario, amb=amb)
     if st == 401:
-        st, j = _http(metodo, caminho, corpo, _login(forcar=True), binario)
+        st, j = _http(metodo, caminho, corpo, _login(forcar=True, amb=amb), binario, amb=amb)
     return st, j
 
 
@@ -301,7 +325,7 @@ def registrar(app, db, login_required):
         """Busca a situação na Carven e grava."""
         if not r["protocolo"]:
             return r
-        st, j = carven("GET", f"/api/comunicacao-venda/{r['protocolo']}")
+        st, j = carven("GET", f"/api/comunicacao-venda/{r['protocolo']}", amb=_amb_da_linha(r))
         if st == 200 and isinstance(j, dict):
             s = j.get("situacao") or (j.get("dados") or {}).get("situacao") or {}
             cod = int(s.get("codigo") or 0) if isinstance(s, dict) else 0
@@ -322,8 +346,9 @@ def registrar(app, db, login_required):
     def cv_ambiente():
         if _sem_acesso():
             return jsonify(ok=False, erro="sem acesso"), 403
-        ok = bool(os.environ.get("CARVEN_CLIENT_ID", "").strip() and os.environ.get("CARVEN_CLIENT_SECRET", "").strip())
-        return jsonify(ok=True, ambiente=_ambiente(), configurado=ok, custo=CUSTO)
+        ok = all(_chaves())
+        teste = all(_chaves("teste")) and session.get("perfil") == "admin"
+        return jsonify(ok=True, ambiente=_ambiente(), configurado=ok, custo=CUSTO, teste_disponivel=teste)
 
     @app.route("/api/comunicado/testar-login", methods=["GET"])
     @login_required
@@ -331,11 +356,13 @@ def registrar(app, db, login_required):
         """Só o admin: confere se as chaves da Carven entram (não cadastra nem transmite nada)."""
         if session.get("perfil") != "admin":
             return jsonify(ok=False, erro="só admin"), 403
+        amb = "teste" if request.args.get("teste") == "1" else None
+        nome = "teste" if amb else _ambiente()
         try:
-            _login(forcar=True)
-            return jsonify(ok=True, ambiente=_ambiente(), msg="Login na Carven OK")
+            _login(forcar=True, amb=amb)
+            return jsonify(ok=True, ambiente=nome, msg="Login na Carven OK")
         except Exception as e:
-            return jsonify(ok=False, ambiente=_ambiente(), erro=str(e)[:300])
+            return jsonify(ok=False, ambiente=nome, erro=str(e)[:300])
 
     @app.route("/api/comunicado/cidade/<cep>", methods=["GET"])
     @login_required
@@ -403,16 +430,21 @@ def registrar(app, db, login_required):
         if erros:
             return jsonify(ok=False, erro=" ".join(erros)), 400
         placa = payload["veiculo"]["placa"]
+        amb = None
+        if b.get("teste"):
+            if session.get("perfil") != "admin":
+                return jsonify(ok=False, erro="Modo teste é só do admin."), 403
+            amb = "teste"
         with db(commit=True) as cur:
             cur.execute("""INSERT INTO comunicados_venda (ambiente, placa, vendedor_nome, comprador_nome, valor, data_venda,
                            payload, status, usuario, criado) VALUES (%s,%s,%s,%s,%s,%s,%s,'registrando',%s,%s) RETURNING id""",
-                        (_ambiente(), placa, payload["vendedor"]["nome"], payload["comprador"]["nome"],
+                        ("teste" if amb else _ambiente(), placa, payload["vendedor"]["nome"], payload["comprador"]["nome"],
                          _brl(payload['venda']['valor']), payload["venda"]["data"],
                          json.dumps(payload, ensure_ascii=False), session.get("user_nome", ""),
                          _agora().strftime("%Y-%m-%d %H:%M:%S")))
             id_ = cur.fetchone()["id"]
         try:
-            st, j = carven("POST", "/api/comunicacao-venda/inserir", payload)
+            st, j = carven("POST", "/api/comunicacao-venda/inserir", payload, amb=amb)
         except CarvenErro as e:
             _atualiza(id_, status="erro", erro=str(e)[:400])
             return jsonify(ok=False, id=id_, erro=str(e)), 200
@@ -440,13 +472,13 @@ def registrar(app, db, login_required):
         if r["status"] in ("transmitido", "cancelado"):
             return jsonify(ok=True, ja=True, **_publico(r))
         try:
-            st, j = carven("POST", f"/api/comunicacao-venda/transmitir/enviar/{r['protocolo']}")
+            st, j = carven("POST", f"/api/comunicacao-venda/transmitir/enviar/{r['protocolo']}", amb=_amb_da_linha(r))
         except Exception as e:
             return jsonify(ok=False, erro=f"A Carven não respondeu: {str(e)[:150]}"), 200
         if st != 200:
             _atualiza(id_, erro=_msg(j))
             return jsonify(ok=False, erro=_msg(j)), 200
-        custo = "teste (homologação)" if r["ambiente"] == "homologacao" else _brl(CUSTO)
+        custo = "teste (não cobra)" if _nao_cobra(r["ambiente"]) else _brl(CUSTO)
         _atualiza(id_, status="transmitido", erro="", custo=custo, transmitido=_agora().strftime("%Y-%m-%d %H:%M:%S"))
         try:
             r = _sincronizar(_linha(id_))
@@ -482,7 +514,7 @@ def registrar(app, db, login_required):
         r = _linha(id_)
         if not r or not r["protocolo"]:
             return jsonify(ok=False, erro="não encontrado"), 404
-        st, j = carven("GET", f"/api/comunicacao-venda/motivos-cancelamento/{r['protocolo']}")
+        st, j = carven("GET", f"/api/comunicacao-venda/motivos-cancelamento/{r['protocolo']}", amb=_amb_da_linha(r))
         if st != 200:
             return jsonify(ok=False, erro=_msg(j)), 200
         return jsonify(ok=True, motivos=j.get("motivos") or [])
@@ -499,7 +531,7 @@ def registrar(app, db, login_required):
         if not mot:
             return jsonify(ok=False, erro="Escolha o motivo do cancelamento."), 400
         st, j = carven("POST", f"/api/comunicacao-venda/transmitir/cancelar/{r['protocolo']}",
-                       {"id_motivo_cancelamento": mot})
+                       {"id_motivo_cancelamento": mot}, amb=_amb_da_linha(r))
         if st != 200:
             return jsonify(ok=False, erro=_msg(j)), 200
         _atualiza(id_, status="cancelado", situacao_cod=4, situacao="Cancelada")
@@ -558,7 +590,8 @@ def registrar(app, db, login_required):
             pdf = base64.b64decode(r["comprovante_b64"])
         if not pdf:
             try:
-                st, b = carven("GET", f"/api/comunicacao-venda/comprovante/{r['protocolo']}", binario=True)
+                st, b = carven("GET", f"/api/comunicacao-venda/comprovante/{r['protocolo']}", binario=True,
+                              amb=_amb_da_linha(r))
             except Exception as e:
                 return Response(f"A Carven não respondeu: {str(e)[:150]}", 502, mimetype="text/plain")
             if st != 200 or not isinstance(b, (bytes, bytearray)):
