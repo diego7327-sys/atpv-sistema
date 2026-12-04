@@ -734,20 +734,22 @@ function osVer(v){
 
 // ── painel (cards + pendências vencendo) ──
 // ── EXTRATO DE ORÇAMENTOS: quais viraram OS e quais não (pela data em que o orçamento foi feito) ──
-function osOrcExtrato(){
-  var h=osHoje();
+function osOrcExtrato(pre){
+  var h=osHoje(); pre=pre||{};
   osModal('📊 Extrato de orçamentos',
     '<div class="os-linha" style="align-items:flex-end;flex-wrap:wrap">'+
-    '<div class="fg"><label>Orçamentos feitos de</label><input type="date" id="oex-de" value="'+h.slice(0,8)+'01"></div>'+
-    '<div class="fg"><label>Até</label><input type="date" id="oex-ate" value="'+h+'"></div>'+
+    '<div class="fg"><label>Orçamentos feitos de</label><input type="date" id="oex-de" value="'+(pre.de||h.slice(0,8)+'01')+'"></div>'+
+    '<div class="fg"><label>Até</label><input type="date" id="oex-ate" value="'+(pre.ate||h)+'"></div>'+
     '<div class="fg"><label>Mostrar</label><select id="oex-f" onchange="osOrcExtRender()"><option value="">Todos</option><option value="sim">Viraram OS</option><option value="nao">Não viraram</option></select></div>'+
     '<div class="fg" style="flex:0 0 auto"><button class="os-b pri" onclick="osOrcExtBuscar()">🔍 Buscar</button></div>'+
     '<div class="fg" style="flex:0 0 auto"><button class="os-b" onclick="osOrcExtImprimir()">🖨 Imprimir / PDF</button></div></div>'+
     '<div id="oex-corpo" class="os-small" style="margin-top:10px">Carregando...</div>', true);
-  osOrcExtBuscar();
+  if(pre.f) osE('oex-f').value=pre.f;
+  osOrcExtBuscar(pre.osn);
 }
-function osOrcExtBuscar(){
-  osApi('/api/os/orcamentos-extrato?de='+osE('oex-de').value+'&ate='+osE('oex-ate').value).then(function(r){ OS.orcExt=r; osOrcExtRender(); })
+function osOrcExtBuscar(osn){
+  osApi('/api/os/orcamentos-extrato?de='+osE('oex-de').value+'&ate='+osE('oex-ate').value).then(function(r){ OS.orcExt=r; osOrcExtRender();
+    var tr=osn&&document.querySelector('#oex-corpo tr[data-osn="'+osn+'"]'); if(tr){ tr.style.background='rgba(0,229,160,.14)'; tr.scrollIntoView({block:'center'}); } })
     .catch(function(e){ osE('oex-corpo').textContent=e.message; });
 }
 function osOrcExtLista(){
@@ -764,11 +766,15 @@ function osOrcExtRender(){
   h+=l.map(function(x){
     var sit=x.virou?'<span style="color:var(--acc);font-weight:700">✓ Virou OS</span><div class="os-small">em '+osBr(x.virou_em)+' · '+osEsc(x.situacao)+'</div>'
       :'<span style="color:var(--red);font-weight:700">✗ Não virou</span><div class="os-small">'+(x.validade?(x.vencido?'venceu em ':'válido até ')+osBr(x.validade):'')+'</div>';
-    return '<tr style="cursor:pointer" onclick="osFechar();osAbrir('+x.numero+')"><td class="os-num">'+x.numero+'</td><td>'+osBr(x.feito)+'</td><td>'+osEsc(x.quem)+'</td>'+
+    return '<tr style="cursor:pointer" data-osn="'+x.numero+'" onclick="osOrcExtAbrir('+x.numero+')"><td class="os-num">'+x.numero+'</td><td>'+osBr(x.feito)+'</td><td>'+osEsc(x.quem)+'</td>'+
       '<td>'+osEsc(x.cliente)+(x.placa?'<div class="os-small">'+osEsc(x.placa)+'</div>':'')+'</td><td class="os-small">'+osEsc(x.servicos||x.tipo)+'</td>'+
       '<td class="os-money">'+osN(x.total)+'</td><td>'+sit+'</td></tr>'; }).join('');
   if(!l.length) h+='<tr><td colspan="7" class="os-vazio">Nenhum orçamento nesse período.</td></tr>';
   osE('oex-corpo').innerHTML=h+'</tbody></table></div>';
+}
+function osOrcExtAbrir(n){
+  OS.voltaProx={v:'orcext', de:osE('oex-de').value, ate:osE('oex-ate').value, f:osE('oex-f').value, osn:n};
+  osFechar(); osAbrir(n);
 }
 function osOrcExtImprimir(){
   var r=OS.orcExt; if(!r) return; var s=r.resumo, l=osOrcExtLista(), f=osE('oex-f').value;
@@ -1446,7 +1452,7 @@ function osAbrir(numero, aba){
 function osRecarregar(aba){ if(OS.atual) osAbrir(OS.atual.os.numero, aba); }
 function osRender(){
   var d=OS.atual, o=d.os, exc=!!o.excluida_em;
-  var vt=OS.volta||{v:'lista'}, vtx={lista:'Voltar para a lista',clientes:vt.cli?'Voltar para '+(vt.cliNome||'o cliente'):'Voltar para Clientes',veiculos:'Voltar para Veículos',servicos:'Voltar para a Tabela de Serviços',fin:'Voltar para o Financeiro',nova:'Voltar',atpv:'Voltar para o ATPV-e',agenda:'Voltar para Recursos de Multa/CNH',relatorios:'Voltar para Relatórios'}[vt.v]||'Voltar';
+  var vt=OS.volta||{v:'lista'}, vtx={lista:'Voltar para a lista',clientes:vt.cli?'Voltar para '+(vt.cliNome||'o cliente'):'Voltar para Clientes',veiculos:'Voltar para Veículos',servicos:'Voltar para a Tabela de Serviços',fin:'Voltar para o Financeiro',nova:'Voltar',atpv:'Voltar para o ATPV-e',agenda:'Voltar para Recursos de Multa/CNH',relatorios:'Voltar para Relatórios',orcext:'Voltar para o Extrato de orçamentos'}[vt.v]||'Voltar';
   var h='<div style="margin-bottom:10px;display:flex;gap:8px;flex-wrap:wrap"><button class="os-b pri" onclick="osVoltar()">← '+osEsc(vtx)+'</button>'+(vt.v!=='lista'?'<button class="os-b" onclick="OS.volta=null;osVer(\'lista\')">Lista de OS</button>':'')+(vt.v==='clientes'&&OS.voltaRel&&typeof relVoltar==='function'?'<button class="os-b" onclick="OS.volta=null;relVoltar('+(OS.voltaRel.y||0)+')">Voltar para Relatórios</button>':'')+'</div>';
   if(exc) h+='<div class="alert err" style="display:block;margin:0 0 12px">🗑 Esta OS está na lixeira (excluída em '+osEsc(o.excluida_em)+' por '+osEsc(o.excluida_por)+').'+
     (osAdm()?' <button class="os-b" onclick="osRestaurar()">Restaurar</button>':'')+'</div>';
@@ -3348,6 +3354,7 @@ function osVoltar(){
   if(v.v==='atpv' && typeof modulo==='function'){ modulo('atpv'); if(typeof carregarHist==='function') carregarHist(); return; }
   if(v.v==='agenda' && typeof modulo==='function'){ modulo('agenda'); if(typeof agCarregar==='function') agCarregar(); return; }
   if(v.v==='relatorios' && typeof relVoltar==='function'){ relVoltar(v.y); return; }
+  if(v.v==='orcext'){ osVer('lista'); osOrcExtrato(v); return; }
   if(v.v==='fin' && v.fin) OS.finAba=v.fin;
   osVer(v.v==='nova'?'lista':v.v);
   if(v.v==='clientes' && v.cli){ osCliFicha(v.cli, {osn:v.osn, de:v.de, ate:v.ate}); return; }
