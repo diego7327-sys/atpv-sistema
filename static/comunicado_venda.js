@@ -1,7 +1,7 @@
 /* comunicado_venda.js - dentro da aba CONSULTAS: sub-aba "Comunicado de venda" (API Carven).
    Passo 1: registrar na Carven (não cobra, gera protocolo). Passo 2: conferir e transmitir (R$ 20). */
 (function () {
-  var AMB = null, atual = null;
+  var TXT_REG = '1. Conferir e registrar na Carven (não cobra)', AMB = null, atual = null;
   function $(id) { return document.getElementById(id); }
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
   function brl(n) { return 'R$ ' + Number(n || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
@@ -142,6 +142,13 @@
       if (!j.configurado) { b.className = 'cv-amb x'; b.innerHTML = '⚠ Chaves da Carven não configuradas no Render (CARVEN_CLIENT_ID e CARVEN_CLIENT_SECRET).'; }
       else if (j.ambiente === 'homologacao') { b.className = 'cv-amb h'; b.innerHTML = '🧪 <b>AMBIENTE DE TESTE (homologação)</b> — nada é comunicado de verdade e não cobra.'; }
       else { b.className = 'cv-amb p'; b.innerHTML = '✅ <b>Produção</b> — o comunicado vai de verdade para o órgão e custa ' + brl(j.custo) + ' ao transmitir.'; }
+      if (j.teste_disponivel) {
+        b.innerHTML += '<label style="display:block;margin-top:6px;font-weight:700;cursor:pointer"><input type="checkbox" id="cv-teste"> 🧪 Modo teste (homologação da Carven) — só admin, não vai para o órgão e não cobra</label>';
+        $('cv-teste').onchange = function () {
+          $('cv-reg').textContent = this.checked ? '1. Registrar no TESTE da Carven (não cobra)' : TXT_REG;
+          b.style.outline = this.checked ? '3px solid var(--warn)' : '';
+        };
+      }
     }).catch(function () {});
   }
 
@@ -184,11 +191,14 @@
     };
   }
 
+  function emTeste() { var t = $('cv-teste'); return !!(t && t.checked); }
+
   function registrar() {
     var b = $('cv-reg'); if (b.disabled) return;
-    if (AMB && !AMB.configurado) { msg('Chaves da Carven não configuradas no Render.', 'erro'); return; }
-    b.disabled = true; msg('⏳ Registrando na Carven...'); $('cv-conf').innerHTML = '';
-    api('/api/comunicado', 'POST', dados()).then(function (j) {
+    if (AMB && !AMB.configurado && !emTeste()) { msg('Chaves da Carven não configuradas no Render.', 'erro'); return; }
+    b.disabled = true; msg('⏳ Registrando na Carven' + (emTeste() ? ' (TESTE)' : '') + '...'); $('cv-conf').innerHTML = '';
+    var corpo = dados(); if (emTeste()) corpo.teste = true;
+    api('/api/comunicado', 'POST', corpo).then(function (j) {
       b.disabled = false; lista();
       if (!j.ok) { msg('✗ ' + esc(j.erro), 'erro'); return; }
       msg('');
@@ -244,7 +254,7 @@
       if (r.status === 'registrado') acoes.push('<a href="#" data-a="conf" data-id="' + r.id + '" style="color:var(--acc)">conferir/transmitir</a>');
       if (r.status === 'transmitido') acoes.push('<a href="/comunicado/' + r.id + '/comprovante.pdf" target="_blank" style="color:var(--acc)">comprovante</a>');
       if (r.status === 'transmitido' && r.situacao_cod !== 4) acoes.push('<a href="#" data-a="canc" data-id="' + r.id + '" style="color:var(--red)">cancelar</a>');
-      return '<tr><td>' + d + (r.ambiente === 'homologacao' ? ' <span title="teste" style="font-size:10px;color:var(--warn)">TESTE</span>' : '') + '</td>' +
+      return '<tr><td>' + d + (r.ambiente === 'homologacao' || r.ambiente === 'teste' ? ' <span title="teste" style="font-size:10px;color:var(--warn)">TESTE</span>' : '') + '</td>' +
         '<td style="font-family:var(--mono)">' + esc(r.placa) + '</td><td style="font-size:12px">' + esc(r.vendedor_nome) + ' → ' + esc(r.comprador_nome) + '</td>' +
         '<td style="font-family:var(--mono);font-size:12px">' + esc(r.protocolo || '') + '</td><td>' + corSit(r) +
         (r.erro ? '<div style="font-size:11px;color:var(--mut)">' + esc(r.erro).slice(0, 140) + '</div>' : '') + '</td>' +
