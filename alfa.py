@@ -481,6 +481,8 @@ def registrar(app, db, login_required):
                 if not sv:
                     return {"erro": "Serviço id %s não existe na tabela. Use listar_servicos." % sid}
                 valor = _num(it.get('valor'))
+                if valor is None and not (sv.get('valor_padrao') or 0):
+                    return {"erro": "O serviço %s não tem valor fixo (depende de cada cliente). Pergunte quanto vai cobrar." % sv['nome']}
                 valor = sv.get('valor_padrao') if valor is None else valor
                 x = {"servico_id": sv['id'], "descricao": sv['nome'], "valor": _br(valor), "qtd": _br(qtd)}
                 desc = sv['nome']
