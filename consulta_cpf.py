@@ -3,6 +3,7 @@ consulta_cpf.py - aba CONSULTAS > CONSULTA CPF (CPF Ultra Premium da API Full).
 
 Devolve o PDF "Relatório CPF Ultra" do jeito que a API Full gera (sem marca do escritório).
 Usado para localizar o proprietário do veículo (assinatura de documentos).
+O quadro "VEÍCULOS" do resumo é retirado do PDF (a base veicular dessa consulta não é confiável).
 
 Rotas:
   POST /api/consulta-cpf          {cpf, motivo}  -> começa a consulta (R$ 2,65)
@@ -121,6 +122,39 @@ def _achar_pdf(j):
     return None
 
 
+def tirar_card_veiculos(pdf):
+    """Some com o quadro 'VEÍCULOS' do resumo do Relatório CPF Ultra (a base veicular dessa consulta não é confiável).
+    Tira o texto e cobre o lugar com o fundo da página (degradê pego dos dois lados do quadro)."""
+    import pymupdf as fitz
+    d = fitz.open(stream=pdf, filetype="pdf")
+    p = d[0]
+    rot = [r for r in p.search_for("VEÍCULOS") if r.y0 < 350]
+    if not rot:
+        return pdf
+    cards = [dr["rect"] for dr in p.get_drawings()
+             if dr["rect"].contains(rot[0]) and dr["rect"].width < 220 and dr["rect"].height < 90]
+    if not cards:
+        return pdf
+    c = min(cards, key=lambda r: r.width * r.height)
+    area = fitz.Rect(c.x0 - 1.5, c.y0 - 1.5, c.x1 + 1.5, c.y1 + 1.5)
+    esc = 3
+    pe = p.get_pixmap(matrix=fitz.Matrix(esc, esc), clip=fitz.Rect(area.x0 - 1.2, area.y0, area.x0 - 0.2, area.y1))
+    pd = p.get_pixmap(matrix=fitz.Matrix(esc, esc), clip=fitz.Rect(area.x1 + 0.5, area.y0, area.x1 + 1.5, area.y1))
+    h = min(pe.height, pd.height)
+    w = int(area.width * esc)
+    buf = bytearray()
+    for i in range(h):
+        ce, cd = pe.pixel(0, i)[:3], pd.pixel(0, i)[:3]
+        for x in range(w):
+            t = x / (w - 1)
+            buf += bytes(int(round(ce[j] * (1 - t) + cd[j] * t)) for j in range(3))
+    fundo = fitz.Pixmap(fitz.csRGB, w, h, bytes(buf), False)
+    p.add_redact_annot(area, fill=False)
+    p.apply_redactions(images=fitz.PDF_REDACT_IMAGE_NONE, graphics=fitz.PDF_REDACT_LINE_ART_NONE)
+    p.insert_image(area, pixmap=fundo, keep_proportion=False)
+    return d.tobytes(garbage=3, deflate=True)
+
+
 def consultar_ultra(cpf):
     token = os.environ.get("APIFULL_TOKEN", "").strip()
     if not token:
@@ -154,6 +188,10 @@ def registrar(app, db, login_required):
     def _processar(id_, cpf):
         try:
             pdf, nome, custo = consultar_ultra(cpf)
+            try:
+                pdf = tirar_card_veiculos(pdf)
+            except Exception as e:
+                print("consulta_cpf: não tirou o quadro VEÍCULOS:", e)
             chave = ""
             if ARM and ARM.r2_ativo():
                 try:
