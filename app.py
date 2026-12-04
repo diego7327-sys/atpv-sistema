@@ -1327,7 +1327,9 @@ def api_relatorios():
     with db() as cur:
         cur.execute("""SELECT id,data,nome,placa,modelo,vendedor_nome,chassi,valor_cobrado,
                               status_pgto,user_id,user_nome,empresa_id,
-                              COALESCE(snap->>'c_nome','') AS comprador_nome
+                              COALESCE(snap->>'c_nome','') AS comprador_nome,
+                              (SELECT o.numero FROM ordens_servico o WHERE o.atendimento_id = atendimentos.id
+                                AND o.excluida_em IS NULL ORDER BY o.id DESC LIMIT 1) AS os_numero
                        FROM atendimentos WHERE TRUE""" + cond + " ORDER BY id DESC", params)
         linhas = [dict(r) for r in cur.fetchall()]
         cur.execute("SELECT id,nome FROM empresas")
@@ -1379,7 +1381,7 @@ def api_relatorios():
                           'chassi': h['chassi'], 'func': h['user_nome'],
                           'comprador': h['comprador_nome'],
                           'empresa': empresas_map.get(h['empresa_id'], 'Escritório'),
-                          'valor': h['valor_cobrado'], 'status': h['status_pgto']}
+                          'valor': h['valor_cobrado'], 'status': h['status_pgto'], 'os': h.get('os_numero')}
                          for h in linhas]
     })
 
@@ -3111,6 +3113,14 @@ try:
         _registrar_emissao(app, db, login_required)
 except Exception as _e_emis:
     print("Emissão de documentos não carregou: %s" % _e_emis)
+
+# ── CONSULTAS: consulta CPF completa (CPF Ultra Premium, PDF da API Full) ──
+try:
+    from consulta_cpf import registrar as _registrar_cpf
+    if DATABASE_URL:
+        _registrar_cpf(app, db, login_required)
+except Exception as _e_cpf:
+    print("Consulta CPF não carregou: %s" % _e_cpf)
 
 # ── CONSULTAS: saldo das APIs (só admin) ──
 try:

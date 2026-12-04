@@ -631,11 +631,11 @@ body.loja #ag-faixa,body.loja #doe-faixa,body.loja #cofre-sec,body.loja .hist-de
         <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end">
           <div class="fg" style="margin:0;min-width:130px">
             <label>De</label>
-            <input id="rel-de" type="date" oninput="carregarRelatorio()">
+            <input id="rel-de" type="date" onchange="carregarRelatorio()">
           </div>
           <div class="fg" style="margin:0;min-width:130px">
             <label>Até</label>
-            <input id="rel-ate" type="date" oninput="carregarRelatorio()">
+            <input id="rel-ate" type="date" onchange="carregarRelatorio()">
           </div>
           <div class="fg" style="margin:0;min-width:140px" id="fg-rel-func">
             <label>Funcionário</label>
@@ -649,6 +649,7 @@ body.loja #ag-faixa,body.loja #doe-faixa,body.loja #cofre-sec,body.loja .hist-de
               <option value="">Todas</option>
             </select>
           </div>
+          <button class="btn-main" style="padding:8px 18px;font-size:12.5px;width:auto;margin:0" onclick="carregarRelatorio(true)">🔍 Buscar</button>
           <button class="btn-sec" style="padding:8px 14px;font-size:12px" onclick="limparFiltros()">Limpar filtros</button>
           <button class="btn-sec" style="padding:8px 14px;font-size:12px" onclick="filtroRapido('hoje')">Hoje</button>
           <button class="btn-sec" style="padding:8px 14px;font-size:12px" onclick="filtroRapido('mes')">Este mês</button>
@@ -706,6 +707,14 @@ body.loja #ag-faixa,body.loja #doe-faixa,body.loja #cofre-sec,body.loja .hist-de
         <button class="ftab" onclick="relTab('func')" id="rtab-func" style="padding:8px 14px;font-size:12px">Por Funcionário</button>
         <button class="ftab" onclick="relTab('emp')" id="rtab-emp" style="padding:8px 14px;font-size:12px">Por Empresa</button>
         <button class="ftab" onclick="relTab('mes')" id="rtab-mes" style="padding:8px 14px;font-size:12px">Por Mês</button>
+        <button class="ftab" onclick="relTab('parc')" id="rtab-parc" style="padding:8px 14px;font-size:12px">🤝 Parceiros (garagens / concessionárias)</button>
+      </div>
+
+      <!-- PARCEIROS (responsáveis nas OS) -->
+      <div id="rpanel-parc" style="display:none">
+        <div style="font-size:12px;color:var(--mut);margin-bottom:8px">Garagens, concessionárias e revendas que entram como <b>responsável</b> nas OS do período (use as datas lá em cima). Clique em <b>📄 Relatório</b> para tirar o PDF/Excel mensal do parceiro.</div>
+        <div style="overflow-x:auto"><table><thead><tr><th>Parceiro</th><th>CNPJ / CPF</th><th style="text-align:center">OS</th><th>Total</th><th>Já pago</th><th>Falta receber</th><th></th></tr></thead>
+          <tbody id="tbody-parc"><tr><td colspan="7" style="text-align:center;color:var(--mut);padding:16px">Carregando…</td></tr></tbody></table></div>
       </div>
 
       <!-- TABELA ATENDIMENTOS -->
@@ -1411,6 +1420,7 @@ function modulo(m){
   if(m==='recursos')   carregarRecursos();
   if(m==='agenda')     agCarregar();
   if(m==='os')         osEntrar();
+  if(m!=='os' && typeof OS!=='undefined') OS.voltaRel=null;
   if(m==='relatorios'){ carregarRelatorio(); relTab(relTabAtual||'atendimentos'); }
 }
 
@@ -2252,11 +2262,36 @@ var relTabAtual = 'atendimentos';
 
 function relTab(t){
   relTabAtual = t;
-  ['atendimentos','func','emp','mes'].forEach(function(k){
+  ['atendimentos','func','emp','mes','parc'].forEach(function(k){
     document.getElementById('rtab-'+k).classList.toggle('active',k===t);
     document.getElementById('rpanel-'+k).style.display = k===t?'block':'none';
   });
+  if(t==='parc') relParceiros();
 }
+function relParceiros(){
+  var de=document.getElementById('rel-de').value, ate=document.getElementById('rel-ate').value, tb=document.getElementById('tbody-parc');
+  fetch('/api/relatorio/parceiros?de='+de+'&ate='+ate).then(function(r){ return r.json(); }).then(function(d){
+    if(d.erro){ tb.innerHTML='<tr><td colspan="7" style="text-align:center;color:var(--mut);padding:16px">'+d.erro+'</td></tr>'; return; }
+    var esc=function(x){ return String(x==null?'':x).replace(/[&<>"]/g,function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); };
+    tb.innerHTML=(d.itens||[]).map(function(p){
+      return '<tr><td style="font-weight:600">'+esc(p.nome)+(p.revenda?' <span class="tag-pago" style="font-size:9px">REVENDA</span>':'')+'</td><td style="font-family:var(--mono);font-size:11px">'+esc(p.doc)+'</td>'+
+        '<td style="text-align:center;font-family:var(--mono)">'+p.os+'</td><td style="font-family:var(--mono)">'+fmtVal(p.total)+'</td><td style="font-family:var(--mono);color:var(--acc)">'+fmtVal(p.pago)+'</td>'+
+        '<td style="font-family:var(--mono);'+(p.saldo>0.004?'color:var(--red);font-weight:700':'')+'">'+fmtVal(p.saldo)+'</td>'+
+        '<td><button class="btn-fin" style="color:var(--acc2);border-color:rgba(0,153,255,.3)" onclick="relAbrirParceiro('+p.id+')">📄 Relatório / ver OS</button></td></tr>';
+    }).join('')+(d.itens&&d.itens.length?'<tr><td colspan="2" style="font-weight:700">TOTAL</td><td style="text-align:center;font-family:var(--mono);font-weight:700">'+d.total_os+'</td><td style="font-family:var(--mono);font-weight:700">'+fmtVal(d.total)+'</td><td></td><td style="font-family:var(--mono);font-weight:700;color:var(--red)">'+fmtVal(d.saldo)+'</td><td></td></tr>':
+      '<tr><td colspan="7" style="text-align:center;color:var(--mut);padding:16px">Nenhuma OS com parceiro responsável no período.</td></tr>');
+  }).catch(function(){ tb.innerHTML='<tr><td colspan="7" style="text-align:center;color:var(--mut);padding:16px">Sem conexão.</td></tr>'; });
+}
+// Relatórios → OS / ficha do parceiro, com volta para a mesma página
+function relIrOS(n){ if(typeof osAbrir!=='function') return; OS.voltaProx={v:'relatorios', y:window.scrollY}; modulo('os'); osAbrir(n); }
+function relAbrirParceiro(id){
+  if(typeof osCliFicha!=='function') return;
+  OS.voltaRel={y:window.scrollY}; var de=document.getElementById('rel-de').value, ate=document.getElementById('rel-ate').value;
+  modulo('os'); osVer('clientes'); osCliFicha(id);
+  var t=setInterval(function(){ var a=document.getElementById('ocr-de'); if(a){ clearInterval(t); a.value=de; document.getElementById('ocr-ate').value=ate; } },150);
+  setTimeout(function(){ clearInterval(t); },6000);
+}
+function relVoltar(y){ OS.voltaRel=null; modulo('relatorios'); setTimeout(function(){ window.scrollTo({top:y||0}); },400); }
 
 function filtroRapido(tipo){
   var hoje = new Date();
@@ -2330,7 +2365,7 @@ function filtrarTabela(){
       '<td style="font-size:12px">'+a.empresa+'</td>'+
       '<td style="font-family:var(--mono);font-size:12px">'+(a.valor||'—')+'</td>'+
       '<td><span class="'+tagCls+'">'+a.status+'</span></td>'+
-      '<td><button class="btn-fin" onclick="abrirFin('+a.id+',event,'+JSON.stringify(a.valor||'')+')">Editar</button></td>'+
+      '<td style="white-space:nowrap">'+(a.os?'<button class="btn-fin" style="color:var(--acc);border-color:rgba(0,212,170,.4)" onclick="relIrOS('+a.os+')">OS '+a.os+'</button> ':'')+'<button class="btn-fin" onclick="abrirFin('+a.id+',event,'+JSON.stringify(a.valor||'')+')">Editar</button></td>'+
       '</tr>';
   }).join('');
 }
@@ -2352,7 +2387,7 @@ function limparFiltros(){
   carregarRelatorio();
 }
 
-function carregarRelatorio(){
+function carregarRelatorio(avisar){
   var de  = document.getElementById('rel-de').value;
   var ate = document.getElementById('rel-ate').value;
   var func= document.getElementById('rel-func').value;
@@ -2373,6 +2408,8 @@ function carregarRelatorio(){
     if(d.erro){ showAlert(d.erro,'err'); return; }
     relDados = d;
     renderRelatorio(d);
+    if(relTabAtual==='parc') relParceiros();
+    if(avisar===true) showAlert('✓ Relatório atualizado ('+d.total+' atendimento(s)).','ok');
   });
 }
 
