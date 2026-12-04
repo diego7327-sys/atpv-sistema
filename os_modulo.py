@@ -322,6 +322,7 @@ CREATE TABLE IF NOT EXISTS cliente_documentos (
 CREATE INDEX IF NOT EXISTS cli_docs_cli_idx ON cliente_documentos (cliente_id, id);
 ALTER TABLE cliente_documentos ADD COLUMN IF NOT EXISTS excluido_em TIMESTAMPTZ;
 ALTER TABLE cliente_documentos ADD COLUMN IF NOT EXISTS excluido_por TEXT DEFAULT '';
+ALTER TABLE cliente_documentos ADD COLUMN IF NOT EXISTS so_os BOOLEAN DEFAULT FALSE;
 -- arquivo no banco (storage='db', em dados) ou no Cloudflare R2 (storage='r2', em chave); nunca é apagado de verdade
 ALTER TABLE arquivos ADD COLUMN IF NOT EXISTS storage TEXT DEFAULT 'db';
 ALTER TABLE arquivos ADD COLUMN IF NOT EXISTS chave TEXT DEFAULT '';
@@ -1876,12 +1877,22 @@ def registrar(app, db, login_required):
                            WHERE os_id = %s ORDER BY id""", (oid,))
             procs = [dict(x, prazo_final=_d(x['prazo_final'])) for x in cur.fetchall()]
         cli_docs = _cli_docs(cur, [x for x in (o.get('cliente_id'), o.get('responsavel_id')) if x])
-        return {"cli_docs": cli_docs, "os": o, "cliente": cli, "responsavel": resp, "veiculo": vei, "itens": itens,
+        return {"cli_docs": cli_docs, "os_docs": _os_docs(cur, o['numero']), "os": o, "cliente": cli, "responsavel": resp, "veiculo": vei, "itens": itens,
                 "recebimentos": receb, "ocorrencias": ocor, "pendencias": pend, "repasses": reps, "parcelamento": parc,
                 "documentos": docs, "processos": procs, "ajustes": _ajustes_os(cur, oid), "adiantamento": _adiant_os(cur, oid)}
 
     CLI_DOC_TIPOS = ("CNH", "RG", "CPF", "COMPROVANTE DE ENDEREÇO", "CONTRATO SOCIAL", "CARTÃO CNPJ",
-                     "PROCURAÇÃO ASSINADA", "DOCUMENTO DO REPRESENTANTE", "OUTROS")
+                     "PROCURAÇÃO ASSINADA", "DOCUMENTO DO REPRESENTANTE",
+                     "ATPV-E", "CRLV-E", "DADOS DO VEÍCULO", "NOTA FISCAL", "LAUDO DE VISTORIA", "DOCUMENTO DO PROCESSO", "OUTROS")
+
+    def _os_docs(cur, os_numero):
+        """Documentos de veículo/processo guardados SÓ nesta OS (não aparecem no cadastro nem nas outras OS)."""
+        cur.execute("""SELECT d.id, d.cliente_id, d.tipo, d.nome, d.arquivo_id, d.validade, d.obs, d.os_numero, d.user_nome, d.criado,
+                              a.mime, a.tamanho, c.nome AS cliente_nome
+                         FROM cliente_documentos d LEFT JOIN arquivos a ON a.id = d.arquivo_id
+                         LEFT JOIN clientes c ON c.id = d.cliente_id
+                        WHERE d.so_os AND d.os_numero = %s AND d.excluido_em IS NULL ORDER BY d.id DESC""", (os_numero,))
+        return [dict(x, validade=_d(x['validade']), criado=_dt(x['criado']), vencido=False) for x in cur.fetchall()]
 
     def _cli_docs(cur, ids, lixeira=False):
         if not ids:
@@ -1890,7 +1901,7 @@ def registrar(app, db, login_required):
                               a.mime, a.tamanho, c.nome AS cliente_nome
                          FROM cliente_documentos d LEFT JOIN arquivos a ON a.id = d.arquivo_id
                          LEFT JOIN clientes c ON c.id = d.cliente_id
-                        WHERE d.cliente_id = ANY(%s) AND (d.excluido_em IS """ + ("NOT NULL" if lixeira else "NULL") + """)
+                        WHERE d.cliente_id = ANY(%s) AND (d.excluido_em IS """ + ("NOT NULL" if lixeira else "NULL AND NOT COALESCE(d.so_os, FALSE)") + """)
                         ORDER BY d.cliente_id, d.tipo, d.id DESC""", (list(ids),))
         hoje = _hoje()
         out = []
@@ -1919,7 +1930,9 @@ def registrar(app, db, login_required):
     def cli_docs_lista(cid):
         with db() as cur:
             lix = _cli_docs(cur, [cid], True) if _admin() else []
-            return jsonify({"itens": _cli_docs(cur, [cid]), "lixeira": lix, "tipos": CLI_DOC_TIPOS})
+            cur.execute("SELECT COUNT(*) AS n FROM cliente_documentos WHERE cliente_id = %s AND so_os AND excluido_em IS NULL", (cid,))
+            n = cur.fetchone()['n']
+            return jsonify({"itens": _cli_docs(cur, [cid]), "lixeira": lix, "tipos": CLI_DOC_TIPOS, "so_os_qtd": n})
 
     @app.route('/api/clientes/<int:cid>/documentos', methods=['POST'])
     @equipe
@@ -1933,6 +1946,7 @@ def registrar(app, db, login_required):
         if tipo not in CLI_DOC_TIPOS:
             tipo = 'OUTROS'
         val = _data(d.get('validade')) if d.get('validade') else None
+        so_os = bool(d.get('so_os')) and bool(d.get('os_numero'))
         try:
             with db(commit=True) as cur:
                 cur.execute("SELECT id FROM clientes WHERE id = %s", (cid,))
@@ -1944,15 +1958,15 @@ def registrar(app, db, login_required):
                         raise ValueError("Documento do cliente tem que ser PDF ou foto.")
                     aid = _salvar_arquivo(cur, None, a)
                     nome = (d.get('nome') or '').strip() or (a.get('nome') or tipo)
-                    cur.execute("""INSERT INTO cliente_documentos (cliente_id, tipo, nome, arquivo_id, validade, obs, os_numero, user_nome)
-                                   VALUES (%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
+                    cur.execute("""INSERT INTO cliente_documentos (cliente_id, tipo, nome, arquivo_id, validade, obs, os_numero, user_nome, so_os)
+                                   VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
                                 (cid, tipo, nome[:150], aid, val, (d.get('obs') or '').strip()[:500],
-                                 d.get('os_numero') or None, _eu()))
+                                 d.get('os_numero') or None, _eu(), so_os))
                     ids.append(cur.fetchone()['id'])
                 if d.get('os_numero'):
                     o = _os_por_numero(cur, int(d['os_numero']))
                     if o:
-                        _ocorrencia(cur, o['id'], 'outras', 'Documento do cliente salvo: %s (%d arquivo%s)' % (tipo, len(ids), '' if len(ids) == 1 else 's'))
+                        _ocorrencia(cur, o['id'], 'outras', ('Documento salvo só nesta OS' if so_os else 'Documento do cliente salvo') + ': %s (%d arquivo%s)' % (tipo, len(ids), '' if len(ids) == 1 else 's'))
         except ValueError as e:
             return jsonify({"erro": str(e).replace('Comprovante', 'Arquivo').replace('comprovante', 'arquivo')}), 400
         return jsonify({"ok": True, "ids": ids})
