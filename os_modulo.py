@@ -3890,6 +3890,79 @@ def registrar(app, db, login_required):
 
     app.config['OS_DE_AGENDA'] = os_de_agenda
 
+    def os_de_comunicado(cur, c):
+        """OS de um comunicado de venda (Carven). c = {placa, cliente{nome,doc}, valor, protocolo, comunicado_id,
+        marca_modelo, chassi}. Fica em andamento: o recebimento é lançado na OS normalmente."""
+        prop = _cli_achar_criar(cur, (c.get('cliente') or {}).get('nome'), (c.get('cliente') or {}).get('doc'))
+        if not prop:
+            raise ValueError("Cliente sem nome/CPF.")
+        placa = re.sub(r'[^A-Z0-9]', '', (c.get('placa') or '').upper())
+        vid = None
+        if placa:
+            cur.execute("SELECT id FROM veiculos WHERE upper(regexp_replace(placa,'[^A-Za-z0-9]','','g')) = %s LIMIT 1", (placa,))
+            v = cur.fetchone()
+            if v:
+                vid = v['id']
+                cur.execute("""UPDATE veiculos SET chassi = CASE WHEN COALESCE(chassi,'') = '' THEN %s ELSE chassi END,
+                                                   modelo = CASE WHEN COALESCE(modelo,'') = '' THEN %s ELSE modelo END WHERE id = %s""",
+                            ((c.get('chassi') or '').upper(), (c.get('marca_modelo') or '').upper(), vid))
+            else:
+                cur.execute("INSERT INTO veiculos (placa, chassi, modelo, proprietario_id) VALUES (%s,%s,%s,%s) RETURNING id",
+                            (placa, (c.get('chassi') or '').upper(), (c.get('marca_modelo') or '').upper(), prop))
+                vid = cur.fetchone()['id']
+            for col in ('renavam', 'ano_fab', 'ano_mod'):     # completa só o que estiver vazio
+                if c.get(col):
+                    try:
+                        cur.execute("SAVEPOINT cv_v")
+                        cur.execute("UPDATE veiculos SET %s = CASE WHEN COALESCE(%s::text,'') = '' THEN %%s ELSE %s END WHERE id = %%s"
+                                    % (col, col, col), (str(c.get(col)), vid))
+                        cur.execute("RELEASE SAVEPOINT cv_v")
+                    except Exception:
+                        cur.execute("ROLLBACK TO SAVEPOINT cv_v")
+        numero = _proximo_numero(cur)
+        cur.execute("""INSERT INTO ordens_servico (numero, tipo, cliente_id, veiculo_id, user_id, user_nome, status,
+                           honorario, obs, empresa_id, processo_tipo_id)
+                       VALUES (%s,'os',%s,%s,%s,%s,'andamento',0,%s,%s,
+                               (SELECT id FROM processo_tipos WHERE upper(nome) = upper(%s) LIMIT 1)) RETURNING id""",
+                    (numero, prop, vid, str(session.get('user_id') or ''), _eu(),
+                     ('Comunicado de venda Carven · protocolo %s' % (c.get('protocolo') or ''))[:500],
+                     session.get('empresa_id'), 'COMUNICAÇÃO DE VENDA'))
+        oid = cur.fetchone()['id']
+        _add_item(cur, oid, {"descricao": "COMUNICADO DE VENDA", "valor": str(c.get('valor') or '0'), "natureza": "honorario"})
+        _ocorrencia(cur, oid, 'outras', 'OS criada pelo Comunicado de venda (protocolo %s) por %s' % (c.get('protocolo') or '', _eu()))
+        return numero
+
+    app.config['OS_DE_COMUNICADO'] = os_de_comunicado
+
+    def os_da_placa(cur, placa):
+        """OS já cadastradas da placa (menos canceladas/excluídas e orçamentos), mais novas primeiro."""
+        placa = re.sub(r'[^A-Z0-9]', '', (placa or '').upper())
+        cur.execute("""SELECT o.numero, o.status, o.data_abertura AS criado, c.nome AS cliente, pt.nome AS tipo
+                       FROM ordens_servico o JOIN veiculos v ON v.id = o.veiculo_id
+                       LEFT JOIN clientes c ON c.id = o.cliente_id
+                       LEFT JOIN processo_tipos pt ON pt.id = o.processo_tipo_id
+                       WHERE upper(regexp_replace(v.placa,'[^A-Za-z0-9]','','g')) = %s
+                         AND o.excluida_em IS NULL AND o.status NOT IN ('cancelada', 'orcamento')
+                       ORDER BY o.numero DESC LIMIT 10""", (placa,))
+        out = []
+        for r in cur.fetchall():
+            out.append({"numero": r['numero'], "status": STATUS_OS.get(r['status'], r['status']), "cliente": r['cliente'] or '',
+                        "tipo": r['tipo'] or '', "data": r['criado'].strftime('%d/%m/%Y') if r.get('criado') else ''})
+        return out
+
+    def os_incluir_comunicado(cur, numero, c):
+        """Inclui o comunicado de venda como item numa OS que já existe."""
+        o = _os_por_numero(cur, int(numero))
+        if not o or o['status'] in ('cancelada', 'orcamento'):
+            raise ValueError("OS %s não encontrada (ou cancelada)." % numero)
+        _add_item(cur, o['id'], {"descricao": "COMUNICADO DE VENDA", "valor": str(c.get('valor') or '0'), "natureza": "honorario"})
+        _ocorrencia(cur, o['id'], 'outras', 'Comunicado de venda (protocolo %s) incluído por %s' % (c.get('protocolo') or '', _eu()))
+        _toca(cur, o['id'])
+        return o['numero']
+
+    app.config['OS_DA_PLACA'] = os_da_placa
+    app.config['OS_INCLUIR_COMUNICADO'] = os_incluir_comunicado
+
     def os_assin_registrar(cur, numero, documento, token, url, status, signatario, nivel):
         """Guarda na OS o link de assinatura de um requerimento (chamado pelo /api/assinatura)."""
         o = _os_por_numero(cur, int(numero))

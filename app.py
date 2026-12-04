@@ -3122,6 +3122,14 @@ try:
 except Exception as _e_cpf:
     print("Consulta CPF não carregou: %s" % _e_cpf)
 
+# ── CONSULTAS: comunicado de venda (API Carven) ──
+try:
+    from comunicado_venda import registrar as _registrar_comunicado
+    if DATABASE_URL:
+        _registrar_comunicado(app, db, login_required)
+except Exception as _e_cv:
+    print("Comunicado de venda não carregou: %s" % _e_cv)
+
 # ── CONSULTAS: saldo das APIs (só admin) ──
 try:
     from saldos_api import registrar as _registrar_saldos
