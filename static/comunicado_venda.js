@@ -1,0 +1,302 @@
+/* comunicado_venda.js - dentro da aba CONSULTAS: sub-aba "Comunicado de venda" (API Carven).
+   Passo 1: registrar na Carven (não cobra, gera protocolo). Passo 2: conferir e transmitir (R$ 20). */
+(function () {
+  var AMB = null, atual = null;
+  function $(id) { return document.getElementById(id); }
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  function brl(n) { return 'R$ ' + Number(n || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+  function dig(v) { return String(v || '').replace(/\D/g, ''); }
+  function api(url, metodo, corpo) {
+    return fetch(url, { method: metodo || 'GET', credentials: 'same-origin',
+      headers: corpo ? { 'Content-Type': 'application/json' } : {}, body: corpo ? JSON.stringify(corpo) : undefined })
+      .then(function (r) { return r.json(); });
+  }
+  function mDoc(v) {
+    v = dig(v).slice(0, 14);
+    if (v.length <= 11) return v.replace(/^(\d{3})(\d)/, '$1.$2').replace(/^(\d{3})\.(\d{3})(\d)/, '$1.$2.$3').replace(/\.(\d{3})(\d)/, '.$1-$2');
+    return v.replace(/^(\d{2})(\d)/, '$1.$2').replace(/^(\d{2})\.(\d{3})(\d)/, '$1.$2.$3').replace(/\.(\d{3})(\d)/, '.$1/$2').replace(/(\d{4})(\d)/, '$1-$2');
+  }
+  function mCep(v) { v = dig(v).slice(0, 8); return v.replace(/^(\d{5})(\d)/, '$1-$2'); }
+  function campo(id, rot, extra, larg) {
+    return '<div class="fg" style="margin:0;' + (larg ? 'flex:' + larg + ';' : '') + 'min-width:120px"><label>' + rot + '</label><input id="' + id + '" ' + (extra || '') + '></div>';
+  }
+  var UFS = 'AC AL AM AP BA CE DF ES GO MA MG MS MT PA PB PE PI PR RJ RN RO RR RS SC SE SP TO'.split(' ');
+
+  function montar() {
+    var barra = document.querySelector('#fc-consultas .em-barra');
+    var tela = $('fc-consultas');
+    if (!barra || !tela) return false;
+    if ($('cv-sec')) return true;
+    var bt = document.createElement('button');
+    bt.setAttribute('data-s', 'comunicado'); bt.textContent = '📝 Comunicado de venda';
+    barra.appendChild(bt);
+    var sec = document.createElement('div'); sec.id = 'cv-sec'; sec.style.display = 'none';
+    sec.innerHTML =
+      '<style>.cv-g{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:12px}.cv-t{font-size:12px;font-weight:700;color:var(--acc);text-transform:uppercase;letter-spacing:.06em;margin:14px 0 8px}' +
+      '.cv-amb{padding:8px 12px;border-radius:8px;font-size:12.5px;margin-bottom:12px}.cv-amb.h{background:rgba(255,190,60,.12);border:1px solid var(--warn);color:var(--warn)}' +
+      '.cv-amb.p{background:rgba(0,200,140,.08);border:1px solid var(--acc);color:var(--acc)}.cv-amb.x{background:rgba(255,80,80,.08);border:1px solid var(--red);color:var(--red)}' +
+      '.cv-conf{border:1px solid var(--acc);border-radius:10px;padding:14px;margin-top:12px;background:var(--surf2)}</style>' +
+      '<div class="fb"><div class="fb-title">📝 Comunicado de venda · Carven (custo ' + brl(20) + ' por comunicado transmitido)</div>' +
+      '<div id="cv-amb" class="cv-amb">Carregando...</div>' +
+      '<div class="cv-g" style="align-items:flex-end">' +
+      campo('cv-placa', 'Placa', 'maxlength="8" placeholder="ABC1D23" style="font-family:var(--mono);font-size:18px;letter-spacing:.1em;text-transform:uppercase;width:150px"') +
+      '<button class="btn-sec" id="cv-puxar" style="height:42px">↓ Puxar do ATPV / OS</button>' +
+      '<span id="cv-puxou" style="font-size:12px;color:var(--mut)"></span></div>' +
+      '<div class="cv-t">Veículo e CRV / ATPV</div><div class="cv-g">' +
+      campo('cv-renavam', 'Renavam', 'maxlength="11"') + campo('cv-afab', 'Ano fab.', 'maxlength="4" style="width:80px"') +
+      campo('cv-amod', 'Ano mod.', 'maxlength="4" style="width:80px"') +
+      campo('cv-crv', 'Nº do CRV/ATPV', 'maxlength="15"') + campo('cv-codseg', 'Código de segurança', 'maxlength="15"') +
+      campo('cv-via', 'Via', 'maxlength="2" style="width:60px" value="1"') + campo('cv-demis', 'Data de emissão', 'type="date"') +
+      '<div class="fg" style="margin:0"><label>UF emissão</label><select id="cv-ufemis">' + UFS.map(function (u) { return '<option' + (u === 'GO' ? ' selected' : '') + '>' + u + '</option>'; }).join('') + '</select></div></div>' +
+      '<div class="cv-t">Vendedor (proprietário atual)</div><div class="cv-g">' +
+      campo('cv-vdoc', 'CPF/CNPJ', 'maxlength="18"') + campo('cv-vnome', 'Nome', '', 3) + '</div>' +
+      '<div class="cv-t">Comprador</div><div class="cv-g">' +
+      campo('cv-cdoc', 'CPF/CNPJ', 'maxlength="18"') + campo('cv-cnome', 'Nome', '', 3) + '</div><div class="cv-g">' +
+      campo('cv-ccep', 'CEP', 'maxlength="9" style="width:110px"') + campo('cv-clog', 'Rua / logradouro', '', 3) +
+      campo('cv-cnum', 'Número', 'style="width:90px"') + campo('cv-ccomp', 'Complemento', '', 1) + campo('cv-cbai', 'Bairro', '', 2) +
+      '<div class="fg" style="margin:0;min-width:150px"><label>Cidade</label><input id="cv-ccid" readonly tabindex="-1" style="opacity:.8"></div></div>' +
+      '<div class="cv-t">Venda</div><div class="cv-g">' +
+      campo('cv-data', 'Data da venda', 'type="date"') + campo('cv-valor', 'Valor (R$)', 'placeholder="0,00" style="width:130px"') +
+      campo('cv-vcep', 'CEP da cidade da venda', 'maxlength="9" style="width:120px"') +
+      '<div class="fg" style="margin:0;min-width:150px"><label>Cidade da venda</label><input id="cv-vcid" readonly tabindex="-1" style="opacity:.8"></div></div>' +
+      '<button class="btn-main" id="cv-reg" style="height:42px">1. Conferir e registrar na Carven (não cobra)</button>' +
+      '<div id="cv-msg" style="margin-top:12px;font-size:13px;min-height:18px"></div><div id="cv-conf"></div></div>' +
+      '<div class="fb"><div class="fb-title">Comunicados de hoje</div>' +
+      '<div style="overflow:auto"><table class="ll-tab"><thead><tr><th>Hora</th><th>Placa</th><th>Vendedor → Comprador</th><th>Protocolo</th><th>Situação</th><th class="ll-quem">Quem</th><th>Custo</th><th></th></tr></thead>' +
+      '<tbody id="cv-lista"></tbody></table></div></div>' +
+      '<div class="fb"><div class="fb-title">📚 Histórico de comunicados</div>' +
+      '<div class="ll-linha" style="margin-bottom:10px">' + campo('cv-h-dia', 'Dia', 'type="date"') + campo('cv-h-mes', 'Mês', 'type="month"') +
+      campo('cv-h-placa', 'Placa', 'maxlength="8" style="text-transform:uppercase;width:120px"') +
+      '<div class="fg cv-adm" style="margin:0;display:none"><label>Funcionário</label><select id="cv-h-func"><option value="">Todos</option></select></div>' +
+      '<button class="btn-main" id="cv-h-btn" style="height:38px">Buscar</button></div>' +
+      '<div id="cv-h-resumo" style="font-size:12px;color:var(--mut);margin-bottom:6px">Escolha o dia, o mês ou a placa e clique em Buscar.</div>' +
+      '<div style="overflow:auto"><table class="ll-tab"><thead><tr><th>Data</th><th>Placa</th><th>Vendedor → Comprador</th><th>Protocolo</th><th>Situação</th><th class="ll-quem">Quem</th><th>Custo</th><th></th></tr></thead>' +
+      '<tbody id="cv-hist"></tbody></table></div></div>';
+    tela.appendChild(sec);
+
+    barra.querySelectorAll('button').forEach(function (b) {
+      b.addEventListener('click', function () {
+        if (b === bt) {
+          barra.querySelectorAll('button').forEach(function (o) { o.classList.toggle('on', o === bt); });
+          ['ll-sec-laudo', 'em-sec', 'cpf-sec'].forEach(function (id) { var s = $(id); if (s) s.style.display = 'none'; });
+          sec.style.display = '';
+          ambiente(); lista(); funcs();
+        } else sec.style.display = 'none';
+      });
+    });
+    // barras criadas depois (ex.: Consulta CPF) também precisam esconder esta seção
+    new MutationObserver(function () {
+      barra.querySelectorAll('button').forEach(function (b) {
+        if (b !== bt && !b._cv) { b._cv = 1; b.addEventListener('click', function () { sec.style.display = 'none'; }); }
+      });
+    }).observe(barra, { childList: true });
+    barra.querySelectorAll('button').forEach(function (b) { b._cv = 1; });
+
+    $('cv-placa').addEventListener('input', function () { this.value = this.value.toUpperCase().replace(/[^A-Z0-9]/g, ''); });
+    $('cv-placa').addEventListener('keydown', function (e) { if (e.key === 'Enter') puxar(); });
+    $('cv-puxar').onclick = puxar;
+    ['cv-vdoc', 'cv-cdoc'].forEach(function (id) { $(id).addEventListener('input', function () { this.value = mDoc(this.value); }); });
+    ['cv-renavam', 'cv-afab', 'cv-amod', 'cv-via', 'cv-crv', 'cv-codseg'].forEach(function (id) { $(id).addEventListener('input', function () { this.value = dig(this.value); }); });
+    $('cv-ccep').addEventListener('input', function () { this.value = mCep(this.value); if (dig(this.value).length === 8) cep('c'); });
+    $('cv-vcep').addEventListener('input', function () { this.value = mCep(this.value); if (dig(this.value).length === 8) cep('v'); });
+    $('cv-reg').onclick = registrar;
+    $('cv-h-btn').onclick = historico;
+    $('cv-h-func').addEventListener('change', historico);
+    $('cv-h-dia').addEventListener('change', function () { if (this.value) $('cv-h-mes').value = ''; });
+    $('cv-h-mes').addEventListener('change', function () { if (this.value) $('cv-h-dia').value = ''; });
+    $('cv-data').value = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+    return true;
+  }
+
+  var IBGE = { c: null, v: null };
+  function cep(q) {
+    var el = $(q === 'c' ? 'cv-ccep' : 'cv-vcep'), cid = $(q === 'c' ? 'cv-ccid' : 'cv-vcid');
+    var c = dig(el.value);
+    cid.value = 'buscando...'; IBGE[q] = null;
+    api('/api/comunicado/cidade/' + c).then(function (j) {
+      if (dig(el.value) !== c) return;
+      if (!j.ok) { cid.value = 'CEP não encontrado'; return; }
+      IBGE[q] = j.ibge; cid.value = j.cidade;
+      if (q === 'c') {
+        if (!$('cv-clog').value && j.logradouro) $('cv-clog').value = j.logradouro.toUpperCase();
+        if (!$('cv-cbai').value && j.bairro) $('cv-cbai').value = j.bairro.toUpperCase();
+        if (!dig($('cv-vcep').value)) { $('cv-vcep').value = $('cv-ccep').value; IBGE.v = j.ibge; $('cv-vcid').value = j.cidade; }
+      }
+    }).catch(function () { cid.value = 'erro ao buscar o CEP'; });
+  }
+
+  var funcsOk = false;
+  function funcs() {
+    if (funcsOk) return;
+    api('/api/consultas/funcionarios').then(function (j) {
+      if (!j || !j.ok) return;
+      funcsOk = true;
+      document.querySelectorAll('.cv-adm').forEach(function (e) { e.style.display = ''; });
+      $('cv-h-func').innerHTML = '<option value="">Todos</option>' + j.funcionarios.map(function (n) { return '<option>' + esc(n) + '</option>'; }).join('');
+    }).catch(function () {});
+  }
+
+  function ambiente() {
+    api('/api/comunicado/ambiente').then(function (j) {
+      AMB = j; var b = $('cv-amb');
+      if (!j.configurado) { b.className = 'cv-amb x'; b.innerHTML = '⚠ Chaves da Carven não configuradas no Render (CARVEN_CLIENT_ID e CARVEN_CLIENT_SECRET).'; }
+      else if (j.ambiente === 'homologacao') { b.className = 'cv-amb h'; b.innerHTML = '🧪 <b>AMBIENTE DE TESTE (homologação)</b> — nada é comunicado de verdade e não cobra.'; }
+      else { b.className = 'cv-amb p'; b.innerHTML = '✅ <b>Produção</b> — o comunicado vai de verdade para o órgão e custa ' + brl(j.custo) + ' ao transmitir.'; }
+    }).catch(function () {});
+  }
+
+  function msg(t, tipo) {
+    var m = $('cv-msg'); if (!m) return;
+    m.style.color = tipo === 'erro' ? 'var(--red)' : tipo === 'ok' ? 'var(--acc)' : tipo === 'warn' ? 'var(--warn)' : 'var(--txt)';
+    m.innerHTML = t;
+  }
+
+  function puxar() {
+    var placa = $('cv-placa').value;
+    if (!/^[A-Z]{3}[0-9][A-Z0-9][0-9]{2}$/.test(placa)) { msg('Placa inválida.', 'erro'); return; }
+    $('cv-puxou').textContent = 'buscando...';
+    api('/api/comunicado/preencher?placa=' + placa).then(function (j) {
+      if (!j.ok) { $('cv-puxou').textContent = j.erro || 'não achou'; return; }
+      var d = j.dados, n = 0;
+      function por(id, v) { if (v && !$(id).value) { $(id).value = v; n++; } }
+      por('cv-renavam', dig(d.renavam)); por('cv-afab', d.ano_fabricacao); por('cv-amod', d.ano_modelo);
+      if (d.vendedor) { por('cv-vdoc', mDoc(d.vendedor.doc)); por('cv-vnome', (d.vendedor.nome || '').toUpperCase()); }
+      if (d.comprador) {
+        por('cv-cdoc', mDoc(d.comprador.doc)); por('cv-cnome', (d.comprador.nome || '').toUpperCase());
+        por('cv-clog', (d.comprador.logradouro || '').toUpperCase()); por('cv-cbai', (d.comprador.bairro || '').toUpperCase());
+        if (d.comprador.cep && !$('cv-ccep').value) { $('cv-ccep').value = mCep(d.comprador.cep); n++; cep('c'); }
+      }
+      if (d.valor && !$('cv-valor').value) { $('cv-valor').value = String(d.valor).replace(/[^\d,\.]/g, ''); n++; }
+      $('cv-puxou').textContent = n ? ('✓ ' + n + ' campo(s) preenchido(s)' + (d.do_atpv ? ' do último ATPV' : '') + ' — confira tudo, principalmente o número e a rua do comprador.') : 'Nada encontrado no sistema para essa placa.';
+    }).catch(function () { $('cv-puxou').textContent = 'erro ao buscar'; });
+  }
+
+  function dados() {
+    return {
+      vendedor: { doc: $('cv-vdoc').value, nome: $('cv-vnome').value },
+      comprador: { doc: $('cv-cdoc').value, nome: $('cv-cnome').value, endereco: {
+        cep: $('cv-ccep').value, logradouro: $('cv-clog').value, numero: $('cv-cnum').value,
+        complemento: $('cv-ccomp').value, bairro: $('cv-cbai').value, cidade_ibge: IBGE.c } },
+      venda: { data: $('cv-data').value, valor: $('cv-valor').value, cidade_ibge: IBGE.v || IBGE.c },
+      veiculo: { placa: $('cv-placa').value, renavam: $('cv-renavam').value, ano_fabricacao: $('cv-afab').value, ano_modelo: $('cv-amod').value,
+        crv: { numero: $('cv-crv').value, codigo_seguranca: $('cv-codseg').value, numero_via: $('cv-via').value,
+               data_emissao: $('cv-demis').value, uf_emissao: $('cv-ufemis').value } }
+    };
+  }
+
+  function registrar() {
+    var b = $('cv-reg'); if (b.disabled) return;
+    if (AMB && !AMB.configurado) { msg('Chaves da Carven não configuradas no Render.', 'erro'); return; }
+    b.disabled = true; msg('⏳ Registrando na Carven...'); $('cv-conf').innerHTML = '';
+    api('/api/comunicado', 'POST', dados()).then(function (j) {
+      b.disabled = false; lista();
+      if (!j.ok) { msg('✗ ' + esc(j.erro), 'erro'); return; }
+      msg('');
+      if (j.alerta) msg('⚠ ' + esc(j.alerta), 'warn');
+      mostrarConferir(j.id);
+    }).catch(function (e) { b.disabled = false; msg('✗ ' + esc(e.message), 'erro'); });
+  }
+
+  function mostrarConferir(id) {
+    api('/api/comunicado/' + id + '?atualizar=0').then(function (r) {
+      atual = r; var d = r.dados || {}, ve = d.veiculo || {}, crv = ve.crv || {}, v = d.vendedor || {}, c = d.comprador || {}, e = c.endereco || {}, vd = d.venda || {};
+      var prod = r.ambiente === 'producao';
+      $('cv-conf').innerHTML = '<div class="cv-conf"><div style="font-weight:700;margin-bottom:8px">✓ Registrado na Carven · protocolo <span style="font-family:var(--mono);color:var(--acc)">' + esc(r.protocolo) + '</span> — ainda NÃO foi transmitido. Confira:</div>' +
+        '<div style="font-size:13px;line-height:1.7">' +
+        '<b>Veículo:</b> ' + esc(ve.placa) + ' · Renavam ' + esc(ve.renavam) + ' · ' + esc(ve.ano_fabricacao) + '/' + esc(ve.ano_modelo) + '<br>' +
+        '<b>CRV/ATPV:</b> nº ' + esc(crv.numero) + ' · cód. segurança ' + esc(crv.codigo_seguranca) + ' · via ' + esc(crv.numero_via) + ' · emitido ' + esc(crv.data_emissao) + '/' + esc(crv.uf_emissao) + '<br>' +
+        '<b>Vendedor:</b> ' + esc(v.nome) + ' · ' + esc(mDoc(v.cpf || v.cnpj)) + '<br>' +
+        '<b>Comprador:</b> ' + esc(c.nome) + ' · ' + esc(mDoc(c.cpf || c.cnpj)) + '<br>' +
+        '<b>Endereço:</b> ' + esc(e.logradouro) + ', ' + esc(e.numero) + (e.complemento ? ' ' + esc(e.complemento) : '') + ' · ' + esc(e.bairro) + ' · CEP ' + esc(mCep(e.cep)) + ' · ' + esc($('cv-ccid').value) + '<br>' +
+        '<b>Venda:</b> ' + esc(vd.data) + ' · ' + brl(vd.valor) + ' · ' + esc($('cv-vcid').value || $('cv-ccid').value) + '</div>' +
+        '<div style="display:flex;gap:10px;margin-top:12px;flex-wrap:wrap">' +
+        '<button class="btn-main" id="cv-tx">2. Transmitir comunicado' + (prod ? ' (' + brl(20) + ')' : ' (teste)') + '</button>' +
+        '<span style="font-size:12px;color:var(--mut);align-self:center">Se algo estiver errado, corrija os campos acima e registre de novo (este protocolo fica sem transmitir).</span></div></div>';
+      $('cv-tx').onclick = function () { transmitir(id, prod); };
+    });
+  }
+
+  function transmitir(id, prod) {
+    if (!confirm('Transmitir o comunicado de venda da placa ' + (atual && atual.placa) + '?' + (prod ? '\nCusto R$ 20,00 (Carven).' : '\n(ambiente de teste)'))) return;
+    var b = $('cv-tx'); b.disabled = true; b.textContent = '⏳ Transmitindo...';
+    api('/api/comunicado/' + id + '/transmitir', 'POST').then(function (j) {
+      lista();
+      if (!j.ok) { b.disabled = false; b.textContent = '2. Transmitir de novo'; msg('✗ Não transmitiu: ' + esc(j.erro), 'erro'); return; }
+      $('cv-conf').innerHTML = '';
+      msg('✓ Comunicado transmitido · situação: <b>' + esc(j.situacao || '—') + '</b> · <a href="/comunicado/' + id + '/comprovante.pdf" target="_blank" style="color:var(--acc)">abrir comprovante</a>' +
+        (j.situacao_cod === 2 ? '' : ' (se a situação ainda não for "Comunicada", clique em ↻ na lista daqui a pouco)'), 'ok');
+    }).catch(function (e) { b.disabled = false; b.textContent = '2. Transmitir comunicado'; msg('✗ ' + esc(e.message), 'erro'); });
+  }
+
+  function corSit(r) {
+    if (r.status === 'erro') return '<span class="ll-er" title="' + esc(r.erro) + '">não registrou</span>';
+    if (r.status === 'registrado') return '<span style="color:var(--warn)">registrado, falta transmitir</span>';
+    var s = esc(r.situacao || r.status);
+    if (r.situacao_cod === 2 || r.situacao_cod === 3) return '<span class="ll-ok">' + s + '</span>';
+    if (r.situacao_cod === 5 || r.situacao_cod === 7 || r.situacao_cod === 8) return '<span class="ll-er">' + s + '</span>';
+    return s;
+  }
+  function linhas(itens, soHora) {
+    return itens.map(function (r) {
+      var d = soHora ? (r.criado || '').slice(11, 16) : (r.criado || '').replace(/^(\d{4})-(\d{2})-(\d{2}) (\d{2}:\d{2}).*/, '$3/$2/$1 $4');
+      var acoes = [];
+      if (r.protocolo) acoes.push('<a href="#" data-a="atu" data-id="' + r.id + '" title="Atualizar situação" style="color:var(--acc)">↻</a>');
+      if (r.status === 'registrado') acoes.push('<a href="#" data-a="conf" data-id="' + r.id + '" style="color:var(--acc)">conferir/transmitir</a>');
+      if (r.status === 'transmitido') acoes.push('<a href="/comunicado/' + r.id + '/comprovante.pdf" target="_blank" style="color:var(--acc)">comprovante</a>');
+      if (r.status === 'transmitido' && r.situacao_cod !== 4) acoes.push('<a href="#" data-a="canc" data-id="' + r.id + '" style="color:var(--red)">cancelar</a>');
+      return '<tr><td>' + d + (r.ambiente === 'homologacao' ? ' <span title="teste" style="font-size:10px;color:var(--warn)">TESTE</span>' : '') + '</td>' +
+        '<td style="font-family:var(--mono)">' + esc(r.placa) + '</td><td style="font-size:12px">' + esc(r.vendedor_nome) + ' → ' + esc(r.comprador_nome) + '</td>' +
+        '<td style="font-family:var(--mono);font-size:12px">' + esc(r.protocolo || '') + '</td><td>' + corSit(r) +
+        (r.erro ? '<div style="font-size:11px;color:var(--mut)">' + esc(r.erro).slice(0, 140) + '</div>' : '') + '</td>' +
+        '<td class="ll-quem">' + esc(r.usuario || '') + '</td><td>' + esc(r.custo || '') + '</td><td style="white-space:nowrap">' + acoes.join(' · ') + '</td></tr>';
+    }).join('');
+  }
+  function ligar(tb) {
+    $(tb).querySelectorAll('a[data-a]').forEach(function (a) {
+      a.onclick = function (e) {
+        e.preventDefault(); var id = a.getAttribute('data-id'), q = a.getAttribute('data-a');
+        if (q === 'atu') { a.textContent = '…'; api('/api/comunicado/' + id).then(function () { lista(); if ($('cv-hist').children.length) historico(); }); }
+        if (q === 'conf') { mostrarConferir(id); window.scrollTo({ top: $('cv-sec').offsetTop, behavior: 'smooth' }); }
+        if (q === 'canc') cancelar(id);
+      };
+    });
+  }
+  function cancelar(id) {
+    api('/api/comunicado/' + id + '/motivos').then(function (j) {
+      if (!j.ok || !(j.motivos || []).length) { alert('Não carregou os motivos de cancelamento: ' + (j.erro || 'nenhum motivo')); return; }
+      var txt = j.motivos.map(function (m, i) { return (i + 1) + ' - ' + m.nome; }).join('\n');
+      var n = parseInt(prompt('Motivo do cancelamento (digite o número):\n' + txt), 10);
+      if (!n || !j.motivos[n - 1]) return;
+      if (!confirm('Cancelar o comunicado? Motivo: ' + j.motivos[n - 1].nome)) return;
+      api('/api/comunicado/' + id + '/cancelar', 'POST', { id_motivo: j.motivos[n - 1].id_motivo_cancelamento }).then(function (r) {
+        if (!r.ok) alert('Não cancelou: ' + r.erro); lista();
+      });
+    });
+  }
+  function quem(tb, admin) { var t = $(tb); if (t) t.closest('table').querySelectorAll('.ll-quem').forEach(function (c) { c.style.display = admin ? '' : 'none'; }); }
+  function lista() {
+    api('/api/comunicado').then(function (j) {
+      var it = j.itens || [];
+      $('cv-lista').innerHTML = it.length ? linhas(it, true) : '<tr><td colspan="8" style="color:var(--mut)">Nenhum comunicado hoje.</td></tr>';
+      ligar('cv-lista'); quem('cv-lista', j.admin);
+    }).catch(function () {});
+  }
+  function historico() {
+    var q = [], dia = $('cv-h-dia').value, mes = $('cv-h-mes').value, placa = $('cv-h-placa').value.toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (dia) q.push('dia=' + dia);
+    if (mes) q.push('mes=' + mes);
+    if (placa) q.push('placa=' + placa);
+    if ($('cv-h-func').value) q.push('usuario=' + encodeURIComponent($('cv-h-func').value));
+    if (!q.length) { $('cv-h-resumo').textContent = 'Escolha o dia, o mês ou a placa.'; return; }
+    api('/api/comunicado?' + q.join('&')).then(function (j) {
+      var it = j.itens || [], tx = it.filter(function (r) { return r.status === 'transmitido'; }).length;
+      $('cv-h-resumo').innerHTML = '<b>' + it.length + '</b> registro(s) · <b>' + tx + '</b> transmitido(s) · custo total <b>' + brl(j.total_custo) + '</b>' +
+        (window.ccPorUsuario ? window.ccPorUsuario(j.por_usuario, 'comunicado(s)') : '');
+      $('cv-hist').innerHTML = it.length ? linhas(it, false) : '<tr><td colspan="8" style="color:var(--mut)">Nada encontrado.</td></tr>';
+      ligar('cv-hist'); quem('cv-hist', j.admin);
+    });
+  }
+
+  var tent = 0;
+  (function esperar() { if (!montar() && tent++ < 80) setTimeout(esperar, 250); })();
+})();
