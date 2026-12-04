@@ -23,7 +23,8 @@ Rotas:
   POST /api/comunicado/<id>/cancelar          {id_motivo}
   GET  /api/comunicado                        -> lista (?dia= | ?mes= | ?placa= ; sem filtro = hoje)
   GET  /comunicado/<id>/comprovante.pdf       -> comprovante (PDF da Carven, fica guardado)
-  POST /api/comunicado/<id>/gerar-os {cliente: vendedor|comprador, valor} -> abre a OS do comunicado
+  POST /api/comunicado/<id>/gerar-os {cliente: vendedor|comprador, valor, os_numero?} -> OS nova ou inclui numa OS que já existe
+  GET  /api/comunicado/<id>/os-existentes     -> OS já cadastradas da placa (para incluir o comunicado nelas)
   POST /api/comunicado/<id>/atpv {pdf_b64}    -> guarda o PDF do ATPV-e junto do comunicado
   GET  /comunicado/<id>/atpv.pdf              -> abre o ATPV-e guardado
 """
@@ -753,6 +754,18 @@ def registrar(app, db, login_required):
         return Response(pdf, mimetype="application/pdf",
                         headers={"Content-Disposition": f'inline; filename="ATPV-e_{r["placa"]}.pdf"'})
 
+    @app.route("/api/comunicado/<int:id_>/os-existentes", methods=["GET"])
+    @login_required
+    def cv_os_existentes(id_):
+        if _sem_acesso():
+            return jsonify(ok=False, erro="sem acesso"), 403
+        r = _linha(id_)
+        fn = app.config.get("OS_DA_PLACA")
+        if not r or not fn:
+            return jsonify(ok=True, lista=[])
+        with db() as cur:
+            return jsonify(ok=True, lista=fn(cur, r["placa"]))
+
     @app.route("/api/comunicado/<int:id_>/gerar-os", methods=["POST"])
     @login_required
     def cv_gerar_os(id_):
@@ -780,12 +793,20 @@ def registrar(app, db, login_required):
             ex = {}
         pe = pl.get(quem) or {}
         valor = _valor_brl(b.get("valor")) if _s(b.get("valor")) else 0
+        os_exist = _so_dig(b.get("os_numero"))
         try:
             with db(commit=True) as cur:
                 cur.execute("SELECT os_numero FROM comunicados_venda WHERE id=%s FOR UPDATE", (id_,))
                 ja = cur.fetchone()
                 if ja and ja["os_numero"]:
                     return jsonify(ok=True, numero=ja["os_numero"], ja=True)
+                if os_exist:
+                    inc = app.config.get("OS_INCLUIR_COMUNICADO")
+                    if not inc:
+                        return jsonify(ok=False, erro="Módulo de OS indisponível."), 500
+                    numero = inc(cur, int(os_exist), {"valor": f"{(valor or 0):.2f}", "protocolo": r["protocolo"]})
+                    cur.execute("UPDATE comunicados_venda SET os_numero=%s WHERE id=%s", (numero, id_))
+                    return jsonify(ok=True, numero=numero, incluido=True)
                 numero = fn(cur, {"placa": r["placa"], "cliente": {"nome": pe.get("nome"), "doc": pe.get("cpf") or pe.get("cnpj")},
                                   "valor": f"{(valor or 0):.2f}", "protocolo": r["protocolo"],
                                   "marca_modelo": ex.get("marca_modelo"), "chassi": ex.get("chassi"),
