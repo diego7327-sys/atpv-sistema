@@ -909,14 +909,8 @@ function nvVeiDigitou(){
 }
 function nvEscolherVei(v){
   nvPreencher('nv-',NV_VEI,v);
-  OS.nova.veiProp=v.proprietario_id||null;
-  // novo orçamento/OS: a placa traz só o veículo; o cliente NÃO é puxado sozinho (pode ser outro serviço, outro cliente)
-  if(v.proprietario_id && !osE('nc-nome').value.trim()){
-    var st=osE('nc-st');
-    if(st){ st.style.color='var(--mut)'; st.innerHTML='dono no cadastro da placa: <b>'+osEsc(v.proprietario_nome||'')+'</b> <button type="button" class="os-b" style="padding:2px 8px;font-size:11px" onclick="nvUsarDono('+v.proprietario_id+')">usar este</button>'; }
-  }
+  OS.nova.veiProp=v.proprietario_id||null;   // a placa traz só o veículo; o cliente é digitado (se já for cadastrado, o sistema puxa pelo CPF/nome)
 }
-function nvUsarDono(id){ osApi('/api/clientes/'+id).then(function(r){ nvPreencher('nc-',NV_CLI,r.cliente); }).catch(osErr); }
 // cliente/responsável: busca pelo CPF/CNPJ (completo carrega sozinho) ou pelo nome
 function nvDocDigitou(pfx){
   var d=osE(pfx+'cpf_cnpj').value.replace(/\D/g,'');
