@@ -111,7 +111,7 @@
     return true;
   }
 
-  var IBGE = { c: null, v: null }, VFIX = false;
+  var IBGE = { c: null, v: null }, VFIX = false, CFB = null;
   function lerAtpv(arq) {
     if (!/\.pdf$/i.test(arq.name) && arq.type !== 'application/pdf') { msg('Escolha o PDF do ATPV-e.', 'erro'); return; }
     $('cv-puxou').textContent = '⏳ lendo o ATPV-e...';
@@ -131,6 +131,7 @@
         $('cv-ccomp').value = (c.complemento || '').toUpperCase(); $('cv-cbai').value = (c.bairro || '').toUpperCase();
         if (d.valor) $('cv-valor').value = String(d.valor).replace(/[^\d,\.]/g, '');
         if (d.data_venda) $('cv-data').value = d.data_venda; else avisos.push('o ATPV-e não traz a <b>data da venda</b> — confira a data');
+        CFB = (d.comprador_cidade && d.comprador_cidade.ibge) ? d.comprador_cidade : null;
         var vc = d.venda_cidade || {};
         if (vc.ibge) { VFIX = true; IBGE.v = vc.ibge; $('cv-vcid').value = vc.nome; $('cv-vcep').value = ''; $('cv-vcep').placeholder = '(pelo vendedor)'; }
         else avisos.push('informe o <b>CEP da cidade da venda</b>');
@@ -149,7 +150,10 @@
     cid.value = 'buscando...'; IBGE[q] = null;
     api('/api/comunicado/cidade/' + c).then(function (j) {
       if (dig(el.value) !== c) return;
-      if (!j.ok) { cid.value = 'CEP não encontrado'; return; }
+      if (!j.ok) {
+        if (q === 'c' && CFB) { IBGE.c = CFB.ibge; cid.value = CFB.nome; return; }   // cidade escrita no ATPV-e
+        cid.value = 'CEP não encontrado'; return;
+      }
       IBGE[q] = j.ibge; cid.value = j.cidade;
       if (q === 'c') {
         if (!$('cv-clog').value && j.logradouro) $('cv-clog').value = j.logradouro.toUpperCase();
