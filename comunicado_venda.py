@@ -23,6 +23,7 @@ Rotas:
   POST /api/comunicado/<id>/cancelar          {id_motivo}
   GET  /api/comunicado                        -> lista (?dia= | ?mes= | ?placa= ; sem filtro = hoje)
   GET  /comunicado/<id>/comprovante.pdf       -> comprovante (PDF da Carven, fica guardado)
+  POST /api/comunicado/<id>/gerar-os {cliente: vendedor|comprador, valor} -> abre a OS do comunicado
 """
 import base64
 import json
@@ -68,6 +69,9 @@ CREATE TABLE IF NOT EXISTS comunicados_venda (
     r2_chave      TEXT DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS comunicados_venda_placa_idx ON comunicados_venda (placa);
+ALTER TABLE comunicados_venda ADD COLUMN IF NOT EXISTS transmitido_por TEXT DEFAULT '';
+ALTER TABLE comunicados_venda ADD COLUMN IF NOT EXISTS os_numero INTEGER;
+ALTER TABLE comunicados_venda ADD COLUMN IF NOT EXISTS extra TEXT DEFAULT '';
 """
 
 
@@ -452,7 +456,7 @@ def registrar(app, db, login_required):
     def _publico(r):
         return {k: r[k] for k in ("id", "ambiente", "placa", "vendedor_nome", "comprador_nome", "valor", "data_venda",
                                   "protocolo", "situacao_cod", "situacao", "status", "erro", "custo", "usuario",
-                                  "criado", "transmitido")}
+                                  "criado", "transmitido", "transmitido_por", "os_numero")}
 
     def _sincronizar(r):
         """Busca a situação na Carven e grava."""
@@ -610,6 +614,10 @@ def registrar(app, db, login_required):
                          json.dumps(payload, ensure_ascii=False), session.get("user_nome", ""),
                          _agora().strftime("%Y-%m-%d %H:%M:%S")))
             id_ = cur.fetchone()["id"]
+            ex = b.get("extra") if isinstance(b.get("extra"), dict) else {}
+            ex = {k: _s(ex.get(k))[:80] for k in ("marca_modelo", "chassi") if ex.get(k)}
+            if ex:
+                cur.execute("UPDATE comunicados_venda SET extra=%s WHERE id=%s", (json.dumps(ex, ensure_ascii=False), id_))
         try:
             st, j = carven("POST", "/api/comunicacao-venda/inserir", payload, amb=amb)
         except CarvenErro as e:
@@ -646,12 +654,57 @@ def registrar(app, db, login_required):
             _atualiza(id_, erro=_msg(j))
             return jsonify(ok=False, erro=_msg(j)), 200
         custo = "teste (não cobra)" if _nao_cobra(r["ambiente"]) else _brl(CUSTO)
-        _atualiza(id_, status="transmitido", erro="", custo=custo, transmitido=_agora().strftime("%Y-%m-%d %H:%M:%S"))
+        _atualiza(id_, status="transmitido", erro="", custo=custo, transmitido=_agora().strftime("%Y-%m-%d %H:%M:%S"),
+                  transmitido_por=session.get("user_nome", ""))
         try:
             r = _sincronizar(_linha(id_))
         except Exception:
             r = _linha(id_)
         return jsonify(ok=True, **_publico(r))
+
+    @app.route("/api/comunicado/<int:id_>/gerar-os", methods=["POST"])
+    @login_required
+    def cv_gerar_os(id_):
+        if _sem_acesso():
+            return jsonify(ok=False, erro="sem acesso"), 403
+        r = _linha(id_)
+        if not r or r["status"] != "transmitido":
+            return jsonify(ok=False, erro="Só dá para gerar a OS de um comunicado transmitido."), 400
+        if r["ambiente"] == "teste":
+            return jsonify(ok=False, erro="Comunicado de TESTE não gera OS."), 400
+        if r["os_numero"]:
+            return jsonify(ok=True, numero=r["os_numero"], ja=True)
+        fn = app.config.get("OS_DE_COMUNICADO")
+        if not fn:
+            return jsonify(ok=False, erro="Módulo de OS indisponível."), 500
+        b = request.get_json(silent=True) or {}
+        quem = "comprador" if b.get("cliente") == "comprador" else "vendedor"
+        try:
+            pl = json.loads(r["payload"] or "{}")
+        except Exception:
+            pl = {}
+        try:
+            ex = json.loads(r["extra"] or "{}")
+        except Exception:
+            ex = {}
+        pe = pl.get(quem) or {}
+        valor = _valor_brl(b.get("valor")) if _s(b.get("valor")) else 0
+        try:
+            with db(commit=True) as cur:
+                cur.execute("SELECT os_numero FROM comunicados_venda WHERE id=%s FOR UPDATE", (id_,))
+                ja = cur.fetchone()
+                if ja and ja["os_numero"]:
+                    return jsonify(ok=True, numero=ja["os_numero"], ja=True)
+                numero = fn(cur, {"placa": r["placa"], "cliente": {"nome": pe.get("nome"), "doc": pe.get("cpf") or pe.get("cnpj")},
+                                  "valor": f"{(valor or 0):.2f}", "protocolo": r["protocolo"],
+                                  "marca_modelo": ex.get("marca_modelo"), "chassi": ex.get("chassi"),
+                                  "renavam": (pl.get("veiculo") or {}).get("renavam"),
+                                  "ano_fab": (pl.get("veiculo") or {}).get("ano_fabricacao"),
+                                  "ano_mod": (pl.get("veiculo") or {}).get("ano_modelo")})
+                cur.execute("UPDATE comunicados_venda SET os_numero=%s WHERE id=%s", (numero, id_))
+        except ValueError as e:
+            return jsonify(ok=False, erro=str(e)), 400
+        return jsonify(ok=True, numero=numero)
 
     @app.route("/api/comunicado/<int:id_>", methods=["GET"])
     @login_required
@@ -731,11 +784,14 @@ def registrar(app, db, login_required):
             cond.append("placa LIKE %s"); par.append("%" + placa + "%")
         with db() as cur:
             cur.execute(f"""SELECT id, ambiente, placa, vendedor_nome, comprador_nome, valor, data_venda, protocolo,
-                            situacao_cod, situacao, status, erro, custo, usuario, criado, transmitido
+                            situacao_cod, situacao, status, erro, custo, usuario, criado, transmitido, transmitido_por, os_numero
                             FROM comunicados_venda WHERE {' AND '.join(cond)} ORDER BY id DESC LIMIT 500""", par)
             itens = [dict(r) for r in cur.fetchall()]
         conta = lambda i: bool(i["transmitido"]) and i["ambiente"] == "producao"   # cancelado depois de transmitir também foi cobrado
         total = sum(_valor_brl(i["custo"]) or 0 for i in itens if conta(i))
+        if not admin:
+            for i in itens:
+                i.pop("transmitido_por", None)
         return jsonify(ok=True, itens=_so_admin(itens, admin, None), total_custo=round(total, 2), admin=admin,
                        por_usuario=_por_usuario(itens, conta) if admin else None)
 
