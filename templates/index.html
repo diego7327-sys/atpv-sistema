@@ -4890,6 +4890,7 @@ function alfaCard(p,mi,pi){
   if(r.cliente_cpf) h+='<div class="lin"><span>CPF/CNPJ</span><span>'+alfaEsc(r.cliente_cpf)+(r.cliente_nasc?' · nasc. '+alfaEsc(r.cliente_nasc):'')+'</span></div>';
   if(r.placa) h+='<div class="lin"><span>Veículo</span><span>'+alfaEsc(r.placa)+(r.veiculo?' — '+alfaEsc(r.veiculo):'')+(r.veiculo_novo?'<span class="novo">NOVO</span>':'')+'</span></div>'+(r.chassi?'<div class="lin"><span>Chassi</span><span>'+alfaEsc(r.chassi)+'</span></div>':'')+(r.renavam?'<div class="lin"><span>Renavam</span><span>'+alfaEsc(r.renavam)+'</span></div>':'');
   if(r.proprietario_anterior) h+='<div class="lin"><span>Muda de nome — sai</span><span>'+alfaEsc(r.proprietario_anterior)+'</span></div>';
+  if(r.cortesia) h+='<div class="lin"><span>Cobrança</span><span style="color:#ffb547;font-weight:700">🎁 CORTESIA — sem honorário</span></div>';
   if(r.cliente_extra) h+='<div class="lin"><span>Do documento</span><span>'+alfaEsc(r.cliente_extra)+'</span></div>';
   if((r.itens||[]).length){ h+='<table>'; r.itens.forEach(function(i){ h+='<tr><td>'+(i.qtd>1?i.qtd+'× ':'')+alfaEsc(i.item)+'</td><td>'+alfaR(i.subtotal)+'</td></tr>'; });
     if(r.honorario>0) h+='<tr><td>Honorário</td><td>'+alfaR(r.honorario)+'</td></tr>'; h+='</table>'; }
