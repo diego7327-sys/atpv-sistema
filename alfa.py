@@ -168,6 +168,8 @@ FERRAMENTAS = [
          "tipo": {"type": "string", "enum": ["os", "orcamento"]},
          "cliente_id": {"type": "integer"},
          "cliente_nome": {"type": "string"}, "cliente_cpf": {"type": "string"}, "cliente_cel": {"type": "string"},
+         "cliente_email": {"type": "string"}, "cliente_endereco": {"type": "string"}, "cliente_bairro": {"type": "string"},
+         "cliente_cidade": {"type": "string", "description": "município/UF do cliente"}, "cliente_cep": {"type": "string"},
          "placa": {"type": "string"}, "modelo": {"type": "string", "description": "marca/modelo do veículo, se for cadastrar veículo novo"},
          "renavam": {"type": "string"}, "chassi": {"type": "string"}, "cor": {"type": "string"},
          "ano_fab": {"type": "string"}, "ano_mod": {"type": "string"}, "combustivel": {"type": "string"},
@@ -352,6 +354,10 @@ def registrar(app, db, login_required):
             if not nome:
                 return None, None, [], "Falta o cliente: peça o CPF (o sistema puxa o nome) ou o nome completo, ou busque um cliente existente."
             novo_cli = {"nome": nome, "cpf_cnpj": a.get('cliente_cpf') or '', "cel": a.get('cliente_cel') or ''}
+            for k_in, k_cli in (('cliente_email', 'email'), ('cliente_endereco', 'endereco'), ('cliente_bairro', 'bairro'),
+                                ('cliente_cidade', 'cidade'), ('cliente_cep', 'cep')):
+                if str(a.get(k_in) or '').strip():
+                    novo_cli[k_cli] = str(a[k_in]).strip().upper() if k_cli != 'email' else str(a[k_in]).strip().lower()
             if nasc:
                 novo_cli["nasc"] = nasc
         return cli, novo_cli, avisos, None
@@ -841,8 +847,14 @@ def registrar(app, db, login_required):
                 "- No módulo Recursos, 'os_bitdesp_antiga' é a OS do sistema ANTIGO (BitDesp): ela NÃO existe aqui. Escreva sempre 'BitDesp 32035' (nunca 'OS 32035'), "
                 "não tente abrir nem anotar nela; mexa no PROCESSO com remarcar_processo. Só é OS deste sistema o campo os_numero.\n"
                 "- Protocolo / nº do processo de um processo de recurso → remarcar_processo com 'protocolo' (e/ou 'numero_processo'), sem mudar a data se não pediram.\n"
-                "- ANEXOS: a pessoa pode mandar PDF ou foto (tela 'DADOS DO VEÍCULO' do DETRAN, CRLV, CNH, documento). Leia com atenção e use os dados. "
-                "Quando for documento de VEÍCULO e a pessoa quiser abrir OS (baixa, transferência, qualquer serviço): ANTES de preparar, SEMPRE pergunte "
+                "- ANEXOS: a pessoa pode mandar PDF ou foto: tela 'DADOS DO VEÍCULO' do DETRAN, CRLV-e (Certificado de Registro e Licenciamento - Digital), "
+                "ATPV-e (Autorização para Transferência de Propriedade de Veículo - Digital), CRV, CNH, documento. Leia com atenção e use os dados.\n"
+                "- ATPV-e / ATPV / CRV preenchido: já traz VENDEDOR e COMPRADOR — NÃO pergunte se muda de nome. O cliente da OS é o COMPRADOR "
+                "(nome, CPF/CNPJ, e-mail, endereço, município da ATPV), e o VENDEDOR vai em proprietario_anterior. Passe os dados do veículo "
+                "(placa, renavam, chassi, modelo, cor, anos). Na obs coloque: 'ATPV-e nº <número>, valor declarado R$ <valor>'. "
+                "Se a ATPV for de outro estado (DETRAN-XX ≠ GO), avise em 1 linha.\n"
+                "- CRLV-e, tela DADOS DO VEÍCULO ou foto do documento do carro (só o proprietário, sem comprador): "
+                "quando a pessoa quiser abrir OS (baixa, transferência, qualquer serviço): ANTES de preparar, SEMPRE pergunte "
                 "'Vai continuar no mesmo nome (<nome do proprietário do documento>) ou vai mudar de nome?'. "
                 "Se continuar: o cliente é o proprietário do documento (busque pelo CPF; se não tiver cadastro, passe cliente_cpf e cliente_nome do documento). "
                 "Se mudar: pergunte o CPF (e nome, se não achar) do NOVO proprietário; ele é o cliente, e o dono atual vai em proprietario_anterior. "
