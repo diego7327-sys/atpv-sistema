@@ -2209,7 +2209,7 @@ function renderHist(lista){
       '<div class="hist-meta">'+h.modelo+' | '+h.placa+' | '+h.data+'</div>'+
       '</div>'+
       '<div style="margin-top:5px;display:flex;align-items:center;gap:6px">'+
-      (MEU_PERFIL==='empresa'?'<span class="tag-pago">✓ enviado ao escritório</span>':'<span class="'+tagCls+'">'+tagTxt+'</span>'+
+      (MEU_PERFIL==='empresa'?'<span class="tag-pago">✓ salvo</span>':'<span class="'+tagCls+'">'+tagTxt+'</span>'+
       (h.valor_cobrado?'<span style="font-size:12px;font-family:var(--mono);font-weight:700;color:'+(status==='pago'?'var(--acc)':(status==='pendente'?'#ff4d5e':'var(--mut)'))+'">'+h.valor_cobrado+'</span>':'')+
       (h.os_numero?'<button class="btn-fin" title="Abrir a OS" onclick="atpvOS('+h.os_numero+',event,false)">OS '+h.os_numero+'</button>'+
         (status!=='pago'&&status!=='cancelado'&&status!=='cortesia'?'<button class="btn-fin" style="color:var(--acc);border-color:rgba(0,212,170,.4)" onclick="atpvOS('+h.os_numero+',event,true)">💰 Receber</button>':''):
@@ -2515,6 +2515,7 @@ function carregarItem(i){
     var qa=document.querySelector('input[name="quem_assina"][value="'+(snap._quem_assina==='proc'?'proc':'dono')+'"]');
     if(qa){ qa.checked=true; alternarProcurador(); }
     window.ATEND_CHAVE={nome:snap.v_nome||'',placa:snap.ve_placa||''};
+    setTimeout(function(){ var sn={}; CAMPOS_TODOS.forEach(function(k){sn[k]=g(k);}); sn._quem_assina=ehProcurador()?'proc':'dono'; window.ATPV_SALVO=JSON.stringify(sn); },0);
     atualizarContadores();gerarPreview();ftab('vendedor');
     showAlert('Atendimento carregado! Se mudar algo, clique em Salvar histórico para gravar.','ok');
   }).catch(function(){ showAlert('Falha ao abrir o atendimento.','err'); });
@@ -2524,7 +2525,7 @@ function delHist(i,e){
   if(!confirm('Remover?'))return;
   fetch('/api/historico/'+i,{method:'DELETE'}).then(function(){carregarHist();});
 }
-function salvar(){
+function salvar(cb){
   var nome=g('v_nome'),placa=g('ve_placa');
   if(!nome&&!placa){showAlert('Preencha nome ou placa.','warn');return;}
   // o valor é decidido em cada ATPV (vai para a OS)
@@ -2554,8 +2555,9 @@ function salvar(){
     fetch('/api/historico/'+ATEND_ATUAL,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(corpo)})
     .then(function(r){ return r.json(); }).then(function(d){
       if(d.erro){ showAlert(d.erro,'err'); return; }
-      window.ATEND_CHAVE={nome:nome,placa:placa};
+      window.ATEND_CHAVE={nome:nome,placa:placa}; window.ATPV_SALVO=JSON.stringify(snap);
       carregarHist(); showAlert('✓ Alterações salvas no atendimento'+(d.os_numero?' — OS '+d.os_numero:'')+'!','ok');
+      if(typeof cb==='function') cb();
       salvarCadastros();
       if(g('ct_nome')||g('ct_tel')) salvarContratanteAtual(true);
     }).catch(function(){ showAlert('Falha ao salvar as alterações.','err'); });
@@ -2571,13 +2573,25 @@ function salvar(){
     })
   }).then(function(r){ return r.json(); })
   .then(function(d){
-    if(d && d.id){ ATEND_ATUAL=d.id; window.ATEND_CHAVE={nome:nome,placa:placa}; }
+    if(!d || !d.id){ showAlert((d&&d.erro)||'Não consegui salvar.','err'); return; }
+    ATEND_ATUAL=d.id; window.ATEND_CHAVE={nome:nome,placa:placa}; window.ATPV_SALVO=JSON.stringify(snap);
     var _pp=document.getElementById('ct_pedido_por'); if(_pp) _pp.value='';
-    carregarHist();showAlert(MEU_PERFIL==='empresa'?'✓ ATPV enviado ao escritório!':(d && d.os_numero?'✓ Atendimento salvo — OS '+d.os_numero+' criada (registre o recebimento pelo 💰 Receber no histórico).':'✓ Atendimento salvo!'),'ok');
+    carregarHist();showAlert(MEU_PERFIL==='empresa'?'✓ ATPV salvo!':(d && d.os_numero?'✓ Atendimento salvo — OS '+d.os_numero+' criada (registre o recebimento pelo 💰 Receber no histórico).':'✓ Atendimento salvo!'),'ok');
+    if(typeof cb==='function') cb();
     salvarCadastros();
     if(g('ct_nome')||g('ct_tel')) salvarContratanteAtual(true);
   });
 }
+function lojaSalvaAntes(seguir){
+  if(MEU_PERFIL!=='empresa'){ seguir(); return; }
+  var sn={}; CAMPOS_TODOS.forEach(function(k){sn[k]=g(k);}); sn._quem_assina=ehProcurador()?'proc':'dono';
+  if(ATEND_ATUAL && window.ATPV_SALVO===JSON.stringify(sn)){ seguir(); return; }
+  salvar(seguir);      // salva primeiro; só depois gera o PDF / o link
+}
+document.addEventListener('DOMContentLoaded',function(){
+  if(typeof gerarPDF==='function'){ var _g=gerarPDF; window.gerarPDF=function(){ var a=arguments, t=this; lojaSalvaAntes(function(){ _g.apply(t,a); }); }; }
+  if(typeof enviarAssinatura==='function'){ var _e=enviarAssinatura; window.enviarAssinatura=function(){ var a=arguments, t=this; lojaSalvaAntes(function(){ _e.apply(t,a); }); }; }
+});
 function salvarCadastros(){
   var vN=g('v_nome'),vC=g('v_cpf');
   if(vN||vC) fetch('/api/pessoas',{method:'POST',headers:{'Content-Type':'application/json'},
