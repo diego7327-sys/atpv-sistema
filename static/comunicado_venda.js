@@ -41,6 +41,7 @@
       '<div class="cv-g" style="align-items:flex-end">' +
       campo('cv-placa', 'Placa', 'maxlength="8" placeholder="ABC1D23" style="font-family:var(--mono);font-size:18px;letter-spacing:.1em;text-transform:uppercase;width:150px"') +
       '<button class="btn-sec" id="cv-puxar" style="height:42px">↓ Puxar do ATPV / OS</button>' +
+      '<button class="btn-main" id="cv-ler" style="height:42px">📎 Ler ATPV-e (PDF)</button><input type="file" id="cv-arq" accept="application/pdf,.pdf" style="display:none">' +
       '<span id="cv-puxou" style="font-size:12px;color:var(--mut)"></span></div>' +
       '<div class="cv-t">Veículo e CRV / ATPV</div><div class="cv-g">' +
       campo('cv-renavam', 'Renavam', 'maxlength="11"') + campo('cv-afab', 'Ano fab.', 'maxlength="4" style="width:80px"') +
@@ -95,10 +96,12 @@
     $('cv-placa').addEventListener('input', function () { this.value = this.value.toUpperCase().replace(/[^A-Z0-9]/g, ''); });
     $('cv-placa').addEventListener('keydown', function (e) { if (e.key === 'Enter') puxar(); });
     $('cv-puxar').onclick = puxar;
+    $('cv-ler').onclick = function () { $('cv-arq').value = ''; $('cv-arq').click(); };
+    $('cv-arq').addEventListener('change', function () { if (this.files && this.files[0]) lerAtpv(this.files[0]); });
     ['cv-vdoc', 'cv-cdoc'].forEach(function (id) { $(id).addEventListener('input', function () { this.value = mDoc(this.value); }); });
     ['cv-renavam', 'cv-afab', 'cv-amod', 'cv-via', 'cv-crv', 'cv-codseg'].forEach(function (id) { $(id).addEventListener('input', function () { this.value = dig(this.value); }); });
     $('cv-ccep').addEventListener('input', function () { this.value = mCep(this.value); if (dig(this.value).length === 8) cep('c'); });
-    $('cv-vcep').addEventListener('input', function () { this.value = mCep(this.value); if (dig(this.value).length === 8) cep('v'); });
+    $('cv-vcep').addEventListener('input', function () { VFIX = false; this.value = mCep(this.value); if (dig(this.value).length === 8) cep('v'); });
     $('cv-reg').onclick = registrar;
     $('cv-h-btn').onclick = historico;
     $('cv-h-func').addEventListener('change', historico);
@@ -108,7 +111,38 @@
     return true;
   }
 
-  var IBGE = { c: null, v: null };
+  var IBGE = { c: null, v: null }, VFIX = false;
+  function lerAtpv(arq) {
+    if (!/\.pdf$/i.test(arq.name) && arq.type !== 'application/pdf') { msg('Escolha o PDF do ATPV-e.', 'erro'); return; }
+    $('cv-puxou').textContent = '⏳ lendo o ATPV-e...';
+    var fr = new FileReader();
+    fr.onload = function () {
+      api('/api/comunicado/ler-atpv', 'POST', { pdf_b64: fr.result }).then(function (j) {
+        if (!j.ok) { $('cv-puxou').textContent = ''; msg('✗ ' + esc(j.erro), 'erro'); return; }
+        var d = j.dados, c = d.comprador || {}, v = d.vendedor || {}, crv = d.crv || {}, avisos = [];
+        function por(id, val) { if (val) $(id).value = val; }
+        por('cv-placa', d.placa); por('cv-renavam', d.renavam); por('cv-afab', d.ano_fabricacao); por('cv-amod', d.ano_modelo);
+        por('cv-crv', crv.numero); por('cv-codseg', crv.codigo_seguranca); por('cv-demis', crv.data_emissao);
+        if (crv.uf_emissao) $('cv-ufemis').value = crv.uf_emissao;
+        if (!dig($('cv-via').value)) $('cv-via').value = '1';
+        por('cv-vdoc', mDoc(v.doc)); por('cv-vnome', (v.nome || '').toUpperCase());
+        por('cv-cdoc', mDoc(c.doc)); por('cv-cnome', (c.nome || '').toUpperCase());
+        $('cv-clog').value = (c.logradouro || '').toUpperCase(); $('cv-cnum').value = c.numero || '';
+        $('cv-ccomp').value = (c.complemento || '').toUpperCase(); $('cv-cbai').value = (c.bairro || '').toUpperCase();
+        if (d.valor) $('cv-valor').value = String(d.valor).replace(/[^\d,\.]/g, '');
+        if (d.data_venda) $('cv-data').value = d.data_venda; else avisos.push('o ATPV-e não traz a <b>data da venda</b> — confira a data');
+        var vc = d.venda_cidade || {};
+        if (vc.ibge) { VFIX = true; IBGE.v = vc.ibge; $('cv-vcid').value = vc.nome; $('cv-vcep').value = ''; $('cv-vcep').placeholder = '(pelo vendedor)'; }
+        else avisos.push('informe o <b>CEP da cidade da venda</b>');
+        if (c.cep) { $('cv-ccep').value = mCep(c.cep); cep('c'); } else avisos.push('o ATPV-e não traz o <b>CEP do comprador</b>');
+        if (!c.numero) avisos.push('confira o <b>número</b> do endereço do comprador');
+        $('cv-puxou').textContent = '✓ dados lidos do ATPV-e' + (d.marca_modelo ? ' · ' + d.marca_modelo : '');
+        $('cv-conf').innerHTML = '';
+        msg('Confira tudo antes de registrar' + (avisos.length ? ': ' + avisos.join('; ') + '.' : '.'), avisos.length ? 'warn' : 'ok');
+      }).catch(function () { $('cv-puxou').textContent = ''; msg('✗ erro ao ler o arquivo', 'erro'); });
+    };
+    fr.readAsDataURL(arq);
+  }
   function cep(q) {
     var el = $(q === 'c' ? 'cv-ccep' : 'cv-vcep'), cid = $(q === 'c' ? 'cv-ccid' : 'cv-vcid');
     var c = dig(el.value);
@@ -120,7 +154,7 @@
       if (q === 'c') {
         if (!$('cv-clog').value && j.logradouro) $('cv-clog').value = j.logradouro.toUpperCase();
         if (!$('cv-cbai').value && j.bairro) $('cv-cbai').value = j.bairro.toUpperCase();
-        if (!dig($('cv-vcep').value)) { $('cv-vcep').value = $('cv-ccep').value; IBGE.v = j.ibge; $('cv-vcid').value = j.cidade; }
+        if (!dig($('cv-vcep').value) && !VFIX) { $('cv-vcep').value = $('cv-ccep').value; IBGE.v = j.ibge; $('cv-vcid').value = j.cidade; }
       }
     }).catch(function () { cid.value = 'erro ao buscar o CEP'; });
   }
