@@ -461,6 +461,63 @@ def admin_required(f):
 def so_admin():
     return session.get('perfil') == 'admin'
 
+# ── LOJAS / CONCESSIONÁRIAS (perfil "empresa"): só o ATPV ─────────────
+# Eles só preenchem o ATPV e mandam a procuração. Não veem nem mexem em financeiro,
+# OS, recursos, relatórios, cadastros do escritório, Alfa ou consultas pagas.
+EMPRESA_API_OK = (
+    ("GET", r"/api/me$"), ("POST", r"/api/logout$"), ("POST", r"/api/login$"),
+    ("POST", r"/api/extrair$"),
+    ("GET", r"/api/historico$"), ("POST", r"/api/historico$"),
+    ("PUT", r"/api/historico/\d+$"), ("GET", r"/api/historico/\d+/snap$"),
+    ("GET", r"/api/pessoas$"), ("POST", r"/api/pessoas$"),
+    ("GET", r"/api/veiculos$"), ("POST", r"/api/veiculos$"),
+    ("GET", r"/api/config$"),
+    ("GET", r"/api/assinatura/niveis$"), ("POST", r"/api/assinatura$"), ("GET", r"/api/assinatura/[^/]+$"),
+    ("GET", r"/api/assinaturas$"), ("POST", r"/api/assinaturas/\d+/atualizar$"),
+)
+EMPRESA_CFG_OK = ("nome", "cod", "cnpj", "end", "cep", "cidade", "assinatura")
+
+def _loja_sanear(data):
+    """Atendimento lançado pela loja: sem valor, sem financeiro; contratante = a própria loja."""
+    if session.get('perfil') != 'empresa':
+        return data
+    data = dict(data or {})
+    snap = dict(data.get("snap") or {})
+    for k in ("valor_cobrado", "status_pgto", "pedido_por"):
+        data.pop(k, None)
+    for k in ("ct_valor_servico", "ct_status_pgto"):
+        snap.pop(k, None)
+    if not (data.get("contratante_cpf") or "").strip():
+        try:
+            with db() as cur:
+                cur.execute("SELECT nome, cnpj FROM empresas WHERE id = %s", (session.get('empresa_id'),))
+                e = cur.fetchone()
+            if e:
+                data["contratante_nome"] = data.get("contratante_nome") or e["nome"]
+                data["contratante_cpf"] = e["cnpj"] or ""
+                data["contratante_tipo"] = "empresa"
+                snap.setdefault("ct_nome", e["nome"]); snap["ct_cpf"] = snap.get("ct_cpf") or e["cnpj"] or ""; snap["ct_tipo"] = "empresa"
+        except Exception:
+            pass
+    data["snap"] = snap
+    return data
+
+@app.before_request
+def _trava_empresa():
+    if session.get('perfil') != 'empresa':
+        return None
+    cam = request.path or '/'
+    if cam.startswith('/static/') or cam in ('/', '/login', '/logout', '/offline', '/sw.js', '/manifest.webmanifest', '/favicon.ico'):
+        return None
+    if cam.startswith('/assinar') or cam.startswith('/assinatura/') or cam.startswith('/a/'):
+        return None
+    if not cam.startswith('/api/'):
+        return jsonify({"erro": "Sem permissão"}), 403
+    for met, rx in EMPRESA_API_OK:
+        if request.method == met and re.match(rx, cam):
+            return None
+    return jsonify({"erro": "Acesso da loja: só o ATPV."}), 403
+
 # ── EXTRAÇÃO POR REGEX ────────────────────────────────────────
 def extrair_campos(texto):
     t = texto.replace("\r\n","\n").replace("\t"," ")
@@ -731,12 +788,15 @@ def api_hist_get():
         cur.execute("SELECT " + CAMPOS_LISTA + " FROM atendimentos WHERE TRUE" + cond +
                     " ORDER BY id DESC LIMIT %s", params + [limite])
         itens = [dict(r) for r in cur.fetchall()]
+    if session.get('perfil') == 'empresa':
+        for it in itens:
+            it.update(valor_cobrado='', status_pgto='', obs_fin='', os_numero=None)
     return jsonify({"total": total, "encontrados": encontrados, "itens": itens})
 
 @app.route("/api/historico", methods=["POST"])
 @login_required
 def api_hist_post():
-    data = request.get_json() or {}
+    data = _loja_sanear(request.get_json() or {})
     snap = data.get("snap") or {}
     with db(commit=True) as cur:
         cur.execute("""INSERT INTO atendimentos
@@ -768,14 +828,18 @@ def api_hist_post():
 @login_required
 def api_hist_put(aid):
     """Salvar de novo um atendimento já salvo: grava o que foi acrescentado/corrigido (não mexe no recebimento)."""
-    data = request.get_json() or {}
+    data = _loja_sanear(request.get_json() or {})
     snap = data.get("snap") or {}
     cond, params = _escopo_empresa()
     with db(commit=True) as cur:
-        cur.execute("SELECT id, valor_cobrado FROM atendimentos WHERE id = %s" + cond, [aid] + params)
+        cur.execute("SELECT id, valor_cobrado, snap FROM atendimentos WHERE id = %s" + cond, [aid] + params)
         atual = cur.fetchone()
         if not atual:
             return jsonify({"erro": "Atendimento não encontrado"}), 404
+        if session.get('perfil') == 'empresa':      # loja não mexe no valor lançado pelo escritório
+            for k in ("ct_valor_servico", "ct_status_pgto"):
+                if (atual['snap'] or {}).get(k):
+                    snap[k] = atual['snap'][k]
         cur.execute("""UPDATE atendimentos SET nome=%s, placa=%s, modelo=%s, vendedor_nome=%s, chassi=%s,
                        contratante_nome=%s, contratante_cpf=%s, contratante_tipo=%s, ct_pgto=%s, obs=%s, snap=%s
                        WHERE id=%s""",
@@ -833,7 +897,11 @@ def api_hist_snap(aid):
         row = cur.fetchone()
     if not row:
         return jsonify({"erro": "Não encontrado"}), 404
-    return jsonify({"ok": True, "snap": row['snap'] or {}})
+    sn = dict(row['snap'] or {})
+    if session.get('perfil') == 'empresa':
+        for k in ("ct_valor_servico", "ct_status_pgto"):
+            sn.pop(k, None)
+    return jsonify({"ok": True, "snap": sn})
 
 @app.route("/api/historico/<int:aid>/financeiro", methods=["PUT"])
 @login_required
@@ -881,6 +949,8 @@ def api_pessoas_get():
     """Busca única para Vendedor/Comprador/Procurador do ATPV: junta o cadastro do
     ATPV (pessoas), o de clientes das OS e os clientes dos recursos/agenda."""
     q = (request.args.get("q") or "").strip().lower()
+    if session.get('perfil') == 'empresa' and len(_so_dig(q)) not in (11, 14):
+        return jsonify([])      # loja: só puxa cadastro digitando o CPF/CNPJ completo
     with db() as cur:
         if not q:
             cur.execute("SELECT * FROM pessoas ORDER BY id DESC LIMIT 20")
@@ -984,6 +1054,8 @@ def api_veiculos_get():
     """Busca de veículo do ATPV: cadastro único (ATPV + OS) por placa, modelo, chassi
     ou RENAVAM, com o proprietário da OS; e placas que só existem nos recursos."""
     q = (request.args.get("q") or "").strip().lower()
+    if session.get('perfil') == 'empresa' and len(re.sub(r'[^a-z0-9]', '', q)) not in (7, 11, 17):
+        return jsonify([])      # loja: só puxa pela placa/renavam/chassi completos
     with db() as cur:
         tem_cli = _tem_tabela(cur, 'clientes')
         cur.execute("SELECT column_name FROM information_schema.columns WHERE table_name='veiculos'")
@@ -1446,6 +1518,8 @@ def api_config_get():
                 cfg[r['chave']] = r['valor'] or ''
     except Exception:
         pass
+    if session.get('perfil') == 'empresa':
+        cfg = {k: cfg.get(k, '') for k in EMPRESA_CFG_OK}
     return jsonify(cfg)
 
 @app.route("/api/config", methods=["POST"])
