@@ -168,8 +168,12 @@ FERRAMENTAS = [
          "tipo": {"type": "string", "enum": ["os", "orcamento"]},
          "cliente_id": {"type": "integer"},
          "cliente_nome": {"type": "string"}, "cliente_cpf": {"type": "string"}, "cliente_cel": {"type": "string"},
-         "cliente_email": {"type": "string"}, "cliente_endereco": {"type": "string"}, "cliente_bairro": {"type": "string"},
+         "cliente_email": {"type": "string"}, "cliente_endereco": {"type": "string", "description": "rua/avenida, quadra, lote"},
+         "cliente_numero": {"type": "string"}, "cliente_complemento": {"type": "string"}, "cliente_bairro": {"type": "string"},
          "cliente_cidade": {"type": "string", "description": "município/UF do cliente"}, "cliente_cep": {"type": "string"},
+         "cliente_nasc": {"type": "string", "description": "data de nascimento DD/MM/AAAA (da CNH)"},
+         "cliente_rg": {"type": "string"}, "cliente_rg_org": {"type": "string", "description": "órgão emissor/UF do RG, ex.: PC GO"},
+         "cliente_cnh": {"type": "string", "description": "nº de registro da CNH"},
          "placa": {"type": "string"}, "modelo": {"type": "string", "description": "marca/modelo do veículo, se for cadastrar veículo novo"},
          "renavam": {"type": "string"}, "chassi": {"type": "string"}, "cor": {"type": "string"},
          "ano_fab": {"type": "string"}, "ano_mod": {"type": "string"}, "combustivel": {"type": "string"},
@@ -315,6 +319,48 @@ def registrar(app, db, login_required):
     def _br(v):
         return ("%.2f" % (v or 0)).replace('.', '#').replace(',', '.').replace('#', ',')
 
+    CLI_DOC = (('cliente_email', 'email'), ('cliente_endereco', 'endereco'), ('cliente_numero', 'numero'),
+               ('cliente_complemento', 'complemento'), ('cliente_bairro', 'bairro'), ('cliente_cidade', 'cidade'),
+               ('cliente_cep', 'cep'), ('cliente_nasc', 'nasc'), ('cliente_rg', 'rg'), ('cliente_rg_org', 'rg_org'),
+               ('cliente_cnh', 'cnh'))
+
+    def _cli_doc(a):
+        out = {}
+        for k_in, k_cli in CLI_DOC:
+            v = str(a.get(k_in) or '').strip()
+            if v and '?' not in v:
+                out[k_cli] = v.lower() if k_cli == 'email' else v.upper()
+        return out
+
+    def _cpf_ok(c):
+        d = re.sub(r'\D', '', c or '')
+        if len(d) != 11 or d == d[0] * 11:
+            return False
+        for n in (9, 10):
+            sm = sum(int(d[i]) * (n + 1 - i) for i in range(n))
+            if (sm * 10 % 11) % 10 != int(d[n]):
+                return False
+        return True
+
+    def _placa_norm(p):
+        """Placa: LLL N (L|N) NN — nas posições de número, I/O viram 1/0; nas de letra, 1/0 viram I/O."""
+        p = ''.join(ch for ch in str(p or '').upper() if ch.isalnum())
+        if len(p) != 7:
+            return p
+        L = {'1': 'I', '0': 'O', '8': 'B', '5': 'S'}
+        N = {'I': '1', 'L': '1', 'O': '0', 'Q': '0', 'D': '0', 'S': '5', 'B': '8', 'Z': '2'}
+        r = list(p)
+        for i in (0, 1, 2):
+            r[i] = L.get(r[i], r[i])
+        for i in (3, 5, 6):
+            r[i] = N.get(r[i], r[i])
+        return ''.join(r)
+
+    def _chassi_norm(c):
+        """Chassi (VIN) nunca tem I, O nem Q: I→1, O/Q→0."""
+        c = ''.join(ch for ch in str(c or '').upper() if ch.isalnum())
+        return c.replace('I', '1').replace('O', '0').replace('Q', '0')
+
     def _cliente(a):
         """Resolve o cliente: id, CPF já cadastrado ou cliente novo (puxa nome/nasc. da Receita). Devolve (cli, novo_cli, avisos, erro)."""
         dig = lambda x: ''.join(ch for ch in str(x or '') if ch.isdigit())
@@ -354,12 +400,13 @@ def registrar(app, db, login_required):
             if not nome:
                 return None, None, [], "Falta o cliente: peça o CPF (o sistema puxa o nome) ou o nome completo, ou busque um cliente existente."
             novo_cli = {"nome": nome, "cpf_cnpj": a.get('cliente_cpf') or '', "cel": a.get('cliente_cel') or ''}
-            for k_in, k_cli in (('cliente_email', 'email'), ('cliente_endereco', 'endereco'), ('cliente_bairro', 'bairro'),
-                                ('cliente_cidade', 'cidade'), ('cliente_cep', 'cep')):
-                if str(a.get(k_in) or '').strip():
-                    novo_cli[k_cli] = str(a[k_in]).strip().upper() if k_cli != 'email' else str(a[k_in]).strip().lower()
             if nasc:
                 novo_cli["nasc"] = nasc
+            novo_cli.update(_cli_doc(a))
+        if cli and cli.get('id'):
+            completar = {k: v for k, v in _cli_doc(a).items() if not str(cli.get(k) or '').strip()}
+            if completar:
+                cli['_completar'] = completar
         return cli, novo_cli, avisos, None
 
     def servs_nome(sid):
@@ -379,7 +426,22 @@ def registrar(app, db, login_required):
         if any(RE_RECURSO.search(x or '') for x in recurso) and not a.get('forcar_os'):
             return {"erro": "Serviço de recurso/defesa/suspensão/cassação: use preparar_processo (cria o processo em Recursos e a OS junto)."}
         # ── veículo ──
-        placa = ''.join(ch for ch in str(a.get('placa') or '').upper() if ch.isalnum())
+        placa_lida = ''.join(ch for ch in str(a.get('placa') or '').upper() if ch.isalnum())
+        placa = _placa_norm(placa_lida)
+        if placa != placa_lida:
+            avisos.append("Placa lida como %s — corrigi para %s (letra I/O × número 1/0). Confira." % (placa_lida, placa))
+        if a.get('chassi'):
+            ch_lido = ''.join(ch for ch in str(a['chassi']).upper() if ch.isalnum())
+            a['chassi'] = _chassi_norm(ch_lido)
+            if a['chassi'] != ch_lido:
+                avisos.append("Chassi tinha I/O/Q (não existe em chassi) — troquei por 1/0: %s. Confira." % a['chassi'])
+            if len(a['chassi']) != 17:
+                avisos.append("Chassi com %d caracteres (o normal é 17) — confira." % len(a['chassi']))
+        if a.get('renavam'):
+            a['renavam'] = re.sub(r'\D', '', str(a['renavam']))
+        cpfd = re.sub(r'\D', '', str(a.get('cliente_cpf') or ''))
+        if len(cpfd) == 11 and not _cpf_ok(cpfd):
+            avisos.append("CPF %s não confere (dígito inválido) — pode ter sido lido errado. Confira." % a.get('cliente_cpf'))
         vei, novo_vei = None, None
         if placa:
             if len(placa) != 7:
@@ -442,9 +504,11 @@ def registrar(app, db, login_required):
         if not itens and hon <= 0:
             return {"erro": "Falta o serviço: diga qual serviço (da tabela) ou o honorário."}
         prop_ant = re.sub(r'\s+', ' ', str(a.get('proprietario_anterior') or '')).strip().upper()
+        completar_cli = (cli or {}).pop('_completar', {}) if cli else {}
         dados = {"tipo": tipo, "cliente_id": (cli or {}).get('id'), "novo_cliente": novo_cli,
                  "veiculo_id": (vei or {}).get('id'), "novo_veiculo": novo_vei,
                  "completar_veiculo": (completar if placa else {}), "proprietario_anterior": prop_ant,
+                 "completar_cliente": completar_cli,
                  "itens": itens, "honorario": _br(hon), "obs": (a.get('obs') or '').strip()}
         resumo = {"tipo": "Orçamento" if tipo == 'orcamento' else "Ordem de Serviço",
                   "cliente": (cli or novo_cli or {}).get('nome'),
@@ -456,6 +520,10 @@ def registrar(app, db, login_required):
                   "chassi": (vei or novo_vei or {}).get('chassi') or '',
                   "cliente_nasc": (novo_cli or {}).get('nasc') or '',
                   "avisos": avisos,
+                  "cliente_extra": ", ".join(k for k in ('endereço' if (novo_cli or completar_cli or {}).get('endereco') else '',
+                                                         'nascimento' if (novo_cli or completar_cli or {}).get('nasc') else '',
+                                                         'RG' if (novo_cli or completar_cli or {}).get('rg') else '',
+                                                         'CNH' if (novo_cli or completar_cli or {}).get('cnh') else '') if k),
                   "proprietario_anterior": prop_ant, "renavam": (vei or novo_vei or {}).get('renavam') or (completar if placa else {}).get('renavam') or '',
                   "itens": linhas, "honorario": round(hon, 2), "total": round(total, 2), "obs": dados['obs']}
         pid = uuid.uuid4().hex[:16]
@@ -853,6 +921,13 @@ def registrar(app, db, login_required):
                 "(nome, CPF/CNPJ, e-mail, endereço, município da ATPV), e o VENDEDOR vai em proprietario_anterior. Passe os dados do veículo "
                 "(placa, renavam, chassi, modelo, cor, anos). Na obs coloque: 'ATPV-e nº <número>, valor declarado R$ <valor>'. "
                 "Se a ATPV for de outro estado (DETRAN-XX ≠ GO), avise em 1 linha.\n"
+                "- CNH: tire nome, CPF, data de nascimento (cliente_nasc), RG e órgão/UF (cliente_rg, cliente_rg_org), nº de registro (cliente_cnh). "
+                "COMPROVANTE DE ENDEREÇO: rua/quadra/lote, número, bairro, CEP, cidade. Se o titular do comprovante for OUTRA pessoa "
+                "(ex.: mãe, avó), use o endereço mas avise de quem é o comprovante. CPF mascarado (978.XXX.XXX-68) não serve: não use.\n"
+                "- NUNCA INVENTE NADA do documento. Campo borrado, cortado, coberto ou duvidoso: NÃO preencha e diga "
+                "'Não deu para ler: <campo> — preencha manual'. Melhor deixar vazio do que errado.\n"
+                "- PLACA e CHASSI: cuidado com letra I × número 1 e letra O × número 0. Chassi NUNCA tem as letras I, O ou Q (são 1 e 0). "
+                "Placa: 3 letras + 1 número + (letra ou número) + 2 números (ex.: ABC1D23 ou ABC1234). Releia antes de passar.\n"
                 "- CRLV-e, tela DADOS DO VEÍCULO ou foto do documento do carro (só o proprietário, sem comprador): "
                 "quando a pessoa quiser abrir OS (baixa, transferência, qualquer serviço): ANTES de preparar, SEMPRE pergunte "
                 "'Vai continuar no mesmo nome (<nome do proprietário do documento>) ou vai mudar de nome?'. "
@@ -1128,6 +1203,13 @@ def registrar(app, db, login_required):
                     raise ValueError(j.get('erro') or 'falha ao cadastrar o cliente')
                 cid = j['cliente']['id']
                 d['cliente_id'], d['novo_cliente'] = cid, None
+            if cid and d.get('completar_cliente'):
+                cc = dict(d['completar_cliente']); cc['id'] = cid
+                st, x = _interno('GET', '/api/clientes/%d' % int(cid))
+                nm = ((x or {}).get('cliente') or {}).get('nome') if st == 200 else ''
+                if nm:
+                    cc['nome'] = nm
+                    _interno('POST', '/api/clientes', corpo=cc)
             vid = d.get('veiculo_id')
             if not vid and d.get('novo_veiculo'):
                 nv = dict(d['novo_veiculo']); nv['proprietario_id'] = cid
