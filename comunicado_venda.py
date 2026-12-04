@@ -1,0 +1,549 @@
+"""
+comunicado_venda.py - aba CONSULTAS > COMUNICADO DE VENDA (API Carven / Valid Hub).
+
+Fluxo da Carven: login -> inserir (devolve protocolo, NÃO transmite) -> conferir -> transmitir -> comprovante PDF.
+Custo: R$ 20 por comunicado transmitido (pós-pago, cobrado pela Carven). Em homologação não cobra.
+
+Variáveis no Render (nunca no código):
+  CARVEN_CLIENT_ID, CARVEN_CLIENT_SECRET   (chaves geradas em Minha Conta > Configurações > Chave da API)
+  CARVEN_URL   (opcional) padrão = homologação https://homologacao.carven.com.br ;
+               produção = https://www.carven.com.br
+
+Rotas:
+  GET  /api/comunicado/ambiente               -> homologação/produção e se as chaves estão no Render
+  GET  /api/comunicado/preencher?placa=       -> puxa vendedor/comprador/valor do último ATPV e o Renavam/anos da OS
+  GET  /api/comunicado/cidade/<cep>           -> código IBGE da cidade (ViaCEP)
+  POST /api/comunicado                        -> registra na Carven (inserir) e guarda o protocolo
+  POST /api/comunicado/<id>/transmitir        -> transmite ao órgão (é aqui que cobra)
+  GET  /api/comunicado/<id>                   -> situação atualizada na Carven
+  GET  /api/comunicado/<id>/motivos           -> motivos de cancelamento
+  POST /api/comunicado/<id>/cancelar          {id_motivo}
+  GET  /api/comunicado                        -> lista (?dia= | ?mes= | ?placa= ; sem filtro = hoje)
+  GET  /comunicado/<id>/comprovante.pdf       -> comprovante (PDF da Carven, fica guardado)
+"""
+import base64
+import json
+import os
+import re
+import time
+import urllib.error
+import urllib.request
+from datetime import timedelta
+
+from flask import jsonify, request, session, Response
+
+from laudo_leilao import _agora, _s, _valor_brl, PLACA_RE, _so_admin, _por_usuario
+
+HOMOLOG = "https://homologacao.carven.com.br"
+CUSTO = 20.00
+
+SITUACOES = {1: "Cadastrada", 2: "Comunicada", 3: "Certidão gerada", 4: "Cancelada", 5: "Comunicação com ERRO",
+             6: "Excluída sem enviar", 7: "Bloqueada", 8: "Não desbloqueada"}
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS comunicados_venda (
+    id            BIGSERIAL PRIMARY KEY,
+    ambiente      TEXT DEFAULT '',
+    placa         TEXT NOT NULL,
+    vendedor_nome TEXT DEFAULT '',
+    comprador_nome TEXT DEFAULT '',
+    valor         TEXT DEFAULT '',
+    data_venda    TEXT DEFAULT '',
+    payload       TEXT DEFAULT '',
+    protocolo     TEXT DEFAULT '',
+    situacao_cod  INTEGER DEFAULT 0,
+    situacao      TEXT DEFAULT '',
+    status        TEXT DEFAULT '',
+    erro          TEXT DEFAULT '',
+    custo         TEXT DEFAULT '',
+    usuario       TEXT DEFAULT '',
+    criado        TEXT DEFAULT '',
+    transmitido   TEXT DEFAULT '',
+    comprovante_b64 TEXT DEFAULT '',
+    r2_chave      TEXT DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS comunicados_venda_placa_idx ON comunicados_venda (placa);
+"""
+
+
+def _so_dig(x):
+    return re.sub(r"\D", "", _s(x))
+
+
+def _url_base():
+    return (os.environ.get("CARVEN_URL", "").strip() or HOMOLOG).rstrip("/")
+
+
+def _ambiente():
+    return "homologacao" if "homologacao" in _url_base() else "producao"
+
+
+def _brl(v):
+    return "R$ " + f"{v:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+
+
+def _data_br(x):
+    """AAAA-MM-DD ou DD/MM/AAAA -> DD/MM/AAAA"""
+    x = _s(x)
+    m = re.fullmatch(r"(\d{4})-(\d{2})-(\d{2})", x)
+    if m:
+        return f"{m.group(3)}/{m.group(2)}/{m.group(1)}"
+    return x if re.fullmatch(r"\d{2}/\d{2}/\d{4}", x) else ""
+
+
+# ───────────────────────── cliente da API Carven ─────────────────────────
+_TOKEN = {"valor": "", "ate": 0.0}
+
+
+class CarvenErro(RuntimeError):
+    pass
+
+
+def _http(metodo, caminho, corpo=None, token=None, binario=False, timeout=60):
+    url = _url_base() + caminho
+    dados = json.dumps(corpo).encode("utf-8") if corpo is not None else None
+    cab = {"Content-Type": "application/json", "Accept": "application/json", "Cache-Control": "no-cache"}
+    if token:
+        cab["Authorization"] = f"Bearer {token}"
+    req = urllib.request.Request(url, data=dados, method=metodo, headers=cab)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            b = r.read()
+            if binario and (r.headers.get("Content-Type", "").startswith("application/pdf") or b[:4] == b"%PDF"):
+                return r.status, b
+            try:
+                return r.status, json.loads(b.decode("utf-8") or "{}")
+            except Exception:
+                return r.status, {"status": "erro", "msg": b[:200].decode("utf-8", "ignore")}
+    except urllib.error.HTTPError as e:
+        b = e.read()
+        try:
+            return e.code, json.loads(b.decode("utf-8") or "{}")
+        except Exception:
+            return e.code, {"status": "erro", "msg": f"HTTP {e.code}"}
+
+
+def _login(forcar=False):
+    if not forcar and _TOKEN["valor"] and _TOKEN["ate"] > time.time() + 60:
+        return _TOKEN["valor"]
+    cid = os.environ.get("CARVEN_CLIENT_ID", "").strip()
+    sec = os.environ.get("CARVEN_CLIENT_SECRET", "").strip()
+    if not cid or not sec:
+        raise CarvenErro("Chaves da Carven não configuradas no Render (CARVEN_CLIENT_ID e CARVEN_CLIENT_SECRET).")
+    st, j = _http("POST", "/api/auth/login", {"client_id": cid, "client_secret": sec})
+    tk = j.get("access_token") if isinstance(j, dict) else None
+    if st != 200 or not tk:
+        raise CarvenErro("Login na Carven recusado: " + _msg(j))
+    _TOKEN["valor"] = tk
+    _TOKEN["ate"] = time.time() + int(j.get("expires_after") or 3600)
+    return tk
+
+
+def _msg(j):
+    if not isinstance(j, dict):
+        return "resposta inesperada"
+    m = _s(j.get("msg") or j.get("message") or j.get("status") or "erro")
+    val = j.get("validacao")
+    if isinstance(val, list) and val:
+        m += " — " + "; ".join(_s(v) for v in val)
+    if j.get("cod"):
+        m += f" ({j['cod']})"
+    return m[:500]
+
+
+def carven(metodo, caminho, corpo=None, binario=False):
+    """Chama a Carven com o token; se o token venceu, entra de novo uma vez."""
+    st, j = _http(metodo, caminho, corpo, _login(), binario)
+    if st == 401:
+        st, j = _http(metodo, caminho, corpo, _login(forcar=True), binario)
+    return st, j
+
+
+def ibge_do_cep(cep):
+    cep = _so_dig(cep)
+    if len(cep) != 8:
+        return None, None, None
+    req = urllib.request.Request(f"https://viacep.com.br/ws/{cep}/json/", headers={"Accept": "application/json"})
+    with urllib.request.urlopen(req, timeout=15) as r:
+        j = json.loads(r.read().decode("utf-8"))
+    if j.get("erro") or not j.get("ibge"):
+        return None, None, None
+    return int(j["ibge"]), f"{j.get('localidade', '')}/{j.get('uf', '')}", j
+
+
+def montar_payload(b):
+    """Valida o formulário e monta o JSON da Carven. Devolve (payload, erros)."""
+    erros = []
+
+    def pessoa(p, rot, endereco=False):
+        doc = _so_dig(p.get("doc"))
+        nome = re.sub(r"\s+", " ", _s(p.get("nome"))).upper()
+        if len(doc) not in (11, 14):
+            erros.append(f"CPF/CNPJ do {rot} inválido.")
+        if len(nome) < 3:
+            erros.append(f"Nome do {rot} obrigatório.")
+        out = {"tipo_pessoa": "F" if len(doc) == 11 else "J", "nome": nome}
+        out["cpf" if len(doc) == 11 else "cnpj"] = doc
+        if endereco:
+            e = p.get("endereco") or {}
+            end = {"cep": _so_dig(e.get("cep")), "logradouro": _s(e.get("logradouro")).upper(),
+                   "numero": _s(e.get("numero")).upper() or "S/N", "bairro": _s(e.get("bairro")).upper()}
+            if _s(e.get("complemento")):
+                end["complemento"] = _s(e.get("complemento")).upper()
+            try:
+                end["cidade"] = int(e.get("cidade_ibge"))
+            except Exception:
+                erros.append(f"Cidade do {rot} não identificada (confira o CEP).")
+            if len(end["cep"]) != 8:
+                erros.append(f"CEP do {rot} inválido.")
+            if not end["logradouro"] or not end["bairro"]:
+                erros.append(f"Endereço do {rot}: rua e bairro obrigatórios.")
+            out["endereco"] = end
+        return out
+
+    vend = pessoa(b.get("vendedor") or {}, "vendedor")
+    comp = pessoa(b.get("comprador") or {}, "comprador", endereco=True)
+    v = b.get("venda") or {}
+    data_v = _data_br(v.get("data"))
+    if not data_v:
+        erros.append("Data da venda obrigatória.")
+    valor = _valor_brl(v.get("valor")) if not isinstance(v.get("valor"), (int, float)) else float(v.get("valor"))
+    if not valor or valor <= 0:
+        erros.append("Valor da venda obrigatório.")
+    try:
+        cid_venda = int(v.get("cidade_ibge"))
+    except Exception:
+        cid_venda = None
+        erros.append("Cidade da venda não identificada.")
+    ve = b.get("veiculo") or {}
+    placa = re.sub(r"[^A-Z0-9]", "", _s(ve.get("placa")).upper())
+    ren = _so_dig(ve.get("renavam"))
+    if not PLACA_RE.match(placa):
+        erros.append("Placa inválida.")
+    if not (9 <= len(ren) <= 11):
+        erros.append("Renavam inválido.")
+    ano_atual = _agora().year
+    try:
+        af, am = int(ve.get("ano_fabricacao")), int(ve.get("ano_modelo"))
+        if not (1900 <= af <= ano_atual and 1900 <= am <= ano_atual + 1):
+            raise ValueError
+    except Exception:
+        af = am = 0
+        erros.append("Ano de fabricação/modelo inválido.")
+    crv = ve.get("crv") or {}
+    crv_out = {"numero": _so_dig(crv.get("numero")), "codigo_seguranca": _so_dig(crv.get("codigo_seguranca")),
+               "data_emissao": _data_br(crv.get("data_emissao")), "uf_emissao": _s(crv.get("uf_emissao")).upper()}
+    try:
+        crv_out["numero_via"] = int(crv.get("numero_via"))
+    except Exception:
+        erros.append("Número da via do CRV/ATPV obrigatório.")
+    if not crv_out["numero"]:
+        erros.append("Número do CRV/ATPV obrigatório.")
+    if not crv_out["codigo_seguranca"]:
+        erros.append("Código de segurança do CRV/ATPV obrigatório.")
+    if not crv_out["data_emissao"]:
+        erros.append("Data de emissão do CRV/ATPV obrigatória.")
+    if not re.fullmatch(r"[A-Z]{2}", crv_out["uf_emissao"]):
+        erros.append("UF de emissão do CRV/ATPV obrigatória.")
+    payload = {
+        "vendedor": vend,
+        "comprador": comp,
+        "venda": {"cidade": cid_venda, "data": data_v, "valor": round(valor or 0, 2)},
+        "veiculo": {"placa": placa, "renavam": ren.zfill(11), "ano_fabricacao": af, "ano_modelo": am, "crv": crv_out},
+    }
+    return payload, erros
+
+
+# ───────────────────────── rotas ─────────────────────────
+def registrar(app, db, login_required):
+    with db(commit=True) as cur:
+        cur.execute(SCHEMA)
+    try:
+        import armazenamento as ARM
+    except Exception:
+        ARM = None
+
+    def _sem_acesso():
+        return session.get("perfil") == "empresa"
+
+    def _atualiza(id_, **campos):
+        sets = ", ".join(f"{k} = %s" for k in campos)
+        with db(commit=True) as cur:
+            cur.execute(f"UPDATE comunicados_venda SET {sets} WHERE id = %s", list(campos.values()) + [id_])
+
+    def _linha(id_):
+        with db() as cur:
+            cur.execute("SELECT * FROM comunicados_venda WHERE id=%s", (id_,))
+            return cur.fetchone()
+
+    def _publico(r):
+        return {k: r[k] for k in ("id", "ambiente", "placa", "vendedor_nome", "comprador_nome", "valor", "data_venda",
+                                  "protocolo", "situacao_cod", "situacao", "status", "erro", "custo", "usuario",
+                                  "criado", "transmitido")}
+
+    def _sincronizar(r):
+        """Busca a situação na Carven e grava."""
+        if not r["protocolo"]:
+            return r
+        st, j = carven("GET", f"/api/comunicacao-venda/{r['protocolo']}")
+        if st == 200 and isinstance(j, dict):
+            s = j.get("situacao") or (j.get("dados") or {}).get("situacao") or {}
+            cod = int(s.get("codigo") or 0) if isinstance(s, dict) else 0
+            nome = _s(s.get("nome")) if isinstance(s, dict) else ""
+            ue = j.get("ultimo_erro") or {}
+            erro = _s(ue.get("descricacao") or ue.get("descricao")) if isinstance(ue, dict) else ""
+            campos = {"situacao_cod": cod, "situacao": nome or SITUACOES.get(cod, "")}
+            if cod == 5 or (erro and cod in (1, 7, 8)):
+                campos["erro"] = erro[:400]
+            if cod == 4:
+                campos["status"] = "cancelado"
+            _atualiza(r["id"], **campos)
+            return _linha(r["id"])
+        return r
+
+    @app.route("/api/comunicado/ambiente", methods=["GET"])
+    @login_required
+    def cv_ambiente():
+        if _sem_acesso():
+            return jsonify(ok=False, erro="sem acesso"), 403
+        ok = bool(os.environ.get("CARVEN_CLIENT_ID", "").strip() and os.environ.get("CARVEN_CLIENT_SECRET", "").strip())
+        return jsonify(ok=True, ambiente=_ambiente(), configurado=ok, custo=CUSTO)
+
+    @app.route("/api/comunicado/cidade/<cep>", methods=["GET"])
+    @login_required
+    def cv_cidade(cep):
+        try:
+            ibge, nome, j = ibge_do_cep(cep)
+        except Exception:
+            ibge, nome, j = None, None, None
+        if not ibge:
+            return jsonify(ok=False, erro="CEP não encontrado")
+        return jsonify(ok=True, ibge=ibge, cidade=nome, logradouro=j.get("logradouro", ""), bairro=j.get("bairro", ""))
+
+    @app.route("/api/comunicado/preencher", methods=["GET"])
+    @login_required
+    def cv_preencher():
+        if _sem_acesso():
+            return jsonify(ok=False, erro="sem acesso"), 403
+        placa = re.sub(r"[^A-Z0-9]", "", _s(request.args.get("placa")).upper())
+        if not PLACA_RE.match(placa):
+            return jsonify(ok=False, erro="placa inválida"), 400
+        out = {"placa": placa}
+        with db() as cur:
+            try:
+                cur.execute("SELECT * FROM veiculos WHERE replace(upper(placa),'-','') = %s LIMIT 1", (placa,))
+                v = cur.fetchone()
+            except Exception:
+                v = None
+            if v:
+                v = dict(v)
+                out["renavam"] = _s(v.get("renavam"))
+                out["ano_fabricacao"] = _s(v.get("ano_fab"))
+                out["ano_modelo"] = _s(v.get("ano_mod"))
+                anos = re.findall(r"\d{4}", _s(v.get("ano")))
+                if anos and not out["ano_fabricacao"]:
+                    out["ano_fabricacao"] = anos[0]
+                    out["ano_modelo"] = anos[-1]
+            cur.execute("""SELECT snap FROM atendimentos WHERE replace(upper(placa),'-','') = %s
+                           ORDER BY id DESC LIMIT 1""", (placa,))
+            a = cur.fetchone()
+        s = (a or {}).get("snap") or {}
+        if isinstance(s, str):
+            try:
+                s = json.loads(s)
+            except Exception:
+                s = {}
+        if s:
+            out["vendedor"] = {"nome": s.get("v_nome", ""), "doc": s.get("v_cpf", "")}
+            out["comprador"] = {"nome": s.get("c_nome", ""), "doc": s.get("c_cpf", ""), "cep": s.get("c_cep", ""),
+                                "logradouro": s.get("c_end", ""), "bairro": s.get("c_bairro", ""), "cidade": s.get("c_cidade", "")}
+            out["valor"] = s.get("c_valor", "")
+            anos = re.findall(r"\d{4}", _s(s.get("ve_ano")))
+            if anos and not out.get("ano_fabricacao"):
+                out["ano_fabricacao"] = anos[0]
+                out["ano_modelo"] = anos[-1]
+            out["do_atpv"] = True
+        return jsonify(ok=True, dados=out)
+
+    @app.route("/api/comunicado", methods=["POST"])
+    @login_required
+    def cv_registrar():
+        if _sem_acesso():
+            return jsonify(ok=False, erro="sem acesso"), 403
+        b = request.get_json(silent=True) or {}
+        payload, erros = montar_payload(b)
+        if erros:
+            return jsonify(ok=False, erro=" ".join(erros)), 400
+        placa = payload["veiculo"]["placa"]
+        with db(commit=True) as cur:
+            cur.execute("""INSERT INTO comunicados_venda (ambiente, placa, vendedor_nome, comprador_nome, valor, data_venda,
+                           payload, status, usuario, criado) VALUES (%s,%s,%s,%s,%s,%s,%s,'registrando',%s,%s) RETURNING id""",
+                        (_ambiente(), placa, payload["vendedor"]["nome"], payload["comprador"]["nome"],
+                         _brl(payload['venda']['valor']), payload["venda"]["data"],
+                         json.dumps(payload, ensure_ascii=False), session.get("user_nome", ""),
+                         _agora().strftime("%Y-%m-%d %H:%M:%S")))
+            id_ = cur.fetchone()["id"]
+        try:
+            st, j = carven("POST", "/api/comunicacao-venda/inserir", payload)
+        except CarvenErro as e:
+            _atualiza(id_, status="erro", erro=str(e)[:400])
+            return jsonify(ok=False, id=id_, erro=str(e)), 200
+        except Exception as e:
+            _atualiza(id_, status="erro", erro=f"Carven não respondeu: {str(e)[:150]}")
+            return jsonify(ok=False, id=id_, erro="A Carven não respondeu. Tente de novo em instantes."), 200
+        prot = _s(j.get("protocolo")) if isinstance(j, dict) else ""
+        if st != 200 or not prot:
+            _atualiza(id_, status="erro", erro=_msg(j))
+            return jsonify(ok=False, id=id_, erro=_msg(j)), 200
+        alerta = _s(j.get("status")).lower() == "alerta"
+        _atualiza(id_, protocolo=prot, status="registrado", situacao_cod=7 if alerta else 1,
+                  situacao="Bloqueada (limite do comprador)" if alerta else "Cadastrada",
+                  erro=_msg(j) if alerta else "")
+        return jsonify(ok=True, id=id_, protocolo=prot, alerta=_msg(j) if alerta else "")
+
+    @app.route("/api/comunicado/<int:id_>/transmitir", methods=["POST"])
+    @login_required
+    def cv_transmitir(id_):
+        if _sem_acesso():
+            return jsonify(ok=False, erro="sem acesso"), 403
+        r = _linha(id_)
+        if not r or not r["protocolo"]:
+            return jsonify(ok=False, erro="Comunicado não registrado."), 404
+        if r["status"] in ("transmitido", "cancelado"):
+            return jsonify(ok=True, ja=True, **_publico(r))
+        try:
+            st, j = carven("POST", f"/api/comunicacao-venda/transmitir/enviar/{r['protocolo']}")
+        except Exception as e:
+            return jsonify(ok=False, erro=f"A Carven não respondeu: {str(e)[:150]}"), 200
+        if st != 200:
+            _atualiza(id_, erro=_msg(j))
+            return jsonify(ok=False, erro=_msg(j)), 200
+        custo = "teste (homologação)" if r["ambiente"] == "homologacao" else _brl(CUSTO)
+        _atualiza(id_, status="transmitido", erro="", custo=custo, transmitido=_agora().strftime("%Y-%m-%d %H:%M:%S"))
+        try:
+            r = _sincronizar(_linha(id_))
+        except Exception:
+            r = _linha(id_)
+        return jsonify(ok=True, **_publico(r))
+
+    @app.route("/api/comunicado/<int:id_>", methods=["GET"])
+    @login_required
+    def cv_status(id_):
+        if _sem_acesso():
+            return jsonify(ok=False, erro="sem acesso"), 403
+        r = _linha(id_)
+        if not r:
+            return jsonify(ok=False, erro="não encontrado"), 404
+        if r["protocolo"] and request.args.get("atualizar") != "0":
+            try:
+                r = _sincronizar(r)
+            except Exception as e:
+                print("comunicado: não atualizou a situação", e)
+        d = _publico(r)
+        try:
+            d["dados"] = json.loads(r["payload"] or "{}")
+        except Exception:
+            d["dados"] = {}
+        return jsonify(ok=True, **d)
+
+    @app.route("/api/comunicado/<int:id_>/motivos", methods=["GET"])
+    @login_required
+    def cv_motivos(id_):
+        if _sem_acesso():
+            return jsonify(ok=False, erro="sem acesso"), 403
+        r = _linha(id_)
+        if not r or not r["protocolo"]:
+            return jsonify(ok=False, erro="não encontrado"), 404
+        st, j = carven("GET", f"/api/comunicacao-venda/motivos-cancelamento/{r['protocolo']}")
+        if st != 200:
+            return jsonify(ok=False, erro=_msg(j)), 200
+        return jsonify(ok=True, motivos=j.get("motivos") or [])
+
+    @app.route("/api/comunicado/<int:id_>/cancelar", methods=["POST"])
+    @login_required
+    def cv_cancelar(id_):
+        if _sem_acesso():
+            return jsonify(ok=False, erro="sem acesso"), 403
+        r = _linha(id_)
+        if not r or not r["protocolo"]:
+            return jsonify(ok=False, erro="não encontrado"), 404
+        mot = _s((request.get_json(silent=True) or {}).get("id_motivo"))
+        if not mot:
+            return jsonify(ok=False, erro="Escolha o motivo do cancelamento."), 400
+        st, j = carven("POST", f"/api/comunicacao-venda/transmitir/cancelar/{r['protocolo']}",
+                       {"id_motivo_cancelamento": mot})
+        if st != 200:
+            return jsonify(ok=False, erro=_msg(j)), 200
+        _atualiza(id_, status="cancelado", situacao_cod=4, situacao="Cancelada")
+        try:
+            r = _sincronizar(_linha(id_))
+        except Exception:
+            r = _linha(id_)
+        return jsonify(ok=True, **_publico(r))
+
+    @app.route("/api/comunicado", methods=["GET"])
+    @login_required
+    def cv_lista():
+        if _sem_acesso():
+            return jsonify(ok=False, erro="sem acesso"), 403
+        dia = _s(request.args.get("dia"))[:10]
+        mes = _s(request.args.get("mes"))[:7]
+        placa = re.sub(r"[^A-Z0-9]", "", _s(request.args.get("placa")).upper())
+        admin = session.get("perfil") == "admin"
+        func = _s(request.args.get("usuario")) if admin else ""
+        cond, par = ["1=1"], []
+        if func:
+            cond.append("usuario = %s"); par.append(func)
+        if not (dia or mes or placa or func):
+            dia = _agora().strftime("%Y-%m-%d")
+        if re.fullmatch(r"\d{4}-\d{2}-\d{2}", dia):
+            cond.append("criado LIKE %s"); par.append(dia + "%")
+        if re.fullmatch(r"\d{4}-\d{2}", mes):
+            cond.append("criado LIKE %s"); par.append(mes + "%")
+        if placa:
+            cond.append("placa LIKE %s"); par.append("%" + placa + "%")
+        with db() as cur:
+            cur.execute(f"""SELECT id, ambiente, placa, vendedor_nome, comprador_nome, valor, data_venda, protocolo,
+                            situacao_cod, situacao, status, erro, custo, usuario, criado, transmitido
+                            FROM comunicados_venda WHERE {' AND '.join(cond)} ORDER BY id DESC LIMIT 500""", par)
+            itens = [dict(r) for r in cur.fetchall()]
+        conta = lambda i: bool(i["transmitido"]) and i["ambiente"] == "producao"   # cancelado depois de transmitir também foi cobrado
+        total = sum(_valor_brl(i["custo"]) or 0 for i in itens if conta(i))
+        return jsonify(ok=True, itens=_so_admin(itens, admin, None), total_custo=round(total, 2), admin=admin,
+                       por_usuario=_por_usuario(itens, conta) if admin else None)
+
+    @app.route("/comunicado/<int:id_>/comprovante.pdf", methods=["GET"])
+    @login_required
+    def cv_comprovante(id_):
+        if _sem_acesso():
+            return Response("Sem acesso.", 403, mimetype="text/plain")
+        r = _linha(id_)
+        if not r or not r["protocolo"]:
+            return Response("Comunicado não encontrado.", 404, mimetype="text/plain")
+        pdf = None
+        if r["r2_chave"] and ARM:
+            try:
+                pdf = ARM.r2_ler(r["r2_chave"])
+            except Exception:
+                pdf = None
+        if not pdf and r["comprovante_b64"]:
+            pdf = base64.b64decode(r["comprovante_b64"])
+        if not pdf:
+            try:
+                st, b = carven("GET", f"/api/comunicacao-venda/comprovante/{r['protocolo']}", binario=True)
+            except Exception as e:
+                return Response(f"A Carven não respondeu: {str(e)[:150]}", 502, mimetype="text/plain")
+            if st != 200 or not isinstance(b, (bytes, bytearray)):
+                return Response("Comprovante ainda não disponível: " + _msg(b), 409, mimetype="text/plain; charset=utf-8")
+            pdf = bytes(b)
+            if r["status"] == "transmitido" and r["situacao_cod"] in (2, 3):  # guarda só o comprovante final
+                chave = ""
+                if ARM and ARM.r2_ativo():
+                    try:
+                        chave = ARM.chave_nova(f"COMUNICADO_{r['placa']}_{id_}.pdf", pasta="comunicado")
+                        ARM.r2_gravar(chave, pdf, "application/pdf")
+                    except Exception:
+                        chave = ""
+                _atualiza(id_, r2_chave=chave, comprovante_b64="" if chave else base64.b64encode(pdf).decode())
+        return Response(pdf, mimetype="application/pdf",
+                        headers={"Content-Disposition": f'inline; filename="comunicado_venda_{r["placa"]}.pdf"'})
