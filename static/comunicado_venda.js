@@ -35,7 +35,14 @@
       '<style>.cv-g{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:12px}.cv-t{font-size:12px;font-weight:700;color:var(--acc);text-transform:uppercase;letter-spacing:.06em;margin:14px 0 8px}' +
       '.cv-amb{padding:8px 12px;border-radius:8px;font-size:12.5px;margin-bottom:12px}.cv-amb.h{background:rgba(255,190,60,.12);border:1px solid var(--warn);color:var(--warn)}' +
       '.cv-amb.p{background:rgba(0,200,140,.08);border:1px solid var(--acc);color:var(--acc)}.cv-amb.x{background:rgba(255,80,80,.08);border:1px solid var(--red);color:var(--red)}' +
-      '.cv-conf{border:1px solid var(--acc);border-radius:10px;padding:14px;margin-top:12px;background:var(--surf2)}</style>' +
+      '.cv-conf{border:1px solid var(--acc);border-radius:10px;padding:14px;margin-top:12px;background:var(--surf2)}' +
+      '.cv-bx{border:1px solid;border-left-width:5px;border-radius:10px;padding:4px 12px 2px;margin-bottom:12px}' +
+      '.cv-bx .cv-t{margin-top:8px}' +
+      '.cv-bx.ve{border-color:#3b82f6;background:rgba(59,130,246,.07)}.cv-bx.ve .cv-t{color:#60a5fa}' +
+      '.cv-bx.vd{border-color:#f59e0b;background:rgba(245,158,11,.07)}.cv-bx.vd .cv-t{color:#fbbf24}' +
+      '.cv-bx.cp{border-color:#10b981;background:rgba(16,185,129,.07)}.cv-bx.cp .cv-t{color:#34d399}' +
+      '.cv-bx.vn{border-color:#a855f7;background:rgba(168,85,247,.07)}.cv-bx.vn .cv-t{color:#c084fc}' +
+      '.cv-os{border:1px solid var(--acc);border-radius:10px;padding:12px 14px;margin-top:10px;display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap;background:var(--surf2)}</style>' +
       '<div class="fb"><div class="fb-title">📝 Comunicado de venda · Carven (custo ' + brl(20) + ' por comunicado transmitido)</div>' +
       '<div id="cv-amb" class="cv-amb">Carregando...</div>' +
       '<div class="cv-g" style="align-items:flex-end">' +
@@ -43,23 +50,22 @@
       '<button class="btn-sec" id="cv-puxar" style="height:42px">↓ Puxar do ATPV / OS</button>' +
       '<button class="btn-main" id="cv-ler" style="height:42px">📎 Ler ATPV-e (PDF)</button><input type="file" id="cv-arq" accept="application/pdf,.pdf" style="display:none">' +
       '<span id="cv-puxou" style="font-size:12px;color:var(--mut)"></span></div>' +
-      '<div class="cv-t">Veículo e CRV / ATPV</div><div class="cv-g">' +
+      '<div class="cv-bx ve"><div class="cv-t">🚗 Veículo e CRV / ATPV</div><div class="cv-g">' +
       campo('cv-renavam', 'Renavam', 'maxlength="11"') + campo('cv-afab', 'Ano fab.', 'maxlength="4" style="width:80px"') +
       campo('cv-amod', 'Ano mod.', 'maxlength="4" style="width:80px"') +
       campo('cv-crv', 'Nº do CRV/ATPV', 'maxlength="15"') + campo('cv-codseg', 'Código de segurança', 'maxlength="15"') +
       campo('cv-via', 'Via', 'maxlength="2" style="width:60px" value="1"') + campo('cv-demis', 'Data de emissão', 'type="date"') +
       '<div class="fg" style="margin:0"><label>UF emissão</label><select id="cv-ufemis">' + UFS.map(function (u) { return '<option' + (u === 'GO' ? ' selected' : '') + '>' + u + '</option>'; }).join('') + '</select></div></div>' +
-      '<div class="cv-t">Vendedor (proprietário atual)</div><div class="cv-g">' +
-      campo('cv-vdoc', 'CPF/CNPJ', 'maxlength="18"') + campo('cv-vnome', 'Nome', '', 3) + '</div>' +
-      '<div class="cv-t">Comprador</div><div class="cv-g">' +
+      '</div><div class="cv-bx vd"><div class="cv-t">📤 Vendedor (proprietário atual)</div><div class="cv-g">' +
+      campo('cv-vdoc', 'CPF/CNPJ', 'maxlength="18"') + campo('cv-vnome', 'Nome', '', 3) + '</div></div>' +
+      '<div class="cv-bx cp"><div class="cv-t">📥 Comprador</div><div class="cv-g">' +
       campo('cv-cdoc', 'CPF/CNPJ', 'maxlength="18"') + campo('cv-cnome', 'Nome', '', 3) + '</div><div class="cv-g">' +
       campo('cv-ccep', 'CEP', 'maxlength="9" style="width:110px"') + campo('cv-clog', 'Rua / logradouro', '', 3) +
       campo('cv-cnum', 'Número', 'style="width:90px"') + campo('cv-ccomp', 'Complemento', '', 1) + campo('cv-cbai', 'Bairro', '', 2) +
-      '<div class="fg" style="margin:0;min-width:150px"><label>Cidade</label><input id="cv-ccid" readonly tabindex="-1" style="opacity:.8"></div></div>' +
-      '<div class="cv-t">Venda</div><div class="cv-g">' +
-      campo('cv-data', 'Data da venda', 'type="date"') + campo('cv-valor', 'Valor (R$)', 'placeholder="0,00" style="width:130px"') +
-      campo('cv-vcep', 'CEP da cidade da venda', 'maxlength="9" style="width:120px"') +
-      '<div class="fg" style="margin:0;min-width:150px"><label>Cidade da venda</label><input id="cv-vcid" readonly tabindex="-1" style="opacity:.8"></div></div>' +
+      '<div class="fg" style="margin:0;min-width:150px"><label>Cidade</label><input id="cv-ccid" readonly tabindex="-1" style="opacity:.8"></div></div></div>' +
+      '<div class="cv-bx vn"><div class="cv-t">🤝 Venda</div><div class="cv-g">' +
+      campo('cv-data', 'Data da venda (digitar)', 'type="date"') + campo('cv-valor', 'Valor (R$)', 'placeholder="0,00" style="width:130px"') +
+      '<div class="fg" style="margin:0;min-width:170px"><label>Cidade da venda</label><input id="cv-vcid" readonly tabindex="-1" style="opacity:.8" placeholder="(automática)"></div></div></div>' +
       '<button class="btn-main" id="cv-reg" style="height:42px">1. Conferir e registrar na Carven (não cobra)</button>' +
       '<div id="cv-msg" style="margin-top:12px;font-size:13px;min-height:18px"></div><div id="cv-conf"></div></div>' +
       '<div class="fb"><div class="fb-title">Comunicados de hoje</div>' +
@@ -101,17 +107,15 @@
     ['cv-vdoc', 'cv-cdoc'].forEach(function (id) { $(id).addEventListener('input', function () { this.value = mDoc(this.value); }); });
     ['cv-renavam', 'cv-afab', 'cv-amod', 'cv-via', 'cv-crv', 'cv-codseg'].forEach(function (id) { $(id).addEventListener('input', function () { this.value = dig(this.value); }); });
     $('cv-ccep').addEventListener('input', function () { this.value = mCep(this.value); if (dig(this.value).length === 8) cep('c'); });
-    $('cv-vcep').addEventListener('input', function () { VFIX = false; this.value = mCep(this.value); if (dig(this.value).length === 8) cep('v'); });
     $('cv-reg').onclick = registrar;
     $('cv-h-btn').onclick = historico;
     $('cv-h-func').addEventListener('change', historico);
     $('cv-h-dia').addEventListener('change', function () { if (this.value) $('cv-h-mes').value = ''; });
     $('cv-h-mes').addEventListener('change', function () { if (this.value) $('cv-h-dia').value = ''; });
-    $('cv-data').value = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
     return true;
   }
 
-  var IBGE = { c: null, v: null }, VFIX = false, CFB = null;
+  var IBGE = { c: null, v: null }, VFIX = false, CFB = null, EXTRA = {};
   function lerAtpv(arq) {
     if (!/\.pdf$/i.test(arq.name) && arq.type !== 'application/pdf') { msg('Escolha o PDF do ATPV-e.', 'erro'); return; }
     $('cv-puxou').textContent = '⏳ lendo o ATPV-e...';
@@ -130,11 +134,12 @@
         $('cv-clog').value = (c.logradouro || '').toUpperCase(); $('cv-cnum').value = c.numero || '';
         $('cv-ccomp').value = (c.complemento || '').toUpperCase(); $('cv-cbai').value = (c.bairro || '').toUpperCase();
         if (d.valor) $('cv-valor').value = String(d.valor).replace(/[^\d,\.]/g, '');
-        if (d.data_venda) $('cv-data').value = d.data_venda; else avisos.push('o ATPV-e não traz a <b>data da venda</b> — confira a data');
+        $('cv-data').value = ''; avisos.push('digite a <b>data da venda</b>');
         CFB = (d.comprador_cidade && d.comprador_cidade.ibge) ? d.comprador_cidade : null;
+        EXTRA = { marca_modelo: d.marca_modelo || '', chassi: d.chassi || '' };
         var vc = d.venda_cidade || {};
-        if (vc.ibge) { VFIX = true; IBGE.v = vc.ibge; $('cv-vcid').value = vc.nome; $('cv-vcep').value = ''; $('cv-vcep').placeholder = '(pelo vendedor)'; }
-        else avisos.push('informe o <b>CEP da cidade da venda</b>');
+        if (vc.ibge) { VFIX = true; IBGE.v = vc.ibge; $('cv-vcid').value = vc.nome; }
+        else { VFIX = false; IBGE.v = null; $('cv-vcid').value = ''; }
         if (c.cep) { $('cv-ccep').value = mCep(c.cep); cep('c'); } else avisos.push('o ATPV-e não traz o <b>CEP do comprador</b>');
         if (!c.numero) avisos.push('confira o <b>número</b> do endereço do comprador');
         $('cv-puxou').textContent = '✓ dados lidos do ATPV-e' + (d.marca_modelo ? ' · ' + d.marca_modelo : '');
@@ -145,20 +150,20 @@
     fr.readAsDataURL(arq);
   }
   function cep(q) {
-    var el = $(q === 'c' ? 'cv-ccep' : 'cv-vcep'), cid = $(q === 'c' ? 'cv-ccid' : 'cv-vcid');
+    var el = $('cv-ccep'), cid = $('cv-ccid');
     var c = dig(el.value);
     cid.value = 'buscando...'; IBGE[q] = null;
     api('/api/comunicado/cidade/' + c).then(function (j) {
       if (dig(el.value) !== c) return;
       if (!j.ok) {
-        if (q === 'c' && CFB) { IBGE.c = CFB.ibge; cid.value = CFB.nome; return; }   // cidade escrita no ATPV-e
+        if (q === 'c' && CFB) { IBGE.c = CFB.ibge; cid.value = CFB.nome; if (!VFIX) { IBGE.v = CFB.ibge; $('cv-vcid').value = CFB.nome; } return; }   // cidade escrita no ATPV-e
         cid.value = 'CEP não encontrado'; return;
       }
       IBGE[q] = j.ibge; cid.value = j.cidade;
       if (q === 'c') {
         if (!$('cv-clog').value && j.logradouro) $('cv-clog').value = j.logradouro.toUpperCase();
         if (!$('cv-cbai').value && j.bairro) $('cv-cbai').value = j.bairro.toUpperCase();
-        if (!dig($('cv-vcep').value) && !VFIX) { $('cv-vcep').value = $('cv-ccep').value; IBGE.v = j.ibge; $('cv-vcid').value = j.cidade; }
+        if (!VFIX) { IBGE.v = j.ibge; $('cv-vcid').value = j.cidade; }
       }
     }).catch(function () { cid.value = 'erro ao buscar o CEP'; });
   }
@@ -223,6 +228,7 @@
         cep: $('cv-ccep').value, logradouro: $('cv-clog').value, numero: $('cv-cnum').value,
         complemento: $('cv-ccomp').value, bairro: $('cv-cbai').value, cidade_ibge: IBGE.c } },
       venda: { data: $('cv-data').value, valor: $('cv-valor').value, cidade_ibge: IBGE.v || IBGE.c },
+      extra: { marca_modelo: EXTRA.marca_modelo || '', chassi: EXTRA.chassi || '' },
       veiculo: { placa: $('cv-placa').value, renavam: $('cv-renavam').value, ano_fabricacao: $('cv-afab').value, ano_modelo: $('cv-amod').value,
         crv: { numero: $('cv-crv').value, codigo_seguranca: $('cv-codseg').value, numero_via: $('cv-via').value,
                data_emissao: $('cv-demis').value, uf_emissao: $('cv-ufemis').value } }
@@ -234,6 +240,7 @@
   function registrar() {
     var b = $('cv-reg'); if (b.disabled) return;
     if (AMB && !AMB.configurado && !emTeste()) { msg('Chaves da Carven não configuradas no Render.', 'erro'); return; }
+    if (!$('cv-data').value) { msg('Digite a <b>data da venda</b>.', 'erro'); $('cv-data').focus(); return; }
     b.disabled = true; msg('⏳ Registrando na Carven' + (emTeste() ? ' (TESTE)' : '') + '...'); $('cv-conf').innerHTML = '';
     var corpo = dados(); if (emTeste()) corpo.teste = true;
     api('/api/comunicado', 'POST', corpo).then(function (j) {
@@ -273,7 +280,29 @@
       $('cv-conf').innerHTML = '';
       msg('✓ Comunicado transmitido · situação: <b>' + esc(j.situacao || '—') + '</b> · <a href="/comunicado/' + id + '/comprovante.pdf" target="_blank" style="color:var(--acc)">abrir comprovante</a>' +
         (j.situacao_cod === 5 ? '' : ' (se a situação ainda não for "Comunicada", clique em ↻ na lista daqui a pouco)'), 'ok');
+      if (j.ambiente !== 'teste') quadroOS(id, j);
     }).catch(function (e) { b.disabled = false; b.textContent = '2. Transmitir comunicado'; msg('✗ ' + esc(e.message), 'erro'); });
+  }
+
+  function abrirOS(n) {
+    if (typeof modulo === 'function' && typeof osAbrir === 'function') { modulo('os'); osAbrir(n); }
+    else alert('Abra a OS ' + n + ' em Ordens de Serviço.');
+  }
+  function quadroOS(id, r) {
+    if (r.os_numero) { $('cv-conf').innerHTML = '<div class="cv-os">🧾 OS <b>' + r.os_numero + '</b> já gerada · <a href="#" id="cv-os-abrir" style="color:var(--acc)">abrir OS</a></div>';
+      $('cv-os-abrir').onclick = function (e) { e.preventDefault(); abrirOS(r.os_numero); }; return; }
+    $('cv-conf').innerHTML = '<div class="cv-os"><div style="font-weight:700;width:100%">🧾 Gerar a OS deste comunicado (' + esc(r.placa) + ')</div>' +
+      '<div class="fg" style="margin:0"><label>Cliente da OS</label><select id="cv-os-cli"><option value="vendedor">Vendedor — ' + esc(r.vendedor_nome) + '</option>' +
+      '<option value="comprador">Comprador — ' + esc(r.comprador_nome) + '</option></select></div>' +
+      '<div class="fg" style="margin:0"><label>Valor cobrado (R$)</label><input id="cv-os-val" placeholder="0,00" style="width:120px"></div>' +
+      '<button class="btn-main" id="cv-os-bt" style="height:40px">Gerar OS</button><span id="cv-os-msg" style="font-size:12px"></span></div>';
+    $('cv-os-bt').onclick = function () {
+      var b = this; b.disabled = true; $('cv-os-msg').textContent = '⏳ gerando...';
+      api('/api/comunicado/' + id + '/gerar-os', 'POST', { cliente: $('cv-os-cli').value, valor: $('cv-os-val').value }).then(function (j) {
+        if (!j.ok) { b.disabled = false; $('cv-os-msg').textContent = '✗ ' + j.erro; return; }
+        lista(); quadroOS(id, { os_numero: j.numero });
+      }).catch(function () { b.disabled = false; $('cv-os-msg').textContent = '✗ erro'; });
+    };
   }
 
   function corSit(r) {
@@ -291,12 +320,14 @@
       if (r.protocolo) acoes.push('<a href="#" data-a="atu" data-id="' + r.id + '" title="Atualizar situação" style="color:var(--acc)">↻</a>');
       if (r.status === 'registrado') acoes.push('<a href="#" data-a="conf" data-id="' + r.id + '" style="color:var(--acc)">conferir/transmitir</a>');
       if (r.status === 'transmitido') acoes.push('<a href="/comunicado/' + r.id + '/comprovante.pdf" target="_blank" style="color:var(--acc)">comprovante</a>');
+      if (r.status === 'transmitido' && r.ambiente !== 'teste') acoes.push(r.os_numero ? '<a href="#" data-a="os" data-n="' + r.os_numero + '" style="color:var(--acc);font-weight:700">OS ' + r.os_numero + '</a>'
+        : '<a href="#" data-a="gos" data-id="' + r.id + '" style="color:var(--acc)">gerar OS</a>');
       if (r.status === 'transmitido' && r.situacao_cod !== 6) acoes.push('<a href="#" data-a="canc" data-id="' + r.id + '" style="color:var(--red)">cancelar</a>');
       return '<tr><td>' + d + (r.ambiente === 'homologacao' || r.ambiente === 'teste' ? ' <span title="teste" style="font-size:10px;color:var(--warn)">TESTE</span>' : '') + '</td>' +
         '<td style="font-family:var(--mono)">' + esc(r.placa) + '</td><td style="font-size:12px">' + esc(r.vendedor_nome) + ' → ' + esc(r.comprador_nome) + '</td>' +
         '<td style="font-family:var(--mono);font-size:12px">' + esc(r.protocolo || '') + '</td><td>' + corSit(r) +
         (r.erro ? '<div style="font-size:11px;color:var(--mut)">' + esc(r.erro).slice(0, 140) + '</div>' : '') + '</td>' +
-        '<td class="ll-quem">' + esc(r.usuario || '') + '</td><td>' + esc(r.custo || '') + '</td><td style="white-space:nowrap">' + acoes.join(' · ') + '</td></tr>';
+        '<td class="ll-quem">' + esc(r.usuario || '') + (r.transmitido_por && r.transmitido_por !== r.usuario ? '<div style="font-size:11px;color:var(--mut)">transmitiu: ' + esc(r.transmitido_por) + '</div>' : '') + '</td><td>' + esc(r.custo || '') + '</td><td style="white-space:nowrap">' + acoes.join(' · ') + '</td></tr>';
     }).join('');
   }
   function ligar(tb) {
@@ -306,6 +337,8 @@
         if (q === 'atu') { a.textContent = '…'; api('/api/comunicado/' + id).then(function () { lista(); if ($('cv-hist').children.length) historico(); }); }
         if (q === 'conf') { mostrarConferir(id); window.scrollTo({ top: $('cv-sec').offsetTop, behavior: 'smooth' }); }
         if (q === 'canc') cancelar(id);
+        if (q === 'os') abrirOS(Number(a.getAttribute('data-n')));
+        if (q === 'gos') api('/api/comunicado/' + id + '?atualizar=0').then(function (r) { quadroOS(id, r); window.scrollTo({ top: $('cv-conf').offsetTop - 80, behavior: 'smooth' }); });
       };
     });
   }
