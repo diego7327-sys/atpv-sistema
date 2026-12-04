@@ -243,6 +243,8 @@ def _endereco_atpv(linhas):
         if i >= 2 and (re.fullmatch(r"\d+[A-Z]?", w) or w.upper() in ("SN", "S/N", "S/Nº", "SN.")):
             if i > 0 and pal[i - 1].upper() in ("QD", "QUADRA", "LT", "LOTE", "Q", "L", "BL", "AP", "APTO", "CASA"):
                 continue
+            if i > 0 and pal[i - 1].upper().rstrip("-") in ("BR", "GO", "DF", "MG", "SP", "MT", "MS", "TO", "BA", "KM", "ROD", "RODOVIA"):
+                continue      # ROD BR 060 / GO 330 / KM 622: o número faz parte do nome da rodovia
             ant = pal[:i]
             if ant and ant[-1].upper().rstrip(".:") in ("N", "Nº", "NO", "NUM", "NUMERO", "NÚMERO"):
                 ant = ant[:-1]
