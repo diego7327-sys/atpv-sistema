@@ -24,6 +24,8 @@ Rotas:
   GET  /api/comunicado                        -> lista (?dia= | ?mes= | ?placa= ; sem filtro = hoje)
   GET  /comunicado/<id>/comprovante.pdf       -> comprovante (PDF da Carven, fica guardado)
   POST /api/comunicado/<id>/gerar-os {cliente: vendedor|comprador, valor} -> abre a OS do comunicado
+  POST /api/comunicado/<id>/atpv {pdf_b64}    -> guarda o PDF do ATPV-e junto do comunicado
+  GET  /comunicado/<id>/atpv.pdf              -> abre o ATPV-e guardado
 """
 import base64
 import json
@@ -72,6 +74,8 @@ CREATE INDEX IF NOT EXISTS comunicados_venda_placa_idx ON comunicados_venda (pla
 ALTER TABLE comunicados_venda ADD COLUMN IF NOT EXISTS transmitido_por TEXT DEFAULT '';
 ALTER TABLE comunicados_venda ADD COLUMN IF NOT EXISTS os_numero INTEGER;
 ALTER TABLE comunicados_venda ADD COLUMN IF NOT EXISTS extra TEXT DEFAULT '';
+ALTER TABLE comunicados_venda ADD COLUMN IF NOT EXISTS atpv_r2 TEXT DEFAULT '';
+ALTER TABLE comunicados_venda ADD COLUMN IF NOT EXISTS atpv_b64 TEXT DEFAULT '';
 """
 
 
@@ -453,10 +457,46 @@ def registrar(app, db, login_required):
             cur.execute("SELECT * FROM comunicados_venda WHERE id=%s", (id_,))
             return cur.fetchone()
 
+    def _pdf_b64(txt):
+        txt = _s(txt)
+        txt = txt.split(",", 1)[1] if txt.startswith("data:") else txt
+        try:
+            pdf = base64.b64decode(txt) if txt else b""
+        except Exception:
+            return None
+        return pdf if pdf.startswith(b"%PDF") and len(pdf) <= 8 * 1024 * 1024 else None
+
+    def _guardar_atpv(id_, placa, pdf):
+        chave = ""
+        if ARM and ARM.r2_ativo():
+            try:
+                chave = ARM.chave_nova(f"ATPV_{placa}_{id_}.pdf", pasta="comunicado")
+                ARM.r2_gravar(chave, pdf, "application/pdf")
+            except Exception:
+                chave = ""
+        _atualiza(id_, atpv_r2=chave, atpv_b64="" if chave else base64.b64encode(pdf).decode())
+
+    def _guardar_comprovante(r):
+        """Baixa o comprovante final da Carven e guarda (R2 ou banco). Devolve os bytes ou None."""
+        st, b = carven("GET", f"/api/comunicacao-venda/comprovante/{r['protocolo']}", binario=True, amb=_amb_da_linha(r))
+        if st != 200 or not isinstance(b, (bytes, bytearray)):
+            return None, b
+        pdf = bytes(b)
+        if r["status"] == "transmitido" and r["situacao_cod"] in (5, 8):  # guarda só o comprovante final
+            chave = ""
+            if ARM and ARM.r2_ativo():
+                try:
+                    chave = ARM.chave_nova(f"COMUNICADO_{r['placa']}_{r['id']}.pdf", pasta="comunicado")
+                    ARM.r2_gravar(chave, pdf, "application/pdf")
+                except Exception:
+                    chave = ""
+            _atualiza(r["id"], r2_chave=chave, comprovante_b64="" if chave else base64.b64encode(pdf).decode())
+        return pdf, None
+
     def _publico(r):
         return {k: r[k] for k in ("id", "ambiente", "placa", "vendedor_nome", "comprador_nome", "valor", "data_venda",
                                   "protocolo", "situacao_cod", "situacao", "status", "erro", "custo", "usuario",
-                                  "criado", "transmitido", "transmitido_por", "os_numero")}
+                                  "criado", "transmitido", "transmitido_por", "os_numero")} | {"tem_atpv": bool(r.get("atpv_r2") or r.get("atpv_b64"))}
 
     def _sincronizar(r):
         """Busca a situação na Carven e grava."""
@@ -618,6 +658,13 @@ def registrar(app, db, login_required):
             ex = {k: _s(ex.get(k))[:80] for k in ("marca_modelo", "chassi") if ex.get(k)}
             if ex:
                 cur.execute("UPDATE comunicados_venda SET extra=%s WHERE id=%s", (json.dumps(ex, ensure_ascii=False), id_))
+        if b.get("atpv_b64"):
+            pdf_atpv = _pdf_b64(b.get("atpv_b64"))
+            if pdf_atpv:
+                try:
+                    _guardar_atpv(id_, placa, pdf_atpv)
+                except Exception as e:
+                    print("comunicado: não guardou o ATPV", e)
         try:
             st, j = carven("POST", "/api/comunicacao-venda/inserir", payload, amb=amb)
         except CarvenErro as e:
@@ -660,7 +707,51 @@ def registrar(app, db, login_required):
             r = _sincronizar(_linha(id_))
         except Exception:
             r = _linha(id_)
+        try:
+            if not (r["r2_chave"] or r["comprovante_b64"]):
+                _guardar_comprovante(r)
+        except Exception as e:
+            print("comunicado: comprovante fica para depois", e)
         return jsonify(ok=True, **_publico(r))
+
+    @app.route("/api/comunicado/<int:id_>/atpv", methods=["POST"])
+    @login_required
+    def cv_anexar_atpv(id_):
+        if _sem_acesso():
+            return jsonify(ok=False, erro="sem acesso"), 403
+        r = _linha(id_)
+        if not r:
+            return jsonify(ok=False, erro="não encontrado"), 404
+        pdf = _pdf_b64((request.get_json(silent=True) or {}).get("pdf_b64"))
+        if not pdf:
+            return jsonify(ok=False, erro="Mande o PDF do ATPV-e."), 400
+        try:   # confere se o ATPV é da mesma placa
+            pl = re.sub(r"[^A-Z0-9]", "", (ler_atpv(pdf).get("placa") or "").upper())
+            if pl and pl != r["placa"]:
+                return jsonify(ok=False, erro=f"Esse ATPV-e é da placa {pl}, e o comunicado é da {r['placa']}."), 400
+        except Exception:
+            pass
+        _guardar_atpv(id_, r["placa"], pdf)
+        return jsonify(ok=True)
+
+    @app.route("/comunicado/<int:id_>/atpv.pdf", methods=["GET"])
+    @login_required
+    def cv_atpv_pdf(id_):
+        if _sem_acesso():
+            return Response("Sem acesso.", 403, mimetype="text/plain")
+        r = _linha(id_)
+        pdf = None
+        if r and r["atpv_r2"] and ARM:
+            try:
+                pdf = ARM.r2_ler(r["atpv_r2"])
+            except Exception:
+                pdf = None
+        if not pdf and r and r["atpv_b64"]:
+            pdf = base64.b64decode(r["atpv_b64"])
+        if not pdf:
+            return Response("ATPV-e não guardado neste comunicado.", 404, mimetype="text/plain; charset=utf-8")
+        return Response(pdf, mimetype="application/pdf",
+                        headers={"Content-Disposition": f'inline; filename="ATPV-e_{r["placa"]}.pdf"'})
 
     @app.route("/api/comunicado/<int:id_>/gerar-os", methods=["POST"])
     @login_required
@@ -784,7 +875,8 @@ def registrar(app, db, login_required):
             cond.append("placa LIKE %s"); par.append("%" + placa + "%")
         with db() as cur:
             cur.execute(f"""SELECT id, ambiente, placa, vendedor_nome, comprador_nome, valor, data_venda, protocolo,
-                            situacao_cod, situacao, status, erro, custo, usuario, criado, transmitido, transmitido_por, os_numero
+                            situacao_cod, situacao, status, erro, custo, usuario, criado, transmitido, transmitido_por, os_numero,
+                            (COALESCE(atpv_r2,'') <> '' OR COALESCE(atpv_b64,'') <> '') AS tem_atpv
                             FROM comunicados_venda WHERE {' AND '.join(cond)} ORDER BY id DESC LIMIT 500""", par)
             itens = [dict(r) for r in cur.fetchall()]
         conta = lambda i: bool(i["transmitido"]) and i["ambiente"] == "producao"   # cancelado depois de transmitir também foi cobrado
@@ -813,21 +905,10 @@ def registrar(app, db, login_required):
             pdf = base64.b64decode(r["comprovante_b64"])
         if not pdf:
             try:
-                st, b = carven("GET", f"/api/comunicacao-venda/comprovante/{r['protocolo']}", binario=True,
-                              amb=_amb_da_linha(r))
+                pdf, erro = _guardar_comprovante(r)
             except Exception as e:
                 return Response(f"A Carven não respondeu: {str(e)[:150]}", 502, mimetype="text/plain")
-            if st != 200 or not isinstance(b, (bytes, bytearray)):
-                return Response("Comprovante ainda não disponível: " + _msg(b), 409, mimetype="text/plain; charset=utf-8")
-            pdf = bytes(b)
-            if r["status"] == "transmitido" and r["situacao_cod"] in (5, 8):  # guarda só o comprovante final
-                chave = ""
-                if ARM and ARM.r2_ativo():
-                    try:
-                        chave = ARM.chave_nova(f"COMUNICADO_{r['placa']}_{id_}.pdf", pasta="comunicado")
-                        ARM.r2_gravar(chave, pdf, "application/pdf")
-                    except Exception:
-                        chave = ""
-                _atualiza(id_, r2_chave=chave, comprovante_b64="" if chave else base64.b64encode(pdf).decode())
+            if not pdf:
+                return Response("Comprovante ainda não disponível: " + _msg(erro), 409, mimetype="text/plain; charset=utf-8")
         return Response(pdf, mimetype="application/pdf",
                         headers={"Content-Disposition": f'inline; filename="comunicado_venda_{r["placa"]}.pdf"'})
