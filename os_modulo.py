@@ -3620,7 +3620,8 @@ def registrar(app, db, login_required):
         return cur.fetchone()['id']
 
     def _contato_placa(cur, veiculo_id, nome, tel, vinc):
-        """Guarda no cadastro da placa quem pediu (o último contato informado)."""
+        """Quem pediu fica SÓ na OS/atendimento — não vai mais para o cadastro da placa (pode não ter nada a ver com o próximo serviço)."""
+        return
         if not veiculo_id or not ((nome or '').strip() or (tel or '').strip()):
             return
         cur.execute("UPDATE veiculos SET contato_nome=%s, contato_tel=%s, contato_vinculo=%s WHERE id=%s",

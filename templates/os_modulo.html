@@ -928,7 +928,6 @@ function nvPreencher(pfx,lista,x){
   lista.forEach(function(c){ var el=osE(pfx+c[0]); if(!el) return;
     if(x[c[0]]!=null && x[c[0]]!=='') el.value=x[c[0]]; else if(el.tagName!=='SELECT') el.value=''; });
   OS.nova.ids[pfx]=x.id;
-  if(pfx==='nv-') osSolicDaPlaca(x);
   OS.nova['doc'+pfx]=(x.cpf_cnpj||'').replace(/\D/g,'');
   if(osE(pfx+'cep') && osE(pfx+'endereco') && !osE(pfx+'endereco').value.trim() && osE(pfx+'cep').value.replace(/\D/g,'').length===8){ OS.cepFeito=OS.cepFeito||{}; OS.cepFeito[pfx]=''; osCep(pfx); }
   nvSt(pfx,'✓ já cadastrado — dados carregados (pode corrigir aqui mesmo)','var(--acc)');
@@ -949,7 +948,7 @@ function nvVeiDigitou(){
     osApi('/api/os-veiculos?q='+encodeURIComponent(q)).then(function(l){
       var exato=l.filter(function(v){ return v.placa.replace('-','')===q; })[0];
       if(exato && q.length===7){ osE('nv-placa-drop').classList.remove('open'); nvEscolherVei(exato); return; }
-      nvDrop('nv-placa', l, function(v){ return '<div class="ac-nome">'+osEsc(v.placa)+' — '+osEsc(v.modelo||'')+'</div><div class="ac-meta">Renavam '+osEsc(v.renavam||'—')+' · '+osEsc(v.proprietario_nome||'sem proprietário')+((v.contato_nome||v.contato_tel)?' · 📞 '+osEsc(v.contato_nome||'')+(v.contato_vinculo?' ('+osEsc(v.contato_vinculo.toLowerCase())+')':'')+' '+osEsc(v.contato_tel||''):'')+'</div>'; }, nvEscolherVei);
+      nvDrop('nv-placa', l, function(v){ return '<div class="ac-nome">'+osEsc(v.placa)+' — '+osEsc(v.modelo||'')+'</div><div class="ac-meta">Renavam '+osEsc(v.renavam||'—')+' · '+osEsc(v.proprietario_nome||'sem proprietário')+'</div>'; }, nvEscolherVei);
       if(!l.length && q.length===7) nvSt('nv-','novo cadastro','var(--warn)');
     }).catch(osErr);
   });
@@ -3868,7 +3867,7 @@ function osVeiLista(){
     var h='';
     l.forEach(function(v){
       h+='<tr><td><b>'+osEsc(v.placa)+'</b></td><td class="os-small">'+osEsc(v.renavam||'')+'</td><td>'+osEsc(v.modelo||'')+'</td><td>'+osEsc([v.ano_fab,v.ano_mod].filter(Boolean).join('/')||v.ano||'')+'</td><td>'+osEsc(v.cor||'')+'</td>'+
-         '<td>'+osEsc(v.proprietario_nome||'')+(v.proprietario_cel?'<br><span class="os-small">'+osEsc(v.proprietario_cel)+'</span>':'')+((v.contato_nome||v.contato_tel)?'<br><span class="os-small" style="color:#9fd0ff">📞 '+osEsc(v.contato_nome||'')+(v.contato_vinculo?' ('+osEsc(v.contato_vinculo.toLowerCase())+')':'')+' '+osEsc(v.contato_tel||'')+'</span>':'')+'</td><td><button class="os-b" onclick="osVeiModal('+v.id+')">✎</button></td></tr>';
+         '<td>'+osEsc(v.proprietario_nome||'')+(v.proprietario_cel?'<br><span class="os-small">'+osEsc(v.proprietario_cel)+'</span>':'')+'</td><td><button class="os-b" onclick="osVeiModal('+v.id+')">✎</button></td></tr>';
     });
     osE('os-vei-tbody').innerHTML=h||'<tr><td colspan="7" class="os-vazio">Nenhum veículo.</td></tr>';
   }).catch(osErr);
@@ -3883,7 +3882,7 @@ function osVeiModal(id, sugestao){
       '<div class="g3"><div class="fg" style="grid-column:span 2"><label>Marca / Modelo</label><input id="ovm-modelo" value="'+osEsc(v.modelo||'')+'"></div>'+f('cor','Cor')+
         f('ano_fab','Ano fabricação')+f('ano_mod','Ano modelo')+f('combustivel','Combustível')+f('categoria','Categoria')+f('municipio','Município')+'</div>'+
       '<div class="fg"><label>Proprietário</label>'+osPickHtml('ovm-prop','cliente',v.proprietario_nome||'','Nome ou CPF/CNPJ do proprietário').replace('<button class="os-b" type="button"','<button class="os-b" type="button" style="display:none"')+'</div>'+
-      '<div class="sol-box" style="margin-bottom:10px"><div class="sol-tit">📞 Quem costuma pedir por esta placa (contato)</div><div class="g3">'+f('contato_nome','Nome')+f('contato_tel','Celular')+f('contato_vinculo','É o quê do dono? (filho, mãe, intermediário…)')+'</div></div>'+
+      '<div class="sol-box" style="margin-bottom:10px;display:none"><div class="sol-tit">📞 Quem costuma pedir por esta placa (contato)</div><div class="g3">'+f('contato_nome','Nome')+f('contato_tel','Celular')+f('contato_vinculo','É o quê do dono? (filho, mãe, intermediário…)')+'</div></div>'+
       '<div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn-sec" onclick="osFechar2()">Cancelar</button><button class="btn-main" onclick="osVeiSalvar('+(id||'null')+')">Salvar veículo</button></div>');
     if(v.proprietario_id) osE('ovm-prop').dataset.sel=v.proprietario_id;
     setTimeout(function(){ osE('ovm-placa').focus(); },50);
