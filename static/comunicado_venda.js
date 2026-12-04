@@ -291,20 +291,31 @@
     else alert('Abra a OS ' + n + ' em Ordens de Serviço.');
   }
   function quadroOS(id, r) {
-    if (r.os_numero) { $('cv-conf').innerHTML = '<div class="cv-os">🧾 OS <b>' + r.os_numero + '</b> já gerada · <a href="#" id="cv-os-abrir" style="color:var(--acc)">abrir OS</a></div>';
+    if (r.os_numero) { $('cv-conf').innerHTML = '<div class="cv-os">🧾 Comunicado na OS <b>' + r.os_numero + '</b> · <a href="#" id="cv-os-abrir" style="color:var(--acc)">abrir OS</a></div>';
       $('cv-os-abrir').onclick = function (e) { e.preventDefault(); abrirOS(r.os_numero); }; return; }
-    $('cv-conf').innerHTML = '<div class="cv-os"><div style="font-weight:700;width:100%">🧾 Gerar a OS deste comunicado (' + esc(r.placa) + ')</div>' +
-      '<div class="fg" style="margin:0"><label>Cliente da OS</label><select id="cv-os-cli"><option value="vendedor">Vendedor — ' + esc(r.vendedor_nome) + '</option>' +
-      '<option value="comprador">Comprador — ' + esc(r.comprador_nome) + '</option></select></div>' +
-      '<div class="fg" style="margin:0"><label>Valor cobrado (R$)</label><input id="cv-os-val" placeholder="0,00" style="width:120px"></div>' +
-      '<button class="btn-main" id="cv-os-bt" style="height:40px">Gerar OS</button><span id="cv-os-msg" style="font-size:12px"></span></div>';
-    $('cv-os-bt').onclick = function () {
-      var b = this; b.disabled = true; $('cv-os-msg').textContent = '⏳ gerando...';
-      api('/api/comunicado/' + id + '/gerar-os', 'POST', { cliente: $('cv-os-cli').value, valor: $('cv-os-val').value }).then(function (j) {
-        if (!j.ok) { b.disabled = false; $('cv-os-msg').textContent = '✗ ' + j.erro; return; }
-        lista(); quadroOS(id, { os_numero: j.numero });
-      }).catch(function () { b.disabled = false; $('cv-os-msg').textContent = '✗ erro'; });
-    };
+    api('/api/comunicado/' + id + '/os-existentes').then(function (ex) {
+      var lst = (ex && ex.lista) || [];
+      var opcoes = lst.map(function (o, i) {
+        return '<label style="display:block;padding:6px 8px;border:1px solid var(--bord,#333);border-radius:8px;margin-bottom:6px;cursor:pointer">' +
+          '<input type="radio" name="cv-os-dest" value="' + o.numero + '"' + (i === 0 ? ' checked' : '') + '> Incluir na <b>OS ' + o.numero + '</b> · ' +
+          esc(o.tipo || 'sem tipo') + ' · ' + esc(o.cliente) + ' · ' + esc(o.status) + ' · ' + esc(o.data) + '</label>';
+      }).join('');
+      $('cv-conf').innerHTML = '<div class="cv-os" style="display:block"><div style="font-weight:700;margin-bottom:8px">🧾 OS do comunicado (' + esc(r.placa) + ')</div>' +
+        (lst.length ? '<div style="font-size:12.5px;color:var(--warn);margin-bottom:6px">Essa placa já tem OS cadastrada — escolha onde incluir o comunicado:</div>' + opcoes : '') +
+        '<label style="display:block;padding:6px 8px;border:1px solid var(--bord,#333);border-radius:8px;margin-bottom:10px;cursor:pointer">' +
+        '<input type="radio" name="cv-os-dest" value=""' + (lst.length ? '' : ' checked') + '> Criar <b>OS nova</b> para o ' +
+        '<select id="cv-os-cli"><option value="vendedor">vendedor — ' + esc(r.vendedor_nome) + '</option><option value="comprador">comprador — ' + esc(r.comprador_nome) + '</option></select></label>' +
+        '<div style="display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap"><div class="fg" style="margin:0"><label>Valor cobrado pelo comunicado (R$)</label><input id="cv-os-val" placeholder="0,00" style="width:120px"></div>' +
+        '<button class="btn-main" id="cv-os-bt" style="height:40px">Confirmar</button><span id="cv-os-msg" style="font-size:12px"></span></div></div>';
+      $('cv-os-bt').onclick = function () {
+        var b = this, sel = document.querySelector('input[name="cv-os-dest"]:checked'), dest = sel ? sel.value : '';
+        b.disabled = true; $('cv-os-msg').textContent = '⏳ ' + (dest ? 'incluindo na OS ' + dest : 'gerando OS') + '...';
+        api('/api/comunicado/' + id + '/gerar-os', 'POST', { cliente: $('cv-os-cli').value, valor: $('cv-os-val').value, os_numero: dest }).then(function (j) {
+          if (!j.ok) { b.disabled = false; $('cv-os-msg').textContent = '✗ ' + j.erro; return; }
+          lista(); quadroOS(id, { os_numero: j.numero });
+        }).catch(function () { b.disabled = false; $('cv-os-msg').textContent = '✗ erro'; });
+      };
+    });
   }
 
   function corSit(r) {
