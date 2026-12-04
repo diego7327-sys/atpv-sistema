@@ -2968,6 +2968,33 @@ def registrar(app, db, login_required):
                 return jsonify({"erro": str(e)}), 400
         return jsonify({"ok": True, "status": st, "id": rid})
 
+    @app.route("/api/os-recebimentos/periodo", methods=["GET"])
+    @equipe
+    def os_receb_periodo():
+        """Relatório de funcionários: todos os recebimentos informados no período (com quem informou e se já deu baixa)."""
+        if not _admin():
+            return jsonify({"erro": "Só o administrador vê o relatório de funcionários."}), 403
+        hoje = _agora().date()
+        try:
+            de = datetime.strptime((request.args.get("de") or hoje.isoformat())[:10], "%Y-%m-%d").date()
+            ate = datetime.strptime((request.args.get("ate") or de.isoformat())[:10], "%Y-%m-%d").date()
+        except ValueError:
+            return jsonify({"erro": "Data inválida"}), 400
+        with db() as cur:
+            cur.execute("""SELECT r.id, r.quando, r.valor, r.status, r.user_nome, r.baixa_por, r.baixa_em, r.obs,
+                                  o.numero, o.pedido_por, f.nome AS forma, c.nome AS conta, cl.nome AS cliente_nome, v.placa
+                           FROM os_recebimentos r
+                           JOIN ordens_servico o ON o.id = r.os_id
+                           LEFT JOIN formas_pgto f ON f.id = r.forma_pgto_id
+                           LEFT JOIN contas c ON c.id = r.conta_id
+                           LEFT JOIN clientes cl ON cl.id = o.cliente_id
+                           LEFT JOIN veiculos v ON v.id = o.veiculo_id
+                           WHERE r.quando >= %s AND r.quando < %s AND o.excluida_em IS NULL
+                           ORDER BY r.quando""",
+                        (datetime.combine(de, datetime.min.time(), BRT), datetime.combine(ate + timedelta(days=1), datetime.min.time(), BRT)))
+            out = [dict(x, valor=_f(x['valor']), quando=_dt(x['quando']), baixa_em=_dt(x['baixa_em'])) for x in cur.fetchall()]
+        return jsonify({"de": de.isoformat(), "ate": ate.isoformat(), "itens": out})
+
     @app.route("/api/os-recebimentos/pendentes", methods=["GET"])
     @equipe
     def os_receb_pendentes():
