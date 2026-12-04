@@ -115,7 +115,7 @@
     return true;
   }
 
-  var IBGE = { c: null, v: null }, VFIX = false, CFB = null, EXTRA = {};
+  var IBGE = { c: null, v: null }, VFIX = false, CFB = null, EXTRA = {}, ATPV = null;
   function lerAtpv(arq) {
     if (!/\.pdf$/i.test(arq.name) && arq.type !== 'application/pdf') { msg('Escolha o PDF do ATPV-e.', 'erro'); return; }
     $('cv-puxou').textContent = '⏳ lendo o ATPV-e...';
@@ -137,6 +137,7 @@
         $('cv-data').value = ''; avisos.push('digite a <b>data da venda</b>');
         CFB = (d.comprador_cidade && d.comprador_cidade.ibge) ? d.comprador_cidade : null;
         EXTRA = { marca_modelo: d.marca_modelo || '', chassi: d.chassi || '' };
+        ATPV = { placa: d.placa || '', b64: fr.result };   // o PDF vai junto ao registrar e fica guardado com o comunicado
         var vc = d.venda_cidade || {};
         if (vc.ibge) { VFIX = true; IBGE.v = vc.ibge; $('cv-vcid').value = vc.nome; }
         else { VFIX = false; IBGE.v = null; $('cv-vcid').value = ''; }
@@ -243,6 +244,7 @@
     if (!$('cv-data').value) { msg('Digite a <b>data da venda</b>.', 'erro'); $('cv-data').focus(); return; }
     b.disabled = true; msg('⏳ Registrando na Carven' + (emTeste() ? ' (TESTE)' : '') + '...'); $('cv-conf').innerHTML = '';
     var corpo = dados(); if (emTeste()) corpo.teste = true;
+    if (ATPV && ATPV.placa === $('cv-placa').value) corpo.atpv_b64 = ATPV.b64;
     api('/api/comunicado', 'POST', corpo).then(function (j) {
       b.disabled = false; lista();
       if (!j.ok) { msg('✗ ' + esc(j.erro), 'erro'); return; }
@@ -320,6 +322,8 @@
       if (r.protocolo) acoes.push('<a href="#" data-a="atu" data-id="' + r.id + '" title="Atualizar situação" style="color:var(--acc)">↻</a>');
       if (r.status === 'registrado') acoes.push('<a href="#" data-a="conf" data-id="' + r.id + '" style="color:var(--acc)">conferir/transmitir</a>');
       if (r.status === 'transmitido') acoes.push('<a href="/comunicado/' + r.id + '/comprovante.pdf" target="_blank" style="color:var(--acc)">comprovante</a>');
+      if (r.protocolo) acoes.push(r.tem_atpv ? '<a href="/comunicado/' + r.id + '/atpv.pdf" target="_blank" style="color:var(--acc)">ATPV</a>'
+        : '<a href="#" data-a="anx" data-id="' + r.id + '" style="color:var(--warn)">anexar ATPV</a>');
       if (r.status === 'transmitido' && r.ambiente !== 'teste') acoes.push(r.os_numero ? '<a href="#" data-a="os" data-n="' + r.os_numero + '" style="color:var(--acc);font-weight:700">OS ' + r.os_numero + '</a>'
         : '<a href="#" data-a="gos" data-id="' + r.id + '" style="color:var(--acc)">gerar OS</a>');
       if (r.status === 'transmitido' && r.situacao_cod !== 6) acoes.push('<a href="#" data-a="canc" data-id="' + r.id + '" style="color:var(--red)">cancelar</a>');
@@ -338,9 +342,24 @@
         if (q === 'conf') { mostrarConferir(id); window.scrollTo({ top: $('cv-sec').offsetTop, behavior: 'smooth' }); }
         if (q === 'canc') cancelar(id);
         if (q === 'os') abrirOS(Number(a.getAttribute('data-n')));
+        if (q === 'anx') anexarAtpv(id);
         if (q === 'gos') api('/api/comunicado/' + id + '?atualizar=0').then(function (r) { quadroOS(id, r); window.scrollTo({ top: $('cv-conf').offsetTop - 80, behavior: 'smooth' }); });
       };
     });
+  }
+  function anexarAtpv(id) {
+    var inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'application/pdf,.pdf';
+    inp.onchange = function () {
+      var f = inp.files && inp.files[0]; if (!f) return;
+      var fr = new FileReader();
+      fr.onload = function () {
+        api('/api/comunicado/' + id + '/atpv', 'POST', { pdf_b64: fr.result }).then(function (j) {
+          if (!j.ok) alert('Não anexou: ' + j.erro); lista(); if ($('cv-hist').children.length) historico();
+        });
+      };
+      fr.readAsDataURL(f);
+    };
+    inp.click();
   }
   function cancelar(id) {
     api('/api/comunicado/' + id + '/motivos').then(function (j) {
