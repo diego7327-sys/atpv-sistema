@@ -42,8 +42,8 @@ HOMOLOG = "https://homologacao.carven.com.br"
 HML_TESTE = "https://hml.carven.com.br"
 CUSTO = 20.00
 
-SITUACOES = {1: "Cadastrada", 2: "Comunicada", 3: "Certidão gerada", 4: "Cancelada", 5: "Comunicação com ERRO",
-             6: "Excluída sem enviar", 7: "Bloqueada", 8: "Não desbloqueada"}
+SITUACOES = {1: "Cadastrada", 2: "Excluída sem enviar", 3: "Bloqueada", 4: "Não desbloqueada", 5: "Comunicada",
+             6: "Cancelada", 7: "Comunicação com ERRO", 8: "Certidão gerada"}   # manual de integração 1.09, anexo V
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS comunicados_venda (
@@ -466,9 +466,9 @@ def registrar(app, db, login_required):
             ue = j.get("ultimo_erro") or {}
             erro = _s(ue.get("descricacao") or ue.get("descricao")) if isinstance(ue, dict) else ""
             campos = {"situacao_cod": cod, "situacao": nome or SITUACOES.get(cod, "")}
-            if cod == 5 or (erro and cod in (1, 7, 8)):
+            if cod == 7 or (erro and cod in (1, 3, 4)):
                 campos["erro"] = erro[:400]
-            if cod == 4:
+            if cod == 6:
                 campos["status"] = "cancelado"
             _atualiza(r["id"], **campos)
             return _linha(r["id"])
@@ -623,7 +623,7 @@ def registrar(app, db, login_required):
             _atualiza(id_, status="erro", erro=_msg(j))
             return jsonify(ok=False, id=id_, erro=_msg(j)), 200
         alerta = _s(j.get("status")).lower() == "alerta"
-        _atualiza(id_, protocolo=prot, status="registrado", situacao_cod=7 if alerta else 1,
+        _atualiza(id_, protocolo=prot, status="registrado", situacao_cod=3 if alerta else 1,
                   situacao="Bloqueada (limite do comprador)" if alerta else "Cadastrada",
                   erro=_msg(j) if alerta else "")
         return jsonify(ok=True, id=id_, protocolo=prot, alerta=_msg(j) if alerta else "")
@@ -701,7 +701,7 @@ def registrar(app, db, login_required):
                        {"id_motivo_cancelamento": mot}, amb=_amb_da_linha(r))
         if st != 200:
             return jsonify(ok=False, erro=_msg(j)), 200
-        _atualiza(id_, status="cancelado", situacao_cod=4, situacao="Cancelada")
+        _atualiza(id_, status="cancelado", situacao_cod=6, situacao="Cancelada")
         try:
             r = _sincronizar(_linha(id_))
         except Exception:
@@ -764,7 +764,7 @@ def registrar(app, db, login_required):
             if st != 200 or not isinstance(b, (bytes, bytearray)):
                 return Response("Comprovante ainda não disponível: " + _msg(b), 409, mimetype="text/plain; charset=utf-8")
             pdf = bytes(b)
-            if r["status"] == "transmitido" and r["situacao_cod"] in (2, 3):  # guarda só o comprovante final
+            if r["status"] == "transmitido" and r["situacao_cod"] in (5, 8):  # guarda só o comprovante final
                 chave = ""
                 if ARM and ARM.r2_ativo():
                     try:
