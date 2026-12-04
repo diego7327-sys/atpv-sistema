@@ -165,14 +165,14 @@ FERRAMENTAS = [
      "description": "Tabela de serviços do escritório (id, nome, valor padrão, tipo de processo). Use ANTES de preparar uma OS para achar o servico_id certo.",
      "input_schema": {"type": "object", "properties": {}}},
     {"name": "preparar_os",
-     "description": "PREPARA (não cria) uma Ordem de Serviço ou orçamento para a pessoa conferir e clicar em Confirmar. "
+     "description": "PREPARA (não cria) uma Ordem de Serviço (= OS = O.S. = ordem de serviço) ou orçamento para a pessoa conferir e clicar em Confirmar. "
                     "Antes, busque o cliente (buscar_cliente) e os serviços (listar_servicos). "
                     "Cliente: passe cliente_id se já existe; se for novo, passe o CPF (o sistema puxa o nome na Receita) ou o nome completo, e o celular se tiver. "
                     "Placa nova: o sistema puxa chassi, modelo, cor e ano sozinho; se veio documento do veículo anexado, passe TODOS os dados dele (renavam, chassi, modelo, cor, anos, combustível, categoria, município). "
                     "Itens: use servico_id da tabela; valor só se for diferente do padrão; item fora da tabela precisa de descricao, valor e tipo ('taxa' = repasse a terceiro, 'hon' = honorário). "
                     "Nunca invente CPF, placa ou valor — pergunte o que faltar.",
      "input_schema": {"type": "object", "properties": {
-         "tipo": {"type": "string", "enum": ["os", "orcamento"]},
+         "tipo": {"type": "string", "enum": ["os", "orcamento"], "description": "'os' = Ordem de Serviço (OS, O.S., ordem de serviço — tudo a mesma coisa); 'orcamento' só quando pedirem orçamento."},
          "cliente_id": {"type": "integer"},
          "cliente_nome": {"type": "string"}, "cliente_cpf": {"type": "string"}, "cliente_cel": {"type": "string"},
          "cliente_email": {"type": "string"}, "cliente_endereco": {"type": "string", "description": "rua/avenida, quadra, lote"},
@@ -963,6 +963,9 @@ def registrar(app, db, login_required):
                 "- Serviço de recurso de multa, defesa prévia, JARI, CETRAN, suspensão ou cassação de CNH, processo judicial: use preparar_processo "
                 "(cria o processo no módulo Recursos E a OS junto). Pergunte o valor, se não disserem; a data do lembrete NÃO precisa perguntar — se não disserem, o sistema põe 3 dias para frente; "
                 "nº do processo, protocolo, AITs e prazos são opcionais. Se a OS já existe (ex.: criada antes), use os_vincular com o número dela.\n"
+                "- 'OS', 'O.S.', 'ordem de serviço', 'ordem de servico', 'ordem', 'abrir serviço' e 'lançar serviço' são a MESMA coisa: Ordem de Serviço. "
+                "Pedido para criar/abrir/fazer/lançar qualquer um deles = preparar_os com tipo 'os' (só use tipo 'orcamento' se pedirem orçamento). "
+                "Não pergunte se é OS ou ordem de serviço, e não confunda com orçamento.\n"
                 "- Você pode PREPARAR uma OS ou orçamento novo para os outros serviços (ferramenta preparar_os). Quem cria de verdade é a pessoa, clicando em Confirmar no cartão. "
                 "Nunca diga que a OS foi criada — diga que está pronta para conferir. Para preparar: 1) busque o cliente pelo CPF ou nome; "
                 "2) veja a tabela de serviços; 3) se faltar algo essencial (CPF ou nome do cliente novo, qual serviço), PERGUNTE antes — no máximo 2 perguntas curtas por vez. "
