@@ -1664,6 +1664,8 @@ def registrar(app, db, login_required):
             cond.append("o.excluida_em IS NULL")
         if status == 'abertas':
             cond.append("o.status IN ('andamento','detran','disponivel')")
+        elif status == 'so_os':   # só OS de verdade: orçamento não conta
+            cond.append("o.status <> 'orcamento'")
         elif status:
             cond.append("o.status = %s"); params.append(status)
         if a.get("tipo_id"):
@@ -1707,13 +1709,14 @@ def registrar(app, db, login_required):
             itens = [_os_saida(r) for r in cur.fetchall()]
         if a.get("devedor") == "1":
             itens = [x for x in itens if x['devedor'] > 0.004]
-        soma = {k: round(sum(x[k] for x in itens), 2) for k in ('total', 'pago', 'devedor', 'custo', 'honorario', 'lucro')}
+        so_os = [x for x in itens if x.get('status') != 'orcamento']   # orçamento não é serviço garantido: fica fora das somas
+        soma = {k: round(sum(x[k] for x in so_os), 2) for k in ('total', 'pago', 'devedor', 'custo', 'honorario', 'lucro')}
         if not _perms()['ver_lucro']:
             for x in itens:
                 _sem_lucro_os(x)
             for k in ('custo', 'lucro'):
                 soma.pop(k, None)
-        return jsonify({"itens": itens, "total": len(itens), "soma": soma})
+        return jsonify({"itens": itens, "total": len(itens), "orcamentos": len(itens) - len(so_os), "soma": soma})
 
     @app.route("/api/os/painel", methods=["GET"])
     @equipe
@@ -1739,7 +1742,7 @@ def registrar(app, db, login_required):
                            FROM ordens_servico o WHERE o.excluida_em IS NULL AND o.status <> 'orcamento'""")
             oc = cur.fetchone()
             abertas = {"hoje": sum(x['os'] for x in hj), "orcamentos_hoje": sum(x['orc'] for x in hj),
-                       "ontem": oc['ontem'], "mes": oc['mes'], "por_usuario": [x for x in hj if x['os'] or x['orc']]}
+                       "ontem": oc['ontem'], "mes": oc['mes'], "por_usuario": [x for x in hj if x['os']]}
             pf_sql, pf_args = _pend_filtro(cur)
             cur.execute("""SELECT p.id, p.limite, p.lancado, p.descricao, p.responsavel, p.user_nome,
                                   t.nome AS tipo, o.numero, c.nome AS cliente_nome, v.placa
