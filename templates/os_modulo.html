@@ -330,6 +330,7 @@ input[type=date].os-dt,.fg input[type=date]{color-scheme:dark}
   <div id="osv-nova" style="display:none"></div>
 
   <!-- CLIENTES -->
+  <style>#osv-clientes.so-ficha>.fb-title,#osv-clientes.so-ficha>.fg,#osv-clientes.so-ficha>.table-wrap{display:none}</style>
   <div id="osv-clientes" style="display:none">
     <div class="fb-title">👤 Clientes <button class="os-b pri" style="float:right" onclick="osCliModal()">+ Novo cliente</button></div>
     <div class="fg"><label>Buscar</label><input id="os-cli-q" placeholder="Nome, CPF/CNPJ ou celular" oninput="osDeb('cli',osCliLista)"></div>
@@ -703,6 +704,7 @@ function osCarregarCad(forcar){
 function osVL(){ return !!(OS.perm&&OS.perm.ver_lucro); }
 function osPT(){ return !!(OS.perm&&OS.perm.ver_pend_todos); }
 function osBX(){ return !!(OS.perm&&OS.perm.dar_baixa); }
+document.addEventListener('click',function(e){ if(e.target.closest && e.target.closest('#os-sub') && typeof OS!=='undefined') OS.soFicha=false; },true);
 function osEntrar(){
   osApi('/api/os/minhas-permissoes').then(function(p){ OS.perm=p; }).catch(function(){ OS.perm={}; });
   osApi('/api/me').then(function(d){
@@ -716,12 +718,13 @@ function osVer(v){
   OS.vista=v;
   document.querySelectorAll('#os-sub button').forEach(function(b){ b.classList.toggle('on', b.getAttribute('data-v')===v); });
   ['lista','os','nova','clientes','veiculos','servicos','fin','sim'].forEach(function(k){ osE('osv-'+k).style.display = k===v?'':'none'; });
+  var soF=!!OS.soFicha; osE('osv-clientes').classList.toggle('so-ficha', v==='clientes' && !!soF);   // vindo dos Relatórios: só a ficha do parceiro
   if(v==='nova'){ window.scrollTo({top:0}); return; }
   if(v==='lista'){
     var f=osE('os-ftp'), atual=f.value;
     f.innerHTML='<option value="">Todos</option>'+osTiposOpts(atual)+'<option value="sem"'+(atual==='sem'?' selected':'')+'>(sem tipo)</option>';
     osPainel(); osLista(); }
-  if(v==='clientes') osCliLista();
+  if(v==='clientes' && !soF) osCliLista();
   if(v==='veiculos') osVeiLista();
   if(v==='servicos') osSvLista();
   if(v==='fin') osFinAba(OS.finAba||'extrato');

@@ -1425,7 +1425,7 @@ function modulo(m){
   if(m==='recursos')   carregarRecursos();
   if(m==='agenda')     agCarregar();
   if(m==='os')         osEntrar();
-  if(m!=='os' && typeof OS!=='undefined') OS.voltaRel=null;
+  if(m!=='os' && typeof OS!=='undefined'){ OS.voltaRel=null; OS.soFicha=false; }
   if(m==='relatorios'){ carregarRelatorio(); relTab(relTabAtual||'atendimentos'); }
 }
 
@@ -2309,7 +2309,7 @@ function relIrOS(n){ if(typeof osAbrir!=='function') return; OS.voltaProx={v:'re
 function relAbrirParceiro(id){
   if(typeof osCliFicha!=='function') return;
   OS.voltaRel={y:window.scrollY}; var de=document.getElementById('rel-de').value, ate=document.getElementById('rel-ate').value;
-  modulo('os'); osVer('clientes'); osCliFicha(id);
+  modulo('os'); OS.soFicha=true; osVer('clientes'); osCliFicha(id);
   var t=setInterval(function(){ var a=document.getElementById('ocr-de'); if(a){ clearInterval(t); a.value=de; document.getElementById('ocr-ate').value=ate; } },150);
   setTimeout(function(){ clearInterval(t); },6000);
 }
