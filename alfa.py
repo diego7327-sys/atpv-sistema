@@ -184,7 +184,8 @@ FERRAMENTAS = [
              "qtd": {"type": "number"}, "tipo": {"type": "string", "enum": ["taxa", "hon"]}}}},
          "honorario": {"type": "number", "description": "honorário do despachante (R$), se houver"},
          "obs": {"type": "string", "description": "observação interna"},
-         "forcar_os": {"type": "boolean", "description": "só true se a pessoa confirmar que NÃO é processo de recurso/defesa"}},
+         "forcar_os": {"type": "boolean", "description": "só true se a pessoa confirmar que NÃO é processo de recurso/defesa"},
+         "cortesia": {"type": "boolean", "description": "true se for CORTESIA (sem cobrar honorário). Taxas/repasses informados continuam valendo."}},
          "required": ["tipo"]}},
     {"name": "preparar_processo",
      "description": "PREPARA (não cria) um PROCESSO no módulo Recursos de Multa e Suspensão de CNH — recurso, defesa prévia, JARI, CETRAN, "
@@ -481,14 +482,20 @@ def registrar(app, db, login_required):
                 if not sv:
                     return {"erro": "Serviço id %s não existe na tabela. Use listar_servicos." % sid}
                 valor = _num(it.get('valor'))
+                cort_item = a.get('cortesia') and (sv.get('natureza') or 'honorario') != 'repasse'
+                if cort_item:
+                    valor = 0.0
                 if valor is None and not (sv.get('valor_padrao') or 0):
-                    return {"erro": "O serviço %s não tem valor fixo (depende de cada cliente). Pergunte quanto vai cobrar." % sv['nome']}
+                    return {"erro": "O serviço %s não tem valor fixo (depende de cada cliente). Pergunte quanto vai cobrar (ou se é cortesia)." % sv['nome']}
                 valor = sv.get('valor_padrao') if valor is None else valor
                 x = {"servico_id": sv['id'], "descricao": sv['nome'], "valor": _br(valor), "qtd": _br(qtd)}
                 desc = sv['nome']
             else:
                 desc = (it.get('descricao') or '').strip().upper()
                 valor = _num(it.get('valor'))
+                if a.get('cortesia') and it.get('tipo') != 'taxa':
+                    valor = 0.0
+                    it['tipo'] = 'hon'
                 if not desc or valor is None:
                     return {"erro": "Item fora da tabela precisa de descrição e valor."}
                 tp = it.get('tipo') if it.get('tipo') in ('taxa', 'hon') else None
@@ -499,7 +506,7 @@ def registrar(app, db, login_required):
                 return {"erro": "Valor inválido no item %s." % desc}
             itens.append(x); total += valor * qtd
             linhas.append({"item": desc, "qtd": qtd, "valor": round(valor, 2), "subtotal": round(valor * qtd, 2)})
-        hon = _num(a.get('honorario')) or 0
+        hon = 0 if a.get('cortesia') else (_num(a.get('honorario')) or 0)
         if hon < 0:
             return {"erro": "Honorário inválido."}
         total += hon
@@ -510,7 +517,7 @@ def registrar(app, db, login_required):
         dados = {"tipo": tipo, "cliente_id": (cli or {}).get('id'), "novo_cliente": novo_cli,
                  "veiculo_id": (vei or {}).get('id'), "novo_veiculo": novo_vei,
                  "completar_veiculo": (completar if placa else {}), "proprietario_anterior": prop_ant,
-                 "completar_cliente": completar_cli,
+                 "completar_cliente": completar_cli, "cortesia": bool(a.get('cortesia')),
                  "itens": itens, "honorario": _br(hon), "obs": (a.get('obs') or '').strip()}
         resumo = {"tipo": "Orçamento" if tipo == 'orcamento' else "Ordem de Serviço",
                   "cliente": (cli or novo_cli or {}).get('nome'),
@@ -526,6 +533,7 @@ def registrar(app, db, login_required):
                                                          'nascimento' if (novo_cli or completar_cli or {}).get('nasc') else '',
                                                          'RG' if (novo_cli or completar_cli or {}).get('rg') else '',
                                                          'CNH' if (novo_cli or completar_cli or {}).get('cnh') else '') if k),
+                  "cortesia": bool(a.get('cortesia')),
                   "proprietario_anterior": prop_ant, "renavam": (vei or novo_vei or {}).get('renavam') or (completar if placa else {}).get('renavam') or '',
                   "itens": linhas, "honorario": round(hon, 2), "total": round(total, 2), "obs": dados['obs']}
         pid = uuid.uuid4().hex[:16]
@@ -917,6 +925,8 @@ def registrar(app, db, login_required):
                 "- No módulo Recursos, 'os_bitdesp_antiga' é a OS do sistema ANTIGO (BitDesp): ela NÃO existe aqui. Escreva sempre 'BitDesp 32035' (nunca 'OS 32035'), "
                 "não tente abrir nem anotar nela; mexa no PROCESSO com remarcar_processo. Só é OS deste sistema o campo os_numero.\n"
                 "- Protocolo / nº do processo de um processo de recurso → remarcar_processo com 'protocolo' (e/ou 'numero_processo'), sem mudar a data se não pediram.\n"
+                "- CORTESIA: se disserem 'cortesia', 'sem cobrar', 'de graça', use cortesia=true (honorário R$ 0; taxas informadas continuam). "
+                "Serviço com valor R$ 0 na tabela depende de cada cliente: pergunte o valor ou se é cortesia.\n"
                 "- ANEXOS: a pessoa pode mandar PDF ou foto: tela 'DADOS DO VEÍCULO' do DETRAN, CRLV-e (Certificado de Registro e Licenciamento - Digital), "
                 "ATPV-e (Autorização para Transferência de Propriedade de Veículo - Digital), CRV, CNH, documento. Leia com atenção e use os dados.\n"
                 "- ATPV-e / ATPV / CRV preenchido: já traz VENDEDOR e COMPRADOR — NÃO pergunte se muda de nome. O cliente da OS é o COMPRADOR "
@@ -1235,6 +1245,14 @@ def registrar(app, db, login_required):
             numero = j['numero']
             if d.get('proprietario_anterior'):
                 _interno('PUT', '/api/os/%s' % numero, corpo={"proprietario_anterior": d['proprietario_anterior']})
+            if d.get('cortesia') and d['tipo'] == 'os':
+                st2, x = _interno('GET', '/api/os/%s' % numero)
+                tot = float(((x or {}).get('os') or {}).get('total') or 0) if st2 == 200 else 1
+                if tot <= 0.004:      # cortesia sem nenhuma taxa: já fica concluída, sem cobrança
+                    _interno('POST', '/api/os/%s/status' % numero, corpo={"status": "concluida", "hon_zero_motivo": "CORTESIA"})
+                else:                 # tem taxa a receber: fica em andamento, honorário zero marcado como cortesia
+                    with db(commit=True) as cur:
+                        cur.execute("UPDATE ordens_servico SET hon_zero_motivo='CORTESIA' WHERE numero=%s", (numero,))
         except Exception as e:
             with db(commit=True) as cur:
                 cur.execute("UPDATE alfa_propostas SET status='pendente', resultado=%s, dados=%s WHERE id=%s",
