@@ -309,6 +309,18 @@ def registrar(app, db, login_required):
         ok = bool(os.environ.get("CARVEN_CLIENT_ID", "").strip() and os.environ.get("CARVEN_CLIENT_SECRET", "").strip())
         return jsonify(ok=True, ambiente=_ambiente(), configurado=ok, custo=CUSTO)
 
+    @app.route("/api/comunicado/testar-login", methods=["GET"])
+    @login_required
+    def cv_testar_login():
+        """Só o admin: confere se as chaves da Carven entram (não cadastra nem transmite nada)."""
+        if session.get("perfil") != "admin":
+            return jsonify(ok=False, erro="só admin"), 403
+        try:
+            _login(forcar=True)
+            return jsonify(ok=True, ambiente=_ambiente(), msg="Login na Carven OK")
+        except Exception as e:
+            return jsonify(ok=False, ambiente=_ambiente(), erro=str(e)[:300])
+
     @app.route("/api/comunicado/cidade/<cep>", methods=["GET"])
     @login_required
     def cv_cidade(cep):
