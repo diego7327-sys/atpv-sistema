@@ -289,6 +289,7 @@ input[type=date].os-dt,.fg input[type=date]{color-scheme:dark}
   <div id="osv-lista">
     <div class="fb-title" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">📋 Ordens de Serviço
       <span style="display:flex;gap:6px;flex-wrap:wrap">
+        <button class="os-b" id="os-btn-orcext" style="display:none" onclick="osOrcExtrato()">📊 Extrato de orçamentos</button>
         <button class="os-b" onclick="osAvulsoModal()">⚡ Atendimento avulso</button>
         <button class="os-b" onclick="osNovaParc()">💳 Parcelamento no cartão</button>
         <button class="os-b" onclick="osNova('os')">+ OS direta</button>
@@ -302,7 +303,7 @@ input[type=date].os-dt,.fg input[type=date]{color-scheme:dark}
         <input id="os-q" placeholder="Nº da OS, cliente, CPF/CNPJ, placa, renavam, chassi, protocolo" onkeydown="if(event.key==='Enter')osLista()"></div>
       <div class="fg"><label>Situação</label>
         <select id="os-fst" onchange="osLista()">
-          <option value="">Todas</option><option value="abertas">Abertas (andamento/Detran/disponível)</option>
+          <option value="">Todas</option><option value="so_os">Só OS (sem orçamentos)</option><option value="abertas">Abertas (andamento/Detran/disponível)</option>
           <option value="orcamento">Orçamento</option><option value="andamento">Em andamento</option>
           <option value="detran">No Detran</option><option value="disponivel">Disponível p/ entrega</option>
           <option value="entregue">Entregue</option><option value="concluida">Concluída</option>
@@ -732,16 +733,62 @@ function osVer(v){
 }
 
 // ── painel (cards + pendências vencendo) ──
-function osFiltroHoje(){ var h=osHoje(); osE('os-de').value=h; osE('os-ate').value=h; osE('os-fst').value=''; osLista(); osE('os-tbody').scrollIntoView({behavior:'smooth'}); }
+// ── EXTRATO DE ORÇAMENTOS: quais viraram OS e quais não (pela data em que o orçamento foi feito) ──
+function osOrcExtrato(){
+  var h=osHoje();
+  osModal('📊 Extrato de orçamentos',
+    '<div class="os-linha" style="align-items:flex-end;flex-wrap:wrap">'+
+    '<div class="fg"><label>Orçamentos feitos de</label><input type="date" id="oex-de" value="'+h.slice(0,8)+'01"></div>'+
+    '<div class="fg"><label>Até</label><input type="date" id="oex-ate" value="'+h+'"></div>'+
+    '<div class="fg"><label>Mostrar</label><select id="oex-f" onchange="osOrcExtRender()"><option value="">Todos</option><option value="sim">Viraram OS</option><option value="nao">Não viraram</option></select></div>'+
+    '<div class="fg" style="flex:0 0 auto"><button class="os-b pri" onclick="osOrcExtBuscar()">🔍 Buscar</button></div>'+
+    '<div class="fg" style="flex:0 0 auto"><button class="os-b" onclick="osOrcExtImprimir()">🖨 Imprimir / PDF</button></div></div>'+
+    '<div id="oex-corpo" class="os-small" style="margin-top:10px">Carregando...</div>', true);
+  osOrcExtBuscar();
+}
+function osOrcExtBuscar(){
+  osApi('/api/os/orcamentos-extrato?de='+osE('oex-de').value+'&ate='+osE('oex-ate').value).then(function(r){ OS.orcExt=r; osOrcExtRender(); })
+    .catch(function(e){ osE('oex-corpo').textContent=e.message; });
+}
+function osOrcExtLista(){
+  var r=OS.orcExt||{itens:[]}, f=(osE('oex-f')||{}).value||'';
+  return r.itens.filter(function(x){ return !f || (f==='sim'?x.virou:!x.virou); });
+}
+function osOrcExtRender(){
+  var r=OS.orcExt; if(!r) return; var s=r.resumo, l=osOrcExtLista();
+  var card=function(v,t,c){ return '<div class="os-card" style="cursor:default"><div class="v" style="color:'+c+'">'+v+'</div><div class="l">'+t+'</div></div>'; };
+  var h='<div class="os-cards" style="margin:0 0 10px">'+card(s.qtd,'Orçamentos feitos<br>'+osR(s.valor),'var(--txt)')+
+    card(s.viraram,'✓ Viraram OS<br>'+osR(s.valor_viraram),'var(--acc)')+card(s.nao_viraram,'✗ Não viraram<br>'+osR(s.valor_nao),'var(--red)')+
+    card(String(s.taxa).replace('.',',')+'%','Conversão','var(--acc2)')+'</div>';
+  h+='<div class="table-wrap"><table><thead><tr><th>Nº</th><th>Feito em</th><th>Quem fez</th><th>Cliente / placa</th><th>Serviços</th><th style="text-align:right">Total</th><th>Situação</th></tr></thead><tbody>';
+  h+=l.map(function(x){
+    var sit=x.virou?'<span style="color:var(--acc);font-weight:700">✓ Virou OS</span><div class="os-small">em '+osBr(x.virou_em)+' · '+osEsc(x.situacao)+'</div>'
+      :'<span style="color:var(--red);font-weight:700">✗ Não virou</span><div class="os-small">'+(x.validade?(x.vencido?'venceu em ':'válido até ')+osBr(x.validade):'')+'</div>';
+    return '<tr style="cursor:pointer" onclick="osFechar();osAbrir('+x.numero+')"><td class="os-num">'+x.numero+'</td><td>'+osBr(x.feito)+'</td><td>'+osEsc(x.quem)+'</td>'+
+      '<td>'+osEsc(x.cliente)+(x.placa?'<div class="os-small">'+osEsc(x.placa)+'</div>':'')+'</td><td class="os-small">'+osEsc(x.servicos||x.tipo)+'</td>'+
+      '<td class="os-money">'+osN(x.total)+'</td><td>'+sit+'</td></tr>'; }).join('');
+  if(!l.length) h+='<tr><td colspan="7" class="os-vazio">Nenhum orçamento nesse período.</td></tr>';
+  osE('oex-corpo').innerHTML=h+'</tbody></table></div>';
+}
+function osOrcExtImprimir(){
+  var r=OS.orcExt; if(!r) return; var s=r.resumo, l=osOrcExtLista(), f=osE('oex-f').value;
+  var c=osCabecalho()+'<div style="text-align:right"><b>EXTRATO DE ORÇAMENTOS</b><br>'+osBr(r.de)+' a '+osBr(r.ate)+(f?'<br>'+(f==='sim'?'Só os que viraram OS':'Só os que não viraram'):'')+'</div></div>'+
+    '<h2>Resumo</h2><table><tr><th>Feitos</th><th>Viraram OS</th><th>Não viraram</th><th>Conversão</th></tr><tr><td>'+s.qtd+' · '+osR(s.valor)+'</td><td>'+s.viraram+' · '+osR(s.valor_viraram)+'</td><td>'+s.nao_viraram+' · '+osR(s.valor_nao)+'</td><td>'+String(s.taxa).replace('.',',')+'%</td></tr></table>'+
+    '<h2>Orçamentos</h2><table><tr><th>Nº</th><th>Feito em</th><th>Quem fez</th><th>Cliente</th><th>Placa</th><th>Serviços</th><th class="r">Total</th><th>Situação</th></tr>'+
+    l.map(function(x){ return '<tr><td>'+x.numero+'</td><td>'+osBr(x.feito)+'</td><td>'+osEsc(x.quem)+'</td><td>'+osEsc(x.cliente)+'</td><td>'+osEsc(x.placa)+'</td><td>'+osEsc(x.servicos||x.tipo)+'</td><td class="r">'+osN(x.total)+'</td><td>'+
+      (x.virou?'Virou OS em '+osBr(x.virou_em)+' ('+osEsc(x.situacao)+')':'Não virou'+(x.vencido?' — vencido':''))+'</td></tr>'; }).join('')+'</table>';
+  osJanela('Extrato de orçamentos', c);
+}
+function osFiltroHoje(){ var h=osHoje(); osE('os-de').value=h; osE('os-ate').value=h; osE('os-fst').value='so_os'; osLista(); osE('os-tbody').scrollIntoView({behavior:'smooth'}); }
 function osPainel(){
+  var bx=osE('os-btn-orcext'); if(bx) bx.style.display=osAdm()?'':'none';
   osApi('/api/os/painel').then(function(p){
     var s=p.por_status||{};
     var c=[['andamento','Em andamento','var(--warn)'],['detran','No Detran','var(--acc2)'],
            ['disponivel','Disponível p/ entrega','#c084fc'],['entregue','Entregue','var(--acc)']];
     var h='';
     var ab=p.abertas||{hoje:0,por_usuario:[]};
-    h+='<div class="os-card" style="border-color:rgba(0,212,170,.5)" onclick="osFiltroHoje()" title="'+osEsc((ab.por_usuario||[]).map(function(u){ return u.quem+': '+u.os+' OS'+(u.orc?' + '+u.orc+' orç.':''); }).join(' · '))+'"><div class="v" style="color:var(--acc)">'+ab.hoje+'</div><div class="l">📅 OS abertas hoje'+
-       (ab.orcamentos_hoje?' · '+ab.orcamentos_hoje+' orç.':'')+'<br><span style="opacity:.8">ontem '+(ab.ontem||0)+' · mês '+(ab.mes||0)+'</span>'+
+    h+='<div class="os-card" style="border-color:rgba(0,212,170,.5)" onclick="osFiltroHoje()" title="'+osEsc((ab.por_usuario||[]).map(function(u){ return u.quem+': '+u.os+' OS'; }).join(' · '))+'"><div class="v" style="color:var(--acc)">'+ab.hoje+'</div><div class="l">📅 OS abertas hoje<br><span style="opacity:.8">ontem '+(ab.ontem||0)+' · mês '+(ab.mes||0)+'</span>'+
        ((ab.por_usuario||[]).length?'<br><span style="opacity:.8">'+ab.por_usuario.map(function(u){ return osEsc(u.quem.split(' ')[0])+' '+u.os; }).join(' · ')+'</span>':'')+'</div></div>';
     c.forEach(function(x){ h+='<div class="os-card" onclick="osFiltroSt(\''+x[0]+'\')"><div class="v" style="color:'+x[2]+'">'+(s[x[0]]||0)+'</div><div class="l">'+x[1]+'</div></div>'; });
     var venc=(p.pendencias||[]).filter(function(x){return x.dias<0;}).length;
@@ -796,7 +843,7 @@ function osLista(){
          '<td class="os-money '+(o.devedor>0.004?'os-dev':'os-ok')+'">'+osN(o.devedor)+'</td></tr>';
     });
     osE('os-tbody').innerHTML=h||'<tr><td colspan="9" class="os-vazio">Nenhuma OS encontrada.</td></tr>';
-    osE('os-tfoot').innerHTML=d.itens.length?'<tr class="os-soma"><td colspan="6">'+d.total+' OS'+(d.total>=300?' (mostrando as 300 mais recentes)':'')+
+    osE('os-tfoot').innerHTML=d.itens.length?'<tr class="os-soma"><td colspan="6">'+(d.total-(d.orcamentos||0))+' OS'+(d.orcamentos?' · '+d.orcamentos+' orçamento(s) fora da soma':'')+(d.total>=300?' (mostrando as 300 mais recentes)':'')+
       ' · honorários '+osR(d.soma.honorario)+(d.soma.lucro!==undefined?' · lucro 🔒 '+osR(d.soma.lucro):'')+'</td><td class="os-money">'+osN(d.soma.total)+'</td><td class="os-money">'+osN(d.soma.pago)+'</td><td class="os-money os-dev">'+osN(d.soma.devedor)+'</td></tr>':'';
   }).catch(osErr);
 }
@@ -881,7 +928,6 @@ function nvPreencher(pfx,lista,x){
   lista.forEach(function(c){ var el=osE(pfx+c[0]); if(!el) return;
     if(x[c[0]]!=null && x[c[0]]!=='') el.value=x[c[0]]; else if(el.tagName!=='SELECT') el.value=''; });
   OS.nova.ids[pfx]=x.id;
-  if(pfx==='nv-') osSolicDaPlaca(x);
   OS.nova['doc'+pfx]=(x.cpf_cnpj||'').replace(/\D/g,'');
   if(osE(pfx+'cep') && osE(pfx+'endereco') && !osE(pfx+'endereco').value.trim() && osE(pfx+'cep').value.replace(/\D/g,'').length===8){ OS.cepFeito=OS.cepFeito||{}; OS.cepFeito[pfx]=''; osCep(pfx); }
   nvSt(pfx,'✓ já cadastrado — dados carregados (pode corrigir aqui mesmo)','var(--acc)');
@@ -897,21 +943,19 @@ function nvDrop(inputId, itens, html, aoEscolher){
 // veículo: busca pela placa; placa completa já carrega sozinho
 function nvVeiDigitou(){
   var el=osE('nv-placa'), q=el.value.replace(/[\s-]/g,'').toUpperCase();
-  nvLimparId('nv-'); if(q.length<3){ osE('nv-placa-drop').classList.remove('open'); nvSt('nv-',''); return; }
+  nvLimparId('nv-'); OS.nova.veiProp=null; if(q.length<3){ osE('nv-placa-drop').classList.remove('open'); nvSt('nv-',''); return; }
   osDeb('nvvei',function(){
     osApi('/api/os-veiculos?q='+encodeURIComponent(q)).then(function(l){
       var exato=l.filter(function(v){ return v.placa.replace('-','')===q; })[0];
       if(exato && q.length===7){ osE('nv-placa-drop').classList.remove('open'); nvEscolherVei(exato); return; }
-      nvDrop('nv-placa', l, function(v){ return '<div class="ac-nome">'+osEsc(v.placa)+' — '+osEsc(v.modelo||'')+'</div><div class="ac-meta">Renavam '+osEsc(v.renavam||'—')+' · '+osEsc(v.proprietario_nome||'sem proprietário')+((v.contato_nome||v.contato_tel)?' · 📞 '+osEsc(v.contato_nome||'')+(v.contato_vinculo?' ('+osEsc(v.contato_vinculo.toLowerCase())+')':'')+' '+osEsc(v.contato_tel||''):'')+'</div>'; }, nvEscolherVei);
+      nvDrop('nv-placa', l, function(v){ return '<div class="ac-nome">'+osEsc(v.placa)+' — '+osEsc(v.modelo||'')+'</div><div class="ac-meta">Renavam '+osEsc(v.renavam||'—')+' · '+osEsc(v.proprietario_nome||'sem proprietário')+'</div>'; }, nvEscolherVei);
       if(!l.length && q.length===7) nvSt('nv-','novo cadastro','var(--warn)');
     }).catch(osErr);
   });
 }
 function nvEscolherVei(v){
   nvPreencher('nv-',NV_VEI,v);
-  if(v.proprietario_id && !osE('nc-nome').value.trim()){
-    osApi('/api/clientes/'+v.proprietario_id).then(function(r){ nvPreencher('nc-',NV_CLI,r.cliente); }).catch(function(){});
-  }
+  OS.nova.veiProp=v.proprietario_id||null;   // a placa traz só o veículo; o cliente é digitado (se já for cadastrado, o sistema puxa pelo CPF/nome)
 }
 // cliente/responsável: busca pelo CPF/CNPJ (completo carrega sozinho) ou pelo nome
 function nvDocDigitou(pfx){
@@ -1351,6 +1395,7 @@ function osNovaSalvar(acao){
   }).then(function(){
     if(!vei.placa.trim()) return null;
     vei.id=ids['nv-']; vei.proprietario_id=cid;
+    if(OS.nova.tipo==='orcamento' && vei.id && OS.nova.veiProp) delete vei.proprietario_id;   // orçamento não troca o dono da placa
     return osApi('/api/os-veiculos','POST',vei).then(function(r3){ vid=r3.veiculo.id; });
   }).then(function(){
     return osApi('/api/os','POST',{tipo:OS.nova.tipo, cliente_id:cid, responsavel_id:(rid&&rid!==cid)?rid:null, veiculo_id:vid,
@@ -3822,7 +3867,7 @@ function osVeiLista(){
     var h='';
     l.forEach(function(v){
       h+='<tr><td><b>'+osEsc(v.placa)+'</b></td><td class="os-small">'+osEsc(v.renavam||'')+'</td><td>'+osEsc(v.modelo||'')+'</td><td>'+osEsc([v.ano_fab,v.ano_mod].filter(Boolean).join('/')||v.ano||'')+'</td><td>'+osEsc(v.cor||'')+'</td>'+
-         '<td>'+osEsc(v.proprietario_nome||'')+(v.proprietario_cel?'<br><span class="os-small">'+osEsc(v.proprietario_cel)+'</span>':'')+((v.contato_nome||v.contato_tel)?'<br><span class="os-small" style="color:#9fd0ff">📞 '+osEsc(v.contato_nome||'')+(v.contato_vinculo?' ('+osEsc(v.contato_vinculo.toLowerCase())+')':'')+' '+osEsc(v.contato_tel||'')+'</span>':'')+'</td><td><button class="os-b" onclick="osVeiModal('+v.id+')">✎</button></td></tr>';
+         '<td>'+osEsc(v.proprietario_nome||'')+(v.proprietario_cel?'<br><span class="os-small">'+osEsc(v.proprietario_cel)+'</span>':'')+'</td><td><button class="os-b" onclick="osVeiModal('+v.id+')">✎</button></td></tr>';
     });
     osE('os-vei-tbody').innerHTML=h||'<tr><td colspan="7" class="os-vazio">Nenhum veículo.</td></tr>';
   }).catch(osErr);
@@ -3837,7 +3882,7 @@ function osVeiModal(id, sugestao){
       '<div class="g3"><div class="fg" style="grid-column:span 2"><label>Marca / Modelo</label><input id="ovm-modelo" value="'+osEsc(v.modelo||'')+'"></div>'+f('cor','Cor')+
         f('ano_fab','Ano fabricação')+f('ano_mod','Ano modelo')+f('combustivel','Combustível')+f('categoria','Categoria')+f('municipio','Município')+'</div>'+
       '<div class="fg"><label>Proprietário</label>'+osPickHtml('ovm-prop','cliente',v.proprietario_nome||'','Nome ou CPF/CNPJ do proprietário').replace('<button class="os-b" type="button"','<button class="os-b" type="button" style="display:none"')+'</div>'+
-      '<div class="sol-box" style="margin-bottom:10px"><div class="sol-tit">📞 Quem costuma pedir por esta placa (contato)</div><div class="g3">'+f('contato_nome','Nome')+f('contato_tel','Celular')+f('contato_vinculo','É o quê do dono? (filho, mãe, intermediário…)')+'</div></div>'+
+      '<div class="sol-box" style="margin-bottom:10px;display:none"><div class="sol-tit">📞 Quem costuma pedir por esta placa (contato)</div><div class="g3">'+f('contato_nome','Nome')+f('contato_tel','Celular')+f('contato_vinculo','É o quê do dono? (filho, mãe, intermediário…)')+'</div></div>'+
       '<div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn-sec" onclick="osFechar2()">Cancelar</button><button class="btn-main" onclick="osVeiSalvar('+(id||'null')+')">Salvar veículo</button></div>');
     if(v.proprietario_id) osE('ovm-prop').dataset.sel=v.proprietario_id;
     setTimeout(function(){ osE('ovm-placa').focus(); },50);

@@ -1664,6 +1664,8 @@ def registrar(app, db, login_required):
             cond.append("o.excluida_em IS NULL")
         if status == 'abertas':
             cond.append("o.status IN ('andamento','detran','disponivel')")
+        elif status == 'so_os':   # só OS de verdade: orçamento não conta
+            cond.append("o.status <> 'orcamento'")
         elif status:
             cond.append("o.status = %s"); params.append(status)
         if a.get("tipo_id"):
@@ -1707,13 +1709,14 @@ def registrar(app, db, login_required):
             itens = [_os_saida(r) for r in cur.fetchall()]
         if a.get("devedor") == "1":
             itens = [x for x in itens if x['devedor'] > 0.004]
-        soma = {k: round(sum(x[k] for x in itens), 2) for k in ('total', 'pago', 'devedor', 'custo', 'honorario', 'lucro')}
+        so_os = [x for x in itens if x.get('status') != 'orcamento']   # orçamento não é serviço garantido: fica fora das somas
+        soma = {k: round(sum(x[k] for x in so_os), 2) for k in ('total', 'pago', 'devedor', 'custo', 'honorario', 'lucro')}
         if not _perms()['ver_lucro']:
             for x in itens:
                 _sem_lucro_os(x)
             for k in ('custo', 'lucro'):
                 soma.pop(k, None)
-        return jsonify({"itens": itens, "total": len(itens), "soma": soma})
+        return jsonify({"itens": itens, "total": len(itens), "orcamentos": len(itens) - len(so_os), "soma": soma})
 
     @app.route("/api/os/painel", methods=["GET"])
     @equipe
@@ -1739,7 +1742,7 @@ def registrar(app, db, login_required):
                            FROM ordens_servico o WHERE o.excluida_em IS NULL AND o.status <> 'orcamento'""")
             oc = cur.fetchone()
             abertas = {"hoje": sum(x['os'] for x in hj), "orcamentos_hoje": sum(x['orc'] for x in hj),
-                       "ontem": oc['ontem'], "mes": oc['mes'], "por_usuario": [x for x in hj if x['os'] or x['orc']]}
+                       "ontem": oc['ontem'], "mes": oc['mes'], "por_usuario": [x for x in hj if x['os']]}
             pf_sql, pf_args = _pend_filtro(cur)
             cur.execute("""SELECT p.id, p.limite, p.lancado, p.descricao, p.responsavel, p.user_nome,
                                   t.nome AS tipo, o.numero, c.nome AS cliente_nome, v.placa
@@ -2199,6 +2202,43 @@ def registrar(app, db, login_required):
         except _Rollback as e:
             return jsonify({"erro": str(e)}), 400
         return jsonify({"ok": True})
+
+    @app.route("/api/os/orcamentos-extrato", methods=["GET"])
+    @equipe
+    def os_orc_extrato():
+        """Extrato de orçamentos do período (pela data em que o orçamento foi feito): quais viraram OS e quais não."""
+        if not _admin():
+            return jsonify({"erro": "Só o administrador vê o extrato de orçamentos."}), 403
+        a = request.args
+        de = _data(a.get("de")) or _hoje().replace(day=1)
+        ate = _data(a.get("ate")) or _hoje()
+        dq = lambda c: "(%s AT TIME ZONE 'America/Sao_Paulo')::date" % c
+        with db() as cur:
+            cur.execute("""SELECT o.*, COALESCE(NULLIF(o.user_nome,''),'—') AS quem, """ + dq('o.criado') + """ AS dia_cr, """ + dq('o.data_abertura') + """ AS dia_ab,
+                                  c.nome AS cliente_nome, v.placa, pt.nome AS tipo_nome,
+                                  (SELECT string_agg(i.descricao, ' + ' ORDER BY i.id) FROM os_itens i WHERE i.os_id = o.id) AS servicos, """ + SQL_TOTAIS + """
+                           FROM ordens_servico o LEFT JOIN clientes c ON c.id = o.cliente_id LEFT JOIN veiculos v ON v.id = o.veiculo_id
+                           LEFT JOIN processo_tipos pt ON pt.id = o.processo_tipo_id
+                           WHERE o.excluida_em IS NULL AND o.foi_orcamento AND """ + dq('o.criado') + """ BETWEEN %s AND %s
+                           ORDER BY o.numero DESC""", (de, ate))
+            hoje = _hoje()
+            itens = []
+            for r in cur.fetchall():
+                o = _os_saida(r)
+                virou = r['status'] != 'orcamento'
+                val = r.get('validade')
+                itens.append({"numero": r['numero'], "feito": _d(r['dia_cr']), "quem": r['quem'], "cliente": r['cliente_nome'] or '',
+                              "placa": r['placa'] or '', "tipo": r['tipo_nome'] or '', "servicos": r['servicos'] or '',
+                              "total": o['total'], "virou": virou,
+                              "virou_em": _d(r['dia_ab']) if virou else None,
+                              "situacao": STATUS_OS.get(r['status'], r['status']),
+                              "validade": _d(val) if val else None, "vencido": bool(not virou and val and val < hoje)})
+        v = [x for x in itens if x['virou']]; n = [x for x in itens if not x['virou']]
+        res = {"qtd": len(itens), "viraram": len(v), "nao_viraram": len(n),
+               "valor": round(sum(x['total'] for x in itens), 2), "valor_viraram": round(sum(x['total'] for x in v), 2),
+               "valor_nao": round(sum(x['total'] for x in n), 2),
+               "taxa": round(100.0 * len(v) / len(itens), 1) if itens else 0}
+        return jsonify({"de": _d(de), "ate": _d(ate), "itens": itens, "resumo": res})
 
     @app.route("/api/os/<int:numero>/converter", methods=["POST"])
     @equipe
@@ -3580,7 +3620,8 @@ def registrar(app, db, login_required):
         return cur.fetchone()['id']
 
     def _contato_placa(cur, veiculo_id, nome, tel, vinc):
-        """Guarda no cadastro da placa quem pediu (o último contato informado)."""
+        """Quem pediu fica SÓ na OS/atendimento — não vai mais para o cadastro da placa (pode não ter nada a ver com o próximo serviço)."""
+        return
         if not veiculo_id or not ((nome or '').strip() or (tel or '').strip()):
             return
         cur.execute("UPDATE veiculos SET contato_nome=%s, contato_tel=%s, contato_vinculo=%s WHERE id=%s",
