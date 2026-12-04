@@ -330,6 +330,7 @@ input[type=date].os-dt,.fg input[type=date]{color-scheme:dark}
   <div id="osv-nova" style="display:none"></div>
 
   <!-- CLIENTES -->
+  <style>#osv-clientes.so-ficha>.fb-title,#osv-clientes.so-ficha>.fg,#osv-clientes.so-ficha>.table-wrap{display:none}</style>
   <div id="osv-clientes" style="display:none">
     <div class="fb-title">👤 Clientes <button class="os-b pri" style="float:right" onclick="osCliModal()">+ Novo cliente</button></div>
     <div class="fg"><label>Buscar</label><input id="os-cli-q" placeholder="Nome, CPF/CNPJ ou celular" oninput="osDeb('cli',osCliLista)"></div>
@@ -703,6 +704,7 @@ function osCarregarCad(forcar){
 function osVL(){ return !!(OS.perm&&OS.perm.ver_lucro); }
 function osPT(){ return !!(OS.perm&&OS.perm.ver_pend_todos); }
 function osBX(){ return !!(OS.perm&&OS.perm.dar_baixa); }
+document.addEventListener('click',function(e){ if(e.target.closest && e.target.closest('#os-sub') && typeof OS!=='undefined') OS.soFicha=false; },true);
 function osEntrar(){
   osApi('/api/os/minhas-permissoes').then(function(p){ OS.perm=p; }).catch(function(){ OS.perm={}; });
   osApi('/api/me').then(function(d){
@@ -716,12 +718,13 @@ function osVer(v){
   OS.vista=v;
   document.querySelectorAll('#os-sub button').forEach(function(b){ b.classList.toggle('on', b.getAttribute('data-v')===v); });
   ['lista','os','nova','clientes','veiculos','servicos','fin','sim'].forEach(function(k){ osE('osv-'+k).style.display = k===v?'':'none'; });
+  var soF=!!OS.soFicha; osE('osv-clientes').classList.toggle('so-ficha', v==='clientes' && !!soF);   // vindo dos Relatórios: só a ficha do parceiro
   if(v==='nova'){ window.scrollTo({top:0}); return; }
   if(v==='lista'){
     var f=osE('os-ftp'), atual=f.value;
     f.innerHTML='<option value="">Todos</option>'+osTiposOpts(atual)+'<option value="sem"'+(atual==='sem'?' selected':'')+'>(sem tipo)</option>';
     osPainel(); osLista(); }
-  if(v==='clientes') osCliLista();
+  if(v==='clientes' && !soF) osCliLista();
   if(v==='veiculos') osVeiLista();
   if(v==='servicos') osSvLista();
   if(v==='fin') osFinAba(OS.finAba||'extrato');
@@ -1383,7 +1386,7 @@ function osNovaSalvar(acao){
 function osAbrir(numero, aba){
   // guarda de onde veio (lista, cliente, veículos, financeiro…) para o botão Voltar
   if(OS.voltaProx){ OS.volta=OS.voltaProx; OS.voltaProx=null; }
-  else if(OS.vista && OS.vista!=='os') OS.volta={v:OS.vista, y:window.scrollY, cli:OS.vista==='clientes'?OS.cliFichaId:null, cliNome:OS.cliFichaNome, fin:OS.finAba};
+  else if(OS.vista && OS.vista!=='os') OS.volta={v:OS.vista, y:window.scrollY, cli:OS.vista==='clientes'?OS.cliFichaId:null, cliNome:OS.cliFichaNome, fin:OS.finAba, osn:Number(numero), de:(osE('ocr-de')||{}).value||'', ate:(osE('ocr-ate')||{}).value||''};
   if(aba) OS.aba=aba;
   else if(!OS.atual || OS.atual.os.numero!==Number(numero)) OS.aba='doc';   // abrir uma OS mostra o documento completo
   osApi('/api/os/'+numero).then(function(d){
@@ -1399,7 +1402,7 @@ function osRecarregar(aba){ if(OS.atual) osAbrir(OS.atual.os.numero, aba); }
 function osRender(){
   var d=OS.atual, o=d.os, exc=!!o.excluida_em;
   var vt=OS.volta||{v:'lista'}, vtx={lista:'Voltar para a lista',clientes:vt.cli?'Voltar para '+(vt.cliNome||'o cliente'):'Voltar para Clientes',veiculos:'Voltar para Veículos',servicos:'Voltar para a Tabela de Serviços',fin:'Voltar para o Financeiro',nova:'Voltar',atpv:'Voltar para o ATPV-e',agenda:'Voltar para Recursos de Multa/CNH',relatorios:'Voltar para Relatórios'}[vt.v]||'Voltar';
-  var h='<div style="margin-bottom:10px;display:flex;gap:8px;flex-wrap:wrap"><button class="os-b pri" onclick="osVoltar()">← '+osEsc(vtx)+'</button>'+(vt.v!=='lista'?'<button class="os-b" onclick="OS.volta=null;osVer(\'lista\')">Lista de OS</button>':'')+'</div>';
+  var h='<div style="margin-bottom:10px;display:flex;gap:8px;flex-wrap:wrap"><button class="os-b pri" onclick="osVoltar()">← '+osEsc(vtx)+'</button>'+(vt.v!=='lista'?'<button class="os-b" onclick="OS.volta=null;osVer(\'lista\')">Lista de OS</button>':'')+(vt.v==='clientes'&&OS.voltaRel&&typeof relVoltar==='function'?'<button class="os-b" onclick="OS.volta=null;relVoltar('+(OS.voltaRel.y||0)+')">Voltar para Relatórios</button>':'')+'</div>';
   if(exc) h+='<div class="alert err" style="display:block;margin:0 0 12px">🗑 Esta OS está na lixeira (excluída em '+osEsc(o.excluida_em)+' por '+osEsc(o.excluida_por)+').'+
     (osAdm()?' <button class="os-b" onclick="osRestaurar()">Restaurar</button>':'')+'</div>';
   h+='<div class="os-head"><div><h2>'+(o.status==='orcamento'?'ORÇAMENTO':'OS')+' Nº '+o.numero+' '+osSt(o.status)+
@@ -3288,10 +3291,10 @@ function osVoltar(){
   if(v.v==='relatorios' && typeof relVoltar==='function'){ relVoltar(v.y); return; }
   if(v.v==='fin' && v.fin) OS.finAba=v.fin;
   osVer(v.v==='nova'?'lista':v.v);
-  if(v.v==='clientes' && v.cli){ osCliFicha(v.cli); return; }
+  if(v.v==='clientes' && v.cli){ osCliFicha(v.cli, {osn:v.osn, de:v.de, ate:v.ate}); return; }
   setTimeout(function(){ window.scrollTo({top:v.y||0}); },350);
 }
-function osCliFicha(id){
+function osCliFicha(id, volta){
   OS.cliFichaId=id;
   osApi('/api/clientes/'+id).then(function(r){ OS.cliFichaNome=r.cliente.nome;
     var h=(OS.voltaRel?'<div style="margin-bottom:10px"><button class="os-b pri" onclick="relVoltar('+(OS.voltaRel.y||0)+')">← Voltar para Relatórios</button></div>':'')+'<div class="os-box"><h4>OS de '+osEsc(r.cliente.nome)+'</h4>'+osFichaCli(r.cliente)+
@@ -3301,11 +3304,16 @@ function osCliFicha(id){
       '<div class="fg" style="justify-content:flex-end;flex-direction:row;gap:6px;align-items:flex-end"><button class="os-b" onclick="osCliRelEscolher('+id+')">☑ Escolher OS</button><button class="os-b pri" onclick="osCliRelPdf('+id+')">📄 PDF</button><button class="os-b" onclick="osCliRelXls('+id+')">⬇ Excel</button></div></div><div id="ocr-esc"></div></div>';
     if(r.veiculos.length) h+='<div class="os-small" style="margin-top:8px">Veículos: '+r.veiculos.map(function(v){return osEsc(v.placa+' '+(v.modelo||''));}).join(' · ')+'</div>';
     h+='<div id="ocd-ficha" style="margin-top:10px"><div class="os-small">Carregando documentos...</div></div>';
-    h+='<div class="table-wrap" style="margin-top:10px"><table><thead><tr><th>Nº</th><th>Data</th><th>Situação</th><th style="text-align:right">Total</th><th style="text-align:right">Devedor</th></tr></thead><tbody>';
-    r.os.forEach(function(o){ h+='<tr style="cursor:pointer" onclick="osAbrir('+o.numero+')"><td class="os-num">'+o.numero+'</td><td>'+osEsc(o.data_abertura.slice(0,10))+'</td><td>'+osSt(o.status)+'</td><td class="os-money">'+osN(o.total)+'</td><td class="os-money '+(o.devedor>0.004?'os-dev':'')+'">'+osN(o.devedor)+'</td></tr>'; });
+    h+='<div class="os-small" id="ocf-lista" style="margin-top:12px"><b style="color:var(--txt)">📋 OS de '+osEsc(r.cliente.nome)+'</b> ('+r.os.length+') — clique numa OS para abrir; o botão Voltar traz de volta para esta lista.</div>';
+    h+='<div class="table-wrap" style="margin-top:6px"><table><thead><tr><th>Nº</th><th>Data</th><th>Situação</th><th style="text-align:right">Total</th><th style="text-align:right">Devedor</th></tr></thead><tbody>';
+    r.os.forEach(function(o){ h+='<tr style="cursor:pointer" data-osn="'+o.numero+'" onclick="osAbrir('+o.numero+')"><td class="os-num">'+o.numero+'</td><td>'+osEsc(o.data_abertura.slice(0,10))+'</td><td>'+osSt(o.status)+'</td><td class="os-money">'+osN(o.total)+'</td><td class="os-money '+(o.devedor>0.004?'os-dev':'')+'">'+osN(o.devedor)+'</td></tr>'; });
     if(!r.os.length) h+='<tr><td colspan="5" class="os-vazio">Sem OS.</td></tr>';
     osE('os-cli-ficha').innerHTML=h+'</tbody></table></div></div>';
-    osE('os-cli-ficha').scrollIntoView({behavior:'smooth'});
+    if(volta){
+      if(volta.de) osE('ocr-de').value=volta.de; if(volta.ate) osE('ocr-ate').value=volta.ate;
+      var tr=document.querySelector('#os-cli-ficha tr[data-osn="'+volta.osn+'"]')||osE('ocf-lista');
+      if(tr){ if(tr.tagName==='TR') tr.style.background='rgba(0,229,160,.14)'; setTimeout(function(){ tr.scrollIntoView({behavior:'smooth',block:'center'}); },60); }
+    } else osE('os-cli-ficha').scrollIntoView({behavior:'smooth'});
     osApi('/api/clientes/'+id+'/documentos').then(function(j){ var b=osE('ocd-ficha'); if(!b) return;
       b.innerHTML=osCliDocsHtml([{id:id, nome:r.cliente.nome, rot:'Cliente'}], j.itens||[], null, false)+osCliDocLixeira(j.lixeira||[]); }).catch(function(){ var b=osE('ocd-ficha'); if(b) b.innerHTML=''; });
   }).catch(osErr);

@@ -649,6 +649,11 @@ body.loja #ag-faixa,body.loja #doe-faixa,body.loja #cofre-sec,body.loja .hist-de
               <option value="">Todas</option>
             </select>
           </div>
+          <div class="fg" style="margin:0;min-width:240px" id="fg-rel-parc">
+            <label>Parceiro (garagem / concessionária)</label>
+            <input id="rel-parc" list="dl-rel-parc" placeholder="Digite o nome ou CNPJ..." autocomplete="off" oninput="relParcFiltro()">
+            <datalist id="dl-rel-parc"></datalist>
+          </div>
           <button class="btn-main" style="padding:8px 18px;font-size:12.5px;width:auto;margin:0" onclick="carregarRelatorio(true)">🔍 Buscar</button>
           <button class="btn-sec" style="padding:8px 14px;font-size:12px" onclick="limparFiltros()">Limpar filtros</button>
           <button class="btn-sec" style="padding:8px 14px;font-size:12px" onclick="filtroRapido('hoje')">Hoje</button>
@@ -1420,7 +1425,7 @@ function modulo(m){
   if(m==='recursos')   carregarRecursos();
   if(m==='agenda')     agCarregar();
   if(m==='os')         osEntrar();
-  if(m!=='os' && typeof OS!=='undefined') OS.voltaRel=null;
+  if(m!=='os' && typeof OS!=='undefined'){ OS.voltaRel=null; OS.soFicha=false; }
   if(m==='relatorios'){ carregarRelatorio(); relTab(relTabAtual||'atendimentos'); }
 }
 
@@ -2273,6 +2278,14 @@ function relParceiros(){
   fetch('/api/relatorio/parceiros?de='+de+'&ate='+ate).then(function(r){ return r.json(); }).then(function(d){
     if(d.erro){ tb.innerHTML='<tr><td colspan="7" style="text-align:center;color:var(--mut);padding:16px">'+d.erro+'</td></tr>'; return; }
     var esc=function(x){ return String(x==null?'':x).replace(/[&<>"]/g,function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); };
+    var nm=function(x){ return String(x||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase(); };
+    var q=nm((document.getElementById('rel-parc')||{}).value).trim(), qd=q.replace(/\D/g,'');
+    if(q){
+      d.itens=(d.itens||[]).filter(function(p){ return nm(p.nome).indexOf(q)>=0 || (qd.length>=3 && String(p.doc||'').replace(/\D/g,'').indexOf(qd)>=0); });
+      d.total_os=d.itens.reduce(function(a,p){ return a+p.os; },0);
+      d.total=Math.round(d.itens.reduce(function(a,p){ return a+p.total; },0)*100)/100;
+      d.saldo=Math.round(d.itens.reduce(function(a,p){ return a+p.saldo; },0)*100)/100;
+    }
     tb.innerHTML=(d.itens||[]).map(function(p){
       return '<tr><td style="font-weight:600">'+esc(p.nome)+(p.revenda?' <span class="tag-pago" style="font-size:9px">REVENDA</span>':'')+'</td><td style="font-family:var(--mono);font-size:11px">'+esc(p.doc)+'</td>'+
         '<td style="text-align:center;font-family:var(--mono)">'+p.os+'</td><td style="font-family:var(--mono)">'+fmtVal(p.total)+'</td><td style="font-family:var(--mono);color:var(--acc)">'+fmtVal(p.pago)+'</td>'+
@@ -2282,12 +2295,21 @@ function relParceiros(){
       '<tr><td colspan="7" style="text-align:center;color:var(--mut);padding:16px">Nenhuma OS com parceiro responsável no período.</td></tr>');
   }).catch(function(){ tb.innerHTML='<tr><td colspan="7" style="text-align:center;color:var(--mut);padding:16px">Sem conexão.</td></tr>'; });
 }
+function relParcFiltro(){ if(relTabAtual!=='parc') relTab('parc'); else relParceiros(); }
+function relParcLista(){
+  var dl=document.getElementById('dl-rel-parc'); if(!dl) return;
+  fetch('/api/relatorio/parceiros').then(function(r){ return r.json(); }).then(function(d){
+    if(d.erro){ document.getElementById('fg-rel-parc').style.display='none'; return; }
+    var esc=function(x){ return String(x==null?'':x).replace(/[&<>"]/g,function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); };
+    dl.innerHTML=(d.itens||[]).slice().sort(function(a,b){ return String(a.nome).localeCompare(String(b.nome)); }).map(function(p){ return '<option value="'+esc(p.nome)+'">'+esc(p.doc)+'</option>'; }).join('');
+  }).catch(function(){});
+}
 // Relatórios → OS / ficha do parceiro, com volta para a mesma página
 function relIrOS(n){ if(typeof osAbrir!=='function') return; OS.voltaProx={v:'relatorios', y:window.scrollY}; modulo('os'); osAbrir(n); }
 function relAbrirParceiro(id){
   if(typeof osCliFicha!=='function') return;
   OS.voltaRel={y:window.scrollY}; var de=document.getElementById('rel-de').value, ate=document.getElementById('rel-ate').value;
-  modulo('os'); osVer('clientes'); osCliFicha(id);
+  modulo('os'); OS.soFicha=true; osVer('clientes'); osCliFicha(id);
   var t=setInterval(function(){ var a=document.getElementById('ocr-de'); if(a){ clearInterval(t); a.value=de; document.getElementById('ocr-ate').value=ate; } },150);
   setTimeout(function(){ clearInterval(t); },6000);
 }
@@ -2375,6 +2397,7 @@ function limparFiltros(){
   document.getElementById('rel-ate').value='';
   document.getElementById('rel-func').value='';
   document.getElementById('rel-emp').value='';
+  if(document.getElementById('rel-parc')) document.getElementById('rel-parc').value='';
   document.getElementById('rel-placa').value='';
   document.getElementById('rel-modelo').value='';
   document.getElementById('rel-chassi').value='';
@@ -2409,6 +2432,7 @@ function carregarRelatorio(avisar){
     relDados = d;
     renderRelatorio(d);
     if(relTabAtual==='parc') relParceiros();
+    relParcLista();
     if(avisar===true) showAlert('✓ Relatório atualizado ('+d.total+' atendimento(s)).','ok');
   });
 }
