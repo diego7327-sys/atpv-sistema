@@ -897,7 +897,7 @@ function nvDrop(inputId, itens, html, aoEscolher){
 // veículo: busca pela placa; placa completa já carrega sozinho
 function nvVeiDigitou(){
   var el=osE('nv-placa'), q=el.value.replace(/[\s-]/g,'').toUpperCase();
-  nvLimparId('nv-'); if(q.length<3){ osE('nv-placa-drop').classList.remove('open'); nvSt('nv-',''); return; }
+  nvLimparId('nv-'); OS.nova.veiProp=null; if(q.length<3){ osE('nv-placa-drop').classList.remove('open'); nvSt('nv-',''); return; }
   osDeb('nvvei',function(){
     osApi('/api/os-veiculos?q='+encodeURIComponent(q)).then(function(l){
       var exato=l.filter(function(v){ return v.placa.replace('-','')===q; })[0];
@@ -909,10 +909,14 @@ function nvVeiDigitou(){
 }
 function nvEscolherVei(v){
   nvPreencher('nv-',NV_VEI,v);
+  OS.nova.veiProp=v.proprietario_id||null;
+  // novo orçamento/OS: a placa traz só o veículo; o cliente NÃO é puxado sozinho (pode ser outro serviço, outro cliente)
   if(v.proprietario_id && !osE('nc-nome').value.trim()){
-    osApi('/api/clientes/'+v.proprietario_id).then(function(r){ nvPreencher('nc-',NV_CLI,r.cliente); }).catch(function(){});
+    var st=osE('nc-st');
+    if(st){ st.style.color='var(--mut)'; st.innerHTML='dono no cadastro da placa: <b>'+osEsc(v.proprietario_nome||'')+'</b> <button type="button" class="os-b" style="padding:2px 8px;font-size:11px" onclick="nvUsarDono('+v.proprietario_id+')">usar este</button>'; }
   }
 }
+function nvUsarDono(id){ osApi('/api/clientes/'+id).then(function(r){ nvPreencher('nc-',NV_CLI,r.cliente); }).catch(osErr); }
 // cliente/responsável: busca pelo CPF/CNPJ (completo carrega sozinho) ou pelo nome
 function nvDocDigitou(pfx){
   var d=osE(pfx+'cpf_cnpj').value.replace(/\D/g,'');
@@ -1351,6 +1355,7 @@ function osNovaSalvar(acao){
   }).then(function(){
     if(!vei.placa.trim()) return null;
     vei.id=ids['nv-']; vei.proprietario_id=cid;
+    if(OS.nova.tipo==='orcamento' && vei.id && OS.nova.veiProp) delete vei.proprietario_id;   // orçamento não troca o dono da placa
     return osApi('/api/os-veiculos','POST',vei).then(function(r3){ vid=r3.veiculo.id; });
   }).then(function(){
     return osApi('/api/os','POST',{tipo:OS.nova.tipo, cliente_id:cid, responsavel_id:(rid&&rid!==cid)?rid:null, veiculo_id:vid,
