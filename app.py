@@ -3112,6 +3112,14 @@ try:
 except Exception as _e_emis:
     print("Emissão de documentos não carregou: %s" % _e_emis)
 
+# ── CONSULTAS: consulta CPF completa (CPF Ultra Premium, PDF da API Full) ──
+try:
+    from consulta_cpf import registrar as _registrar_cpf
+    if DATABASE_URL:
+        _registrar_cpf(app, db, login_required)
+except Exception as _e_cpf:
+    print("Consulta CPF não carregou: %s" % _e_cpf)
+
 # ── CONSULTAS: saldo das APIs (só admin) ──
 try:
     from saldos_api import registrar as _registrar_saldos
