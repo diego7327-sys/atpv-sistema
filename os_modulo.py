@@ -425,7 +425,7 @@ NF_CRITERIOS = {"conservador": "Conservador — honorário + tudo cobrado no car
                 "retorno": "Só retorno — honorário + retorno da maquininha",
                 "total": "Valor total — tudo o que foi passado no cartão (débitos + honorário + juros da maquininha)"}
 NF_STATUS = {"pendente": "PENDENTE", "emitida": "EMITIDA", "dispensada": "DISPENSADA"}
-AVULSO_SERVICOS = ["CONSULTA", "AGENDAMENTO", "CONSULTA DE DÉBITOS", "IMPRESSÃO DE DOCUMENTO", "SERVIÇO DESPACHANTE"]
+AVULSO_SERVICOS = ["CONSULTA CPF", "CONSULTA LEILÃO", "EMISSÃO DE DIGITAL", "COMUNICADO DE VENDA", "CONSULTA DE DÉBITOS", "SERVIÇO DESPACHANTE"]
 ARQ_MIMES = ("application/pdf", "image/jpeg", "image/png", "image/webp", "text/xml", "application/xml")
 ARQ_MAX = 6 * 1024 * 1024
 
@@ -2433,6 +2433,8 @@ def registrar(app, db, login_required):
             return jsonify({"erro": "Diga qual foi o serviço (consulta, agendamento...)."}), 400
         if valor <= 0:
             return jsonify({"erro": "Atendimento avulso sempre tem honorário: informe o valor."}), 400
+        if len(re.sub(r'[^A-Z0-9]', '', (d.get("placa") or "").upper())) != 7:
+            return jsonify({"erro": "Informe a placa (7 letras/números)."}), 400
         try:
             return _avulso_grava(d, servico, valor)
         except _Rollback as e:
@@ -2441,10 +2443,26 @@ def registrar(app, db, login_required):
     def _avulso_grava(d, servico, valor):
         with db(commit=True) as cur:
             cid = d.get("cliente_id")
+            placa = re.sub(r'[^A-Z0-9]', '', (d.get("placa") or "").upper())
+            nome = (d.get("nome") or "").strip().upper()
+            if not cid and not nome and not _so_dig(d.get("cpf_cnpj")):
+                # cliente não é obrigatório: usa o dono da placa (se já tem cadastro) ou o "CONSUMIDOR AVULSO"
+                cur.execute("""SELECT proprietario_id FROM veiculos WHERE upper(regexp_replace(placa,'[^A-Za-z0-9]','','g')) = %s
+                               AND proprietario_id IS NOT NULL LIMIT 1""", (placa,))
+                v0 = cur.fetchone()
+                if v0:
+                    cid = v0['proprietario_id']
+                else:
+                    cur.execute("SELECT id FROM clientes WHERE nome = 'CONSUMIDOR AVULSO' ORDER BY id LIMIT 1")
+                    c0 = cur.fetchone()
+                    if c0:
+                        cid = c0['id']
+                    else:
+                        cur.execute("INSERT INTO clientes (cpf_cnpj, nome, cel, tipo) VALUES ('', 'CONSUMIDOR AVULSO', '', 'pf') RETURNING id")
+                        cid = cur.fetchone()['id']
             if not cid:
-                nome = (d.get("nome") or "").strip().upper()
                 if not nome:
-                    raise _Rollback("Informe o nome do cliente.")
+                    nome = 'CONSUMIDOR AVULSO'
                 doc = _so_dig(d.get("cpf_cnpj"))
                 if doc:
                     cur.execute("SELECT id FROM clientes WHERE regexp_replace(cpf_cnpj,'\\D','','g') = %s LIMIT 1", (doc,))
@@ -2456,14 +2474,15 @@ def registrar(app, db, login_required):
                                  'pj' if len(doc) == 14 else 'pf'))
                     cid = cur.fetchone()['id']
             vid = None
-            placa = re.sub(r'[^A-Z0-9]', '', (d.get("placa") or "").upper())
             if placa:
                 cur.execute("SELECT id FROM veiculos WHERE upper(regexp_replace(placa,'[^A-Za-z0-9]','','g')) = %s LIMIT 1", (placa,))
                 v_ = cur.fetchone()
                 if v_:
                     vid = v_['id']
                 else:
-                    cur.execute("INSERT INTO veiculos (placa, proprietario_id) VALUES (%s,%s) RETURNING id", (placa, cid))
+                    cur.execute("SELECT nome FROM clientes WHERE id=%s", (cid,))
+                    generico = ((cur.fetchone() or {}).get('nome') or '') == 'CONSUMIDOR AVULSO'
+                    cur.execute("INSERT INTO veiculos (placa, proprietario_id) VALUES (%s,%s) RETURNING id", (placa, None if generico else cid))
                     vid = cur.fetchone()['id']
             numero = _proximo_numero(cur)
             cur.execute("""INSERT INTO ordens_servico (numero, tipo, cliente_id, veiculo_id, user_id, user_nome, status,

@@ -1806,27 +1806,28 @@ function osAvulsoModal(){
   osCarregarCad().then(function(c){
     var mp=c.meus_padroes||{};
     osModal('⚡ Atendimento avulso',
-      '<p class="os-small" style="margin:-4px 0 12px">Consulta, agendamento, serviço rápido. Não precisa de placa, mas sempre tem honorário.</p>'+
-      '<div class="g2"><div class="fg"><label>Nome do cliente *</label><input id="osav-nome" style="text-transform:uppercase"></div>'+
+      '<p class="os-small" style="margin:-4px 0 12px">Consulta, digital, comunicado de venda, serviço rápido. Obrigatório só a <b>placa</b> e o <b>valor cobrado</b>; cliente é opcional.</p>'+
+      '<div class="g2"><div class="fg"><label>Placa *</label><input id="osav-placa" style="text-transform:uppercase" placeholder="ABC1D23"></div>'+
+        '<div class="fg"><label>Nome do cliente (opcional)</label><input id="osav-nome" style="text-transform:uppercase"></div>'+
         '<div class="fg"><label>CPF / CNPJ (opcional — se já tiver cadastro, usa o mesmo)</label><input id="osav-doc"></div>'+
-        '<div class="fg"><label>Celular</label><input id="osav-cel"></div><div class="fg"><label>Placa (opcional)</label><input id="osav-placa" style="text-transform:uppercase"></div></div>'+
+        '<div class="fg"><label>Celular (opcional)</label><input id="osav-cel"></div></div>'+
       '<div class="fg"><label>Serviço *</label><div class="nv-chips" style="margin-bottom:6px">'+(c.avulso_servicos||[]).map(function(s){ return '<button type="button" class="nv-chip" onclick="osE(\'osav-serv\').value=\''+osEsc(s)+'\';osE(\'osav-valor\').focus()">'+osEsc(s)+'</button>'; }).join('')+'</div>'+
         '<input id="osav-serv" placeholder="ou digite o serviço" style="text-transform:uppercase"></div>'+
-      '<div class="g2"><div class="fg"><label>Valor do honorário (R$) *</label><input id="osav-valor" placeholder="0,00"></div>'+
+      '<div class="g2"><div class="fg"><label>Valor cobrado (R$) *</label><input id="osav-valor" placeholder="0,00"></div>'+
         '<div class="fg"><label>&nbsp;</label><label class="os-chk" style="margin:8px 0 0"><input type="checkbox" id="osav-rec" checked onchange="osE(\'osav-recbox\').style.display=this.checked?\'\':\'none\'"> Cliente pagou agora</label></div></div>'+
       '<div id="osav-recbox"><div class="g2"><div class="fg"><label>Forma</label><select id="osav-forma" onchange="osCartaoMostrar(\'osav\')">'+osOpts(c.formas,mp.forma_id,'— forma —')+'</select></div>'+
         '<div class="fg"><label>Conta onde caiu</label><select id="osav-conta">'+osOpts(c.contas,mp.conta_id||osContaPor('SICRED'),'— conta —')+'</select></div></div>'+osCartaoHtml('osav')+'</div>'+
       '<div class="fg"><label>Observação</label><input id="osav-obs"></div>'+
       '<div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn-sec" onclick="osFechar()">Cancelar</button><button class="btn-main" id="osav-bt" onclick="osAvulsoSalvar()">Registrar atendimento</button></div>');
-    osCartaoMostrar('osav'); setTimeout(function(){ osE('osav-nome').focus(); },60);
+    osCartaoMostrar('osav'); setTimeout(function(){ osE('osav-placa').focus(); },60);
   }).catch(osErr);
 }
 function osAvulsoSalvar(){
   var c={nome:osE('osav-nome').value, cpf_cnpj:osE('osav-doc').value, cel:osE('osav-cel').value, placa:osE('osav-placa').value,
          servico:osE('osav-serv').value, valor:osE('osav-valor').value, obs:osE('osav-obs').value};
-  if(!c.nome.trim()){ osMsg('Informe o nome do cliente.','err'); osE('osav-nome').focus(); return; }
+  if(c.placa.replace(/[^A-Za-z0-9]/g,'').length!==7){ osMsg('Informe a placa (7 letras/números).','err'); osE('osav-placa').focus(); return; }
   if(!c.servico.trim()){ osMsg('Escolha ou digite o serviço.','err'); osE('osav-serv').focus(); return; }
-  if(!(nvNum(c.valor)>0)){ osMsg('Atendimento avulso sempre tem honorário: informe o valor.','err'); osE('osav-valor').focus(); return; }
+  if(!(nvNum(c.valor)>0)){ osMsg('Informe o valor cobrado.','err'); osE('osav-valor').focus(); return; }
   if(osE('osav-rec').checked){
     var r={forma_pgto_id:osE('osav-forma').value, conta_id:osE('osav-conta').value};
     if(!r.forma_pgto_id){ osMsg('Escolha a forma de pagamento.','err'); return; }
