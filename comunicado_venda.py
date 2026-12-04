@@ -15,6 +15,7 @@ Rotas:
   GET  /api/comunicado/ambiente               -> homologação/produção e se as chaves estão no Render
   GET  /api/comunicado/preencher?placa=       -> puxa vendedor/comprador/valor do último ATPV e o Renavam/anos da OS
   GET  /api/comunicado/cidade/<cep>           -> código IBGE da cidade (ViaCEP)
+  POST /api/comunicado/ler-atpv {pdf_b64}     -> lê o PDF do ATPV-e (Senatran) e devolve os campos do formulário
   POST /api/comunicado                        -> registra na Carven (inserir) e guarda o protocolo
   POST /api/comunicado/<id>/transmitir        -> transmite ao órgão (é aqui que cobra)
   GET  /api/comunicado/<id>                   -> situação atualizada na Carven
@@ -211,6 +212,138 @@ def ibge_do_cep(cep):
     return int(j["ibge"]), f"{j.get('localidade', '')}/{j.get('uf', '')}", j
 
 
+# ───────────────────────── leitura do PDF do ATPV-e (layout Senatran 2.x) ─────────────────────────
+def _norm(t):
+    import unicodedata
+    t = unicodedata.normalize("NFKD", _s(t)).encode("ascii", "ignore").decode().upper()
+    return re.sub(r"\s+", " ", t.replace("\u2010", "-")).strip()
+
+
+def _endereco_atpv(linhas):
+    """'RUA JOSE F DA SILVA SN QD 6 LT 8' + 'RSD LEBLON II CEP: 72940-000' -> rua, número, complemento, bairro, CEP"""
+    txt = " ".join(_s(l) for l in linhas)
+    cep = ""
+    m = re.search(r"CEP:?\s*(\d{5}-?\d{3})", txt, re.I)
+    if m:
+        cep = _so_dig(m.group(1))
+    l1 = _s(linhas[0]) if linhas else ""
+    l2 = re.sub(r"\s*CEP:?\s*\d{5}-?\d{3}.*$", "", _s(linhas[1]) if len(linhas) > 1 else "", flags=re.I).strip()
+    rua, num, comp = l1, "", ""
+    pal = l1.split()
+    for i, w in enumerate(pal):
+        if i >= 2 and (re.fullmatch(r"\d+[A-Z]?", w) or w.upper() in ("SN", "S/N", "S/Nº", "SN.")):
+            if i > 0 and pal[i - 1].upper() in ("QD", "QUADRA", "LT", "LOTE", "Q", "L", "BL", "AP", "APTO", "CASA"):
+                continue
+            ant = pal[:i]
+            if ant and ant[-1].upper().rstrip(".:") in ("N", "Nº", "NO", "NUM", "NUMERO", "NÚMERO"):
+                ant = ant[:-1]
+            rua, num, comp = " ".join(ant), ("SN" if not w[0].isdigit() else w), " ".join(pal[i + 1:])
+            break
+    else:
+        m2 = re.search(r"\b(QD|QUADRA)\b", l1, re.I)       # sem número: QD/LT vira complemento, número = SN
+        if m2:
+            rua, num, comp = l1[:m2.start()].strip(" ,"), "SN", l1[m2.start():].strip()
+    return {"logradouro": rua.strip(" ,"), "numero": num, "complemento": comp.strip(" ,"), "bairro": l2, "cep": cep}
+
+
+def ler_atpv(pdf):
+    import pymupdf as fitz
+    doc = fitz.open(stream=pdf, filetype="pdf")
+    if not len(doc):
+        raise ValueError("PDF vazio.")
+    pg = doc[0]
+    linhas = []
+    for b in pg.get_text("dict")["blocks"]:
+        for l in b.get("lines", []):
+            t = "".join(sp["text"] for sp in l["spans"]).strip()
+            if t:
+                linhas.append({"t": t, "n": _norm(t), "x": l["bbox"][0], "y0": l["bbox"][1], "y1": l["bbox"][3],
+                               "tam": max(sp["size"] for sp in l["spans"])})
+    if "ATPV" not in " ".join(l["n"] for l in linhas) and "TRANSFERENCIA DE PROPRIEDADE" not in " ".join(l["n"] for l in linhas):
+        raise ValueError("Esse arquivo não parece um ATPV-e (use o PDF original baixado do Detran/Senatran).")
+    rotulos = [l for l in linhas if l["tam"] < 8.5]
+    valores = [l for l in linhas if l["tam"] >= 8.5]
+
+    def achar(nome, zona=None, varias=False):
+        for r in rotulos:
+            if r["n"] != nome or (zona and not zona(r)):
+                continue
+            abaixo = sorted([v for v in valores if 0 <= v["y0"] - r["y1"] + 3 <= 16 and abs(v["x"] - r["x"]) <= 8],
+                            key=lambda v: v["y0"])
+            if not abaixo:
+                return [] if varias else ""
+            if varias:
+                out = [abaixo[0]]
+                for v in sorted([v for v in valores if abs(v["x"] - r["x"]) <= 8 and v["y0"] > abaixo[0]["y0"]], key=lambda v: v["y0"]):
+                    if v["y0"] - out[-1]["y1"] <= 4:
+                        out.append(v)
+                return [v["t"] for v in out]
+            return abaixo[0]["t"]
+        return [] if varias else ""
+
+    # vendedor = coluna da direita no alto; comprador = bloco de baixo
+    y_comp = min([r["y0"] for r in rotulos if r["n"] == "IDENTIFICACAO DO COMPRADOR"] or [10 ** 6])
+    vend = lambda r: r["x"] > 250 and r["y0"] < y_comp
+    comp = lambda r: r["y0"] > y_comp
+
+    uf_det = ""
+    for l in linhas:
+        if l["n"].startswith("DETRAN"):
+            m = re.search(r"DETRAN\s*-\s*([A-Z]{2})", l["n"])
+            if m:
+                uf_det = m.group(1)
+            else:
+                viz = [v for v in linhas if abs(v["y0"] - l["y0"]) < 4 and v["x"] > l["x"] and re.fullmatch(r"[A-Z]{2}", v["n"])]
+                uf_det = viz[0]["n"] if viz else ""
+            break
+    valor = ""
+    for l in linhas:
+        if "VALOR DECLARADO" in l["n"]:
+            viz = [v for v in valores if abs(v["y0"] - l["y0"]) < 6 and re.search(r"\d", v["t"])]
+            valor = viz[0]["t"] if viz else ""
+    data_venda = achar("DATA DECLARADA DA VENDA")
+    ender = achar("ENDERECO DE DOMICILIO OU RESIDENCIA", comp, varias=True)
+    e = _endereco_atpv(ender) if ender else {}
+    def data_iso(x):
+        m = re.search(r"(\d{2})/(\d{2})/(\d{4})", _s(x))
+        return f"{m.group(3)}-{m.group(2)}-{m.group(1)}" if m else ""
+    ano_f, ano_m = _so_dig(achar("ANO FABRICACAO"))[:4], _so_dig(achar("ANO MODELO"))[:4]
+    d = {
+        "placa": re.sub(r"[^A-Z0-9]", "", achar("PLACA").upper()),
+        "renavam": _so_dig(achar("CODIGO RENAVAM")),
+        "ano_fabricacao": ano_f, "ano_modelo": ano_m,
+        "marca_modelo": achar("MARCA / MODELO / VERSAO"), "chassi": achar("CHASSI"),
+        "crv": {"numero": _so_dig(achar("NUMERO CRV")), "codigo_seguranca": _so_dig(achar("CODIGO DE SEGURANCA CRV")),
+                "data_emissao": data_iso(achar("DATA EMISSAO DO CRV")), "uf_emissao": uf_det, "numero_via": ""},
+        "numero_atpv": _so_dig(achar("NUMERO ATPVE")),
+        "vendedor": {"nome": achar("NOME", vend), "doc": _so_dig(achar("CPF/CNPJ", vend)),
+                     "municipio": achar("MUNICIPIO DE DOMICILIO OU RESIDENCIA", vend), "uf": achar("UF", vend)},
+        "comprador": {"nome": achar("NOME", comp), "doc": _so_dig(achar("CPF/CNPJ", comp)),
+                      "municipio": achar("MUNICIPIO DE DOMICILIO OU RESIDENCIA", comp), "uf": achar("UF", comp), **e},
+        "valor": valor, "data_venda": data_iso(data_venda),
+    }
+    if not d["placa"] and not d["renavam"]:
+        raise ValueError("Não consegui ler os dados desse PDF (pode ser foto/escaneado). Use o PDF original do ATPV-e.")
+    return d
+
+
+_MUNIC = {}
+
+
+def ibge_do_municipio(nome, uf):
+    """Código IBGE pelo nome da cidade (API de localidades do IBGE), com cache."""
+    uf = _s(uf).upper()
+    if not re.fullmatch(r"[A-Z]{2}", uf) or not nome:
+        return None, None
+    if uf not in _MUNIC:
+        req = urllib.request.Request(f"https://servicodados.ibge.gov.br/api/v1/localidades/estados/{uf}/municipios",
+                                     headers={"User-Agent": "atpv-sistema"})
+        with urllib.request.urlopen(req, timeout=15) as r:
+            _MUNIC[uf] = {_norm(m["nome"]): (m["id"], m["nome"]) for m in json.loads(r.read().decode("utf-8"))}
+    hit = _MUNIC[uf].get(_norm(nome))
+    return (hit[0], f"{hit[1]}/{uf}") if hit else (None, None)
+
+
 def montar_payload(b):
     """Valida o formulário e monta o JSON da Carven. Devolve (payload, erros)."""
     erros = []
@@ -374,6 +507,35 @@ def registrar(app, db, login_required):
         if not ibge:
             return jsonify(ok=False, erro="CEP não encontrado")
         return jsonify(ok=True, ibge=ibge, cidade=nome, logradouro=j.get("logradouro", ""), bairro=j.get("bairro", ""))
+
+    @app.route("/api/comunicado/ler-atpv", methods=["POST"])
+    @login_required
+    def cv_ler_atpv():
+        if _sem_acesso():
+            return jsonify(ok=False, erro="sem acesso"), 403
+        b64 = _s((request.get_json(silent=True) or {}).get("pdf_b64"))
+        b64 = b64.split(",", 1)[1] if b64.startswith("data:") else b64
+        try:
+            pdf = base64.b64decode(b64)
+        except Exception:
+            return jsonify(ok=False, erro="Arquivo inválido."), 400
+        if not pdf.startswith(b"%PDF"):
+            return jsonify(ok=False, erro="Mande o PDF do ATPV-e (não foto)."), 400
+        if len(pdf) > 8 * 1024 * 1024:
+            return jsonify(ok=False, erro="Arquivo grande demais."), 400
+        try:
+            d = ler_atpv(pdf)
+        except ValueError as e:
+            return jsonify(ok=False, erro=str(e)), 200
+        except Exception as e:
+            return jsonify(ok=False, erro=f"Não consegui ler o PDF: {str(e)[:120]}"), 200
+        # cidade da venda = município do vendedor (no ATPV-e o campo LOCAL costuma vir em branco)
+        try:
+            ib, nm = ibge_do_municipio(d["vendedor"].get("municipio"), d["vendedor"].get("uf"))
+        except Exception:
+            ib, nm = None, None
+        d["venda_cidade"] = {"ibge": ib, "nome": nm}
+        return jsonify(ok=True, dados=d)
 
     @app.route("/api/comunicado/preencher", methods=["GET"])
     @login_required
