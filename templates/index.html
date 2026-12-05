@@ -297,7 +297,7 @@ tr:hover td{background:var(--surf2)}
 </style>
 <style>
 body.loja .modbtn:not([data-mod=atpv]):not([data-mod=crlv]),body.loja #alfa-bt,body.loja #alfa-pn,body.loja .ftab[data-tab=contratante],body.loja #fc-contratante,
-body.loja #ag-faixa,body.loja #doe-faixa,body.loja #cofre-sec,body.loja .hist-del,body.loja .so-escritorio{display:none!important}
+body.loja #ag-faixa,body.loja #doe-faixa,body.loja #cert-faixa,body.loja #cofre-sec,body.loja .hist-del,body.loja .so-escritorio{display:none!important}
 </style>
 </head>
 <body>
@@ -339,9 +339,13 @@ body.loja #ag-faixa,body.loja #doe-faixa,body.loja #cofre-sec,body.loja .hist-de
     <span class="mod-ico">⚙</span> Configurações</button>
   <a class="modbtn" data-mod="crlv" href="/crlv" style="text-decoration:none">
     <span class="mod-ico">🚗</span> Emitir CRLV</a>
+  <a class="modbtn" data-mod="certificados" href="/certificados" style="text-decoration:none">
+    <span class="mod-ico">🔐</span> Certificados</a>
 </nav>
 <div class="ag-faixa" id="ag-faixa">⚠ <span id="ag-faixa-txt"></span>
   <button onclick="modulo('agenda');agAba(0)">Ver atrasados agora</button></div>
+<div class="ag-faixa" id="cert-faixa" style="background:#b8860b">🔐 <span id="cert-faixa-txt"></span>
+  <button style="color:#000" onclick="location.href='/certificados'">Ver certificados</button></div>
 <div class="ag-faixa" id="doe-faixa" style="background:var(--warn);color:#000">📰 <span id="doe-faixa-txt"></span>
   <button style="color:#000" onclick="agDoeIrPara()">Ver no Diário Oficial</button></div>
 
@@ -2945,7 +2949,19 @@ function carregarMe(){
       carregarCofre();
     }
     carregarFiltrosRelatorio();
+    if(d.perfil==='admin'||d.perfil==='funcionario') avisoCertificados();
   });
+}
+
+function avisoCertificados(){
+  fetch('/api/certificados').then(function(r){ return r.json(); }).then(function(c){
+    var f=document.getElementById('cert-faixa'); if(!f) return;
+    if(c && c.n_alerta){
+      f.style.display='flex';
+      document.getElementById('cert-faixa-txt').textContent = c.n_alerta+' certificado(s) digital(is) vencido(s) ou vencendo em até 30 dias: '+
+        c.alerta.map(function(a){ return a.titular+(a.dias<0?' (vencido)':' ('+a.dias+' dias)'); }).join(', ');
+    } else f.style.display='none';
+  }).catch(function(){});
 }
 
 // ═══ ADMIN ════════════════════════════════════════════════════

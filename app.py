@@ -3150,6 +3150,14 @@ try:
 except Exception as _e_crlv:
     print("Emitir CRLV (robô) não carregou: %s" % _e_crlv)
 
+# ── CERTIFICADOS DIGITAIS: controle de vencimento ──
+try:
+    from certificados import registrar as _registrar_certificados
+    if DATABASE_URL:
+        _registrar_certificados(app, db, login_required)
+except Exception as _e_cert:
+    print("Certificados não carregou: %s" % _e_cert)
+
 # ── ALFA: assistente do escritório (só consulta) ──────────────
 try:
     from alfa import registrar as _registrar_alfa

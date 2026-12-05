@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#0d0f14">
+<link rel="icon" type="image/png" sizes="192x192" href="/static/icons/icon-192.png">
+<title>Certificados digitais | Diego Despachante</title>
+<style>
+:root{--bg:#0d0f14;--surf:#161920;--surf2:#1e2229;--bord:#2a2f3a;--acc:#00d4aa;--txt:#e8eaf0;--mut:#8b93a1;--red:#ff4757;--warn:#ffb020;--font:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:var(--font);background:var(--bg);color:var(--txt);min-height:100vh}
+.wrap{max-width:900px;margin:0 auto;padding:18px}
+header{display:flex;align-items:center;gap:12px;margin-bottom:18px;flex-wrap:wrap}
+header img{width:40px;height:40px;border-radius:10px}
+header h1{font-size:20px}
+header small{display:block;color:var(--mut);font-size:12px;font-weight:400}
+header a{margin-left:auto;color:var(--mut);border:1px solid var(--bord);border-radius:8px;padding:7px 12px;text-decoration:none;font-size:13px}
+.faixa{display:none;background:rgba(255,71,87,.12);border:1px solid rgba(255,71,87,.4);color:#ff9aa4;border-radius:12px;padding:12px 14px;margin-bottom:14px;font-size:14px;line-height:1.5}
+.card{background:var(--surf);border:1px solid var(--bord);border-radius:14px;padding:16px;margin-bottom:14px}
+.card h2{font-size:14px;color:var(--mut);text-transform:uppercase;letter-spacing:.07em;margin-bottom:12px}
+.grid{display:grid;grid-template-columns:2fr 1fr 1.2fr;gap:10px}
+.grid .full{grid-column:1/-1}
+@media(max-width:640px){.grid{grid-template-columns:1fr}}
+label{display:block;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.07em;color:var(--mut);margin-bottom:5px}
+input,select{width:100%;background:var(--surf2);border:1px solid var(--bord);border-radius:9px;padding:11px 12px;font-size:15px;color:var(--txt);font-family:var(--font)}
+input:focus,select:focus{outline:none;border-color:var(--acc)}
+.bts{display:flex;gap:8px;margin-top:12px}
+.btn{background:var(--acc);color:#04211b;border:0;border-radius:10px;padding:12px 18px;font-size:15px;font-weight:700;cursor:pointer}
+.btn.sec{background:var(--surf2);color:var(--txt);border:1px solid var(--bord)}
+.msg{margin-top:10px;font-size:14px;color:#ff8a95}
+table{width:100%;border-collapse:collapse}
+th{text-align:left;font-size:11px;color:var(--mut);text-transform:uppercase;letter-spacing:.06em;padding:8px 10px;border-bottom:1px solid var(--bord)}
+td{padding:11px 10px;border-bottom:1px solid var(--bord);font-size:14px;vertical-align:top}
+td small{color:var(--mut)}
+.tag{display:inline-block;border-radius:20px;padding:3px 10px;font-size:12px;font-weight:700;white-space:nowrap}
+.vencido,.urgente{background:rgba(255,71,87,.15);color:#ff8a95}
+.atencao{background:rgba(255,176,32,.15);color:var(--warn)}
+.ok{background:rgba(0,212,170,.12);color:var(--acc)}
+.sem_data{background:var(--surf2);color:var(--mut)}
+.robo{font-size:11px;color:#7cb7ff;font-weight:700}
+.acao{background:none;border:1px solid var(--bord);color:var(--txt);border-radius:7px;padding:5px 9px;font-size:12px;cursor:pointer;margin:2px 0}
+.dica{color:var(--mut);font-size:12px;margin-top:10px;line-height:1.5}
+@media(max-width:640px){ thead{display:none} tr{display:block;border-bottom:1px solid var(--bord);padding:8px 0} td{display:block;border:0;padding:4px 6px} }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <img src="/static/icons/icon-192.png" alt="">
+    <h1>Certificados digitais<small>vencimento e renovação</small></h1>
+    <a href="/">← Voltar ao sistema</a>
+  </header>
+
+  <div class="faixa" id="faixa"></div>
+
+  <div class="card">
+    <h2 id="form-tit">Cadastrar certificado</h2>
+    <div class="grid">
+      <div><label>Titular</label><input id="f-titular" placeholder="Nome de quem é o certificado"></div>
+      <div><label>Tipo</label><select id="f-tipo"><option>A1</option><option>A3</option><option>e-CNPJ</option></select></div>
+      <div><label>Vence em</label><input id="f-vence" type="date"></div>
+      <div class="full"><label>Usado para</label><input id="f-uso" placeholder="Ex.: SNA / Detran, ATPV-e, NFS-e, banco…"></div>
+      <div class="full"><label>Observação</label><input id="f-obs" placeholder="Ex.: renovar na Certisign, senha guardada no Cofre"></div>
+    </div>
+    <div class="bts"><button class="btn" id="bt-salvar" onclick="salvar()">Salvar</button>
+      <button class="btn sec" id="bt-cancelar" style="display:none" onclick="limpar()">Cancelar</button></div>
+    <div class="msg" id="msg"></div>
+    <p class="dica">Os certificados do robô do SNA aparecem sozinhos na lista (o sistema pergunta ao robô). Não guarde senha aqui — só a data.</p>
+  </div>
+
+  <div class="card">
+    <h2>Certificados</h2>
+    <div id="lista">Carregando…</div>
+  </div>
+</div>
+<script>
+var EDITANDO=null, ITENS=[];
+function $(i){return document.getElementById(i);}
+function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];}); }
+function br(d){ if(!d) return '—'; var p=d.split('-'); return p[2]+'/'+p[1]+'/'+p[0]; }
+function tag(i){
+  var d=i.dias;
+  if(i.situacao==='sem_data') return '<span class="tag sem_data">sem data</span>';
+  if(i.situacao==='vencido') return '<span class="tag vencido">VENCIDO há '+(-d)+' dia(s)</span>';
+  if(d===0) return '<span class="tag urgente">vence HOJE</span>';
+  return '<span class="tag '+i.situacao+'">faltam '+d+' dia(s)</span>';
+}
+function carregar(){
+  fetch('/api/certificados').then(function(r){ if(r.status===401){ location.href='/login'; } return r.json(); }).then(function(d){
+    ITENS=d.itens||[];
+    var f=$('faixa');
+    if(d.n_alerta){
+      f.style.display='block';
+      f.innerHTML='⚠ <b>'+d.n_alerta+' certificado(s) vencido(s) ou vencendo em até 30 dias:</b><br>'+
+        d.alerta.map(function(a){ return esc(a.titular)+' — '+(a.dias<0?'vencido':('faltam '+a.dias+' dia(s)'))+(a.uso?' ('+esc(a.uso)+')':''); }).join('<br>');
+    } else f.style.display='none';
+    if(!ITENS.length){ $('lista').innerHTML='<p class="dica">Nenhum certificado cadastrado.</p>'; return; }
+    var h='<table><thead><tr><th>Titular</th><th>Usado para</th><th>Vence em</th><th>Situação</th><th></th></tr></thead><tbody>';
+    ITENS.forEach(function(i){
+      h+='<tr><td><b>'+esc(i.titular)+'</b><br><small>'+esc(i.tipo)+'</small>'+(i.robo?'<br><span class="robo">🤖 lido do robô</span>':'')+'</td>'+
+         '<td>'+esc(i.uso)+(i.obs?'<br><small>'+esc(i.obs)+'</small>':'')+'</td>'+
+         '<td>'+br(i.vence)+'</td><td>'+tag(i)+'</td><td>'+
+         (i.robo?'<small>troca no Render<br>(CERT'+(i.id==='robo1'?'':'2')+'_PFX_B64)</small>':
+          '<button class="acao" onclick="editar('+i.id+')">Editar</button> <button class="acao" onclick="apagar('+i.id+')">Apagar</button>')+
+         '</td></tr>';
+    });
+    $('lista').innerHTML=h+'</tbody></table>'+(d.aviso_robo?'<p class="dica">Robô: '+esc(d.aviso_robo)+'</p>':'');
+  }).catch(function(){ $('lista').textContent='Sem conexão. Atualize a página.'; });
+}
+function limpar(){
+  EDITANDO=null; ['titular','vence','uso','obs'].forEach(function(k){ $('f-'+k).value=''; }); $('f-tipo').value='A1';
+  $('form-tit').textContent='Cadastrar certificado'; $('bt-cancelar').style.display='none'; $('msg').textContent='';
+}
+function editar(id){
+  var i=ITENS.find(function(x){ return x.id===id; }); if(!i) return;
+  EDITANDO=id; $('f-titular').value=i.titular; $('f-tipo').value=i.tipo||'A1'; $('f-vence').value=i.vence||'';
+  $('f-uso').value=i.uso||''; $('f-obs').value=i.obs||'';
+  $('form-tit').textContent='Editando: '+i.titular; $('bt-cancelar').style.display='';
+  window.scrollTo({top:0,behavior:'smooth'});
+}
+function salvar(){
+  var corpo={titular:$('f-titular').value, tipo:$('f-tipo').value, vence:$('f-vence').value, uso:$('f-uso').value, obs:$('f-obs').value};
+  $('bt-salvar').disabled=true;
+  fetch('/api/certificados'+(EDITANDO?('/'+EDITANDO):''),{method:EDITANDO?'PUT':'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(corpo)})
+  .then(function(r){ return r.json(); }).then(function(d){
+    $('bt-salvar').disabled=false;
+    if(!d.ok){ $('msg').textContent=d.erro||'Não salvou.'; return; }
+    limpar(); carregar();
+  }).catch(function(){ $('bt-salvar').disabled=false; $('msg').textContent='Sem conexão.'; });
+}
+function apagar(id){
+  var i=ITENS.find(function(x){ return x.id===id; });
+  if(!confirm('Apagar o certificado de '+(i?i.titular:'')+' da lista?')) return;
+  fetch('/api/certificados/'+id,{method:'DELETE'}).then(function(r){ return r.json(); }).then(function(d){
+    if(!d.ok) alert(d.erro||'Não apagou.'); carregar();
+  });
+}
+carregar();
+</script>
+</body>
+</html>
