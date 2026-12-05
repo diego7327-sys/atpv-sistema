@@ -373,6 +373,8 @@ body.loja #ag-faixa,body.loja #doe-faixa,body.loja #cert-faixa,body.loja #cofre-
   </div>
 </div>
 <div class="right">
+  <div id="lc-pend" style="display:none;margin:10px 16px 0;padding:10px 12px;border-radius:10px;background:rgba(84,160,255,.12);border:1px solid rgba(84,160,255,.45);font-size:13px"></div>
+  <div id="lc-conf" style="display:none;margin:10px 16px 0;padding:10px 12px;border-radius:10px;background:rgba(255,165,2,.10);border:1px solid rgba(255,165,2,.5);font-size:13px"></div>
   <div class="ftabs">
     <button class="ftab active" data-tab="vendedor" onclick="ftab('vendedor')">Vendedor</button>
     <button class="ftab" data-tab="veiculo" onclick="ftab('veiculo')">Veículo</button>
@@ -2309,6 +2311,36 @@ function conferirAssin(){
 // ═══ HISTÓRICO ═══════════════════════════════════════════════
 var HIST_BUSCA='', _histT=null, ATEND_ATUAL=null;
 
+// avisos do link do cliente: preenchidos aguardando conferência + quadro da conferência no formulário
+setInterval(function(){ if(document.visibilityState==='visible') lcPendentes(); },60000);
+function lcPendentes(){
+  fetch('/api/link-cliente/pendentes').then(function(r){ return r.json(); }).then(function(j){
+    var it=(j&&j.itens)||[], el=document.getElementById('lc-pend'); if(!el) return;
+    if(!it.length){ el.style.display='none'; return; }
+    el.innerHTML='<b style="color:#7ab8ff">📩 '+it.length+' procuração(ões) preenchida(s) pelo cliente aguardando conferência:</b> '+
+      it.map(function(x){ return '<button class="btn-fin" style="margin:3px 4px 0 0;color:#7ab8ff;border-color:rgba(84,160,255,.5)" onclick="carregarItem('+x.id+')">'+
+        String(x.nome||'').replace(/</g,'&lt;')+' · '+String(x.placa||'')+'</button>'; }).join('');
+    el.style.display='';
+  }).catch(function(){});
+}
+function lcConfQuadro(d){
+  var el=document.getElementById('lc-conf'); if(!el) return;
+  if(!d || d.origem!=='link_cliente'){ el.style.display='none'; el.innerHTML=''; return; }
+  var L=(d.snap&&d.snap._link)||{}, h='';
+  var esc=function(t){ return String(t==null?'':t).replace(/[&<>]/g,function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;'}[c]; }); };
+  if(d.conferencia==='aguardando'){
+    h='<b style="color:var(--warn)">📩 Preenchido pelo cliente'+(L.enviado?' em '+esc(L.enviado):'')+(L.gerado_por?' (link gerado por '+esc(L.gerado_por)+')':'')+' — aguardando conferência.</b><br>'+
+      'Confira as abas Vendedor, Veículo e Comprador, corrija o que precisar'+(MEU_PERFIL==='empresa'?'':', coloque o valor em ★ Contratante')+' e clique em <b>Salvar histórico</b>'+
+      (MEU_PERFIL==='empresa'?'.':' — a OS é criada nessa hora.')+' Depois mande para assinatura.';
+  } else {
+    h='<b style="color:var(--acc)">✓ Preenchido pelo cliente'+(L.enviado?' em '+esc(L.enviado):'')+' e conferido.</b>';
+  }
+  var c=d.correcoes||[];
+  if(c.length) h+='<div style="margin-top:6px;font-size:12px;color:var(--mut)"><b>Correções feitas depois que o cliente enviou:</b><br>'+
+    c.map(function(x){ return esc(x.quando)+' · '+esc(x.quem)+' — '+esc(x.campo)+': <s>'+esc(x.antes||'(vazio)')+'</s> → <b style="color:var(--txt)">'+esc(x.depois||'(vazio)')+'</b>'; }).join('<br>')+'</div>';
+  el.innerHTML=h; el.style.display='';
+}
+
 function carregarHist(){
   var url='/api/historico?limite=100'+(HIST_BUSCA?'&q='+encodeURIComponent(HIST_BUSCA):'');
   fetch(url).then(function(r){return r.json();}).then(function(d){
@@ -2317,6 +2349,7 @@ function carregarHist(){
     document.getElementById('st-total').textContent=(d&&typeof d.total==='number')?d.total:itens.length;
     renderHist(itens);
   }).catch(function(){});
+  lcPendentes();
 }
 function ctCortesia(){
   var cv=document.getElementById('ct_valor_servico'); if(!cv) return;
@@ -2687,6 +2720,7 @@ function carregarItem(i){
     if(d.erro){ showAlert(d.erro,'err'); return; }
     var snap=d.snap||{};
     CAMPOS_TODOS.forEach(function(k){var el=document.getElementById(k);if(el)el.value=snap[k]||'';});
+    lcConfQuadro(d);
     // Quem assinou: volta o atendimento no mesmo estado em que foi salvo.
     var qa=document.querySelector('input[name="quem_assina"][value="'+(snap._quem_assina==='proc'?'proc':'dono')+'"]');
     if(qa){ qa.checked=true; alternarProcurador(); }
@@ -2732,7 +2766,10 @@ function salvar(cb){
     .then(function(r){ return r.json(); }).then(function(d){
       if(d.erro){ showAlert(d.erro,'err'); return; }
       window.ATEND_CHAVE={nome:nome,placa:placa}; window.ATPV_SALVO=JSON.stringify(snap);
-      carregarHist(); showAlert('✓ Alterações salvas no atendimento'+(d.os_numero?' — OS '+d.os_numero:'')+'!','ok');
+      carregarHist();
+      if(d.conferido) showAlert('✓ Conferido!'+(d.os_numero?' OS '+d.os_numero+' criada.':'')+' Agora mande para assinatura.','ok');
+      else showAlert('✓ Alterações salvas no atendimento'+(d.os_numero?' — OS '+d.os_numero:'')+'!','ok');
+      fetch('/api/historico/'+ATEND_ATUAL+'/snap').then(function(r){ return r.json(); }).then(lcConfQuadro).catch(function(){});
       if(typeof cb==='function') cb();
       salvarCadastros();
       if(g('ct_nome')||g('ct_tel')) salvarContratanteAtual(true);
@@ -2792,7 +2829,7 @@ function limparAba(){
   showAlert('Campos da aba "'+tabAtual+'" limpos!','ok');
 }
 function limparTudo(){
-  ATEND_ATUAL=null; window.ATEND_CHAVE=null;
+  ATEND_ATUAL=null; window.ATEND_CHAVE=null; lcConfQuadro(null);
   CAMPOS_TODOS.forEach(function(k){var el=document.getElementById(k);if(el){el.value='';el.classList.remove('ia');}});
   voltarParaProprietario();
   document.getElementById('paste-txt').value='';

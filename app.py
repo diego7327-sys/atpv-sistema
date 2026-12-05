@@ -511,7 +511,7 @@ EMPRESA_API_OK = (
     ("POST", r"/api/crlv-robo/\d+/email$"), ("GET", r"/api/crlv-robo/\d+/link$"),
     ("GET", r"/api/vendedores$"),          # lista de nomes dos vendedores da própria loja
     # Link para o cliente preencher a procuração (a loja gera para o cliente dela)
-    ("GET", r"/api/link-cliente$"), ("POST", r"/api/link-cliente$"), ("GET", r"/api/link-cliente/placa/[A-Za-z0-9-]+$"),
+    ("GET", r"/api/link-cliente$"), ("POST", r"/api/link-cliente$"), ("GET", r"/api/link-cliente/placa/[A-Za-z0-9-]+$"), ("GET", r"/api/link-cliente/pendentes$"),
     # Consulta detalhada (robô do SNA) para as concessionárias
     ("GET", r"/api/consulta-det$"), ("POST", r"/api/consulta-det$"), ("GET", r"/api/consulta-det/\d+$"),
     ("POST", r"/api/consulta-det/\d+/email$"), ("GET", r"/api/consulta-det/\d+/link$"),
@@ -884,10 +884,22 @@ def api_hist_put(aid):
     snap = data.get("snap") or {}
     cond, params = _escopo_empresa()
     with db(commit=True) as cur:
-        cur.execute("SELECT id, valor_cobrado, snap FROM atendimentos WHERE id = %s" + cond, [aid] + params)
+        cur.execute("SELECT id, valor_cobrado, snap, origem, conferencia FROM atendimentos WHERE id = %s" + cond, [aid] + params)
         atual = cur.fetchone()
         if not atual:
             return jsonify({"erro": "Atendimento não encontrado"}), 404
+        antigo = dict(atual['snap'] or {})
+        if antigo.get('_link') and not snap.get('_link'):   # guarda o registro do link do cliente (aceite, quem gerou)
+            snap['_link'] = antigo['_link']
+        if atual.get('origem') == 'link_cliente':           # preenchido pelo cliente: registra quem corrigiu e o quê
+            reg = app.config.get('ATPV_CORRECOES')
+            if reg:
+                cur.execute("SAVEPOINT atpv_corr")
+                try:
+                    reg(cur, aid, antigo, snap)
+                except Exception as e:
+                    cur.execute("ROLLBACK TO SAVEPOINT atpv_corr")
+                    print("Registro de correções falhou:", e)
         if session.get('perfil') == 'empresa':      # loja não mexe no valor lançado pelo escritório
             for k in ("ct_valor_servico", "ct_status_pgto"):
                 if (atual['snap'] or {}).get(k):
@@ -900,6 +912,19 @@ def api_hist_put(aid):
                      data.get("contratante_nome", ""), data.get("contratante_cpf", ""),
                      data.get("contratante_tipo", ""), data.get("ct_pgto", ""), data.get("obs", ""), Json(snap), aid))
         os_num = None
+        if atual.get('conferencia') == 'aguardando':
+            # conferência do que o cliente preencheu: agora sim nasce a OS (igual ao primeiro "Salvar histórico")
+            cur.execute("UPDATE atendimentos SET conferencia='conferido', valor_cobrado=%s, status_pgto=%s WHERE id=%s",
+                        (str(data.get("valor_cobrado") or "").strip(), data.get("status_pgto") or "pendente", aid))
+            criar = app.config.get('OS_DE_ATPV')
+            if criar:
+                cur.execute("SAVEPOINT os_atpv")
+                try:
+                    os_num = criar(cur, aid, data, snap)
+                except Exception as e:
+                    cur.execute("ROLLBACK TO SAVEPOINT os_atpv")
+                    print("ATPV→OS (conferência) falhou:", e)
+            return jsonify({"ok": True, "id": aid, "atualizado": True, "conferido": True, "os_numero": os_num})
         gancho = app.config.get('OS_ATPV_ATUALIZA')
         if gancho:
             cur.execute("SAVEPOINT os_atpv")
@@ -945,15 +970,22 @@ def api_hist_del(aid):
 def api_hist_snap(aid):
     cond, params = _escopo_empresa()
     with db() as cur:
-        cur.execute("SELECT snap FROM atendimentos WHERE id = %s" + cond, [aid] + params)
+        cur.execute("SELECT snap, origem, conferencia FROM atendimentos WHERE id = %s" + cond, [aid] + params)
         row = cur.fetchone()
+        corr = []
+        if row and row.get('origem') == 'link_cliente' and app.config.get('ATPV_CORRECOES_LISTA'):
+            try:
+                corr = app.config['ATPV_CORRECOES_LISTA'](cur, aid)
+            except Exception:
+                corr = []
     if not row:
         return jsonify({"erro": "Não encontrado"}), 404
     sn = dict(row['snap'] or {})
     if session.get('perfil') == 'empresa':
         for k in ("ct_valor_servico", "ct_status_pgto"):
             sn.pop(k, None)
-    return jsonify({"ok": True, "snap": sn})
+    return jsonify({"ok": True, "snap": sn, "origem": row.get('origem') or '', "conferencia": row.get('conferencia') or '',
+                    "correcoes": corr})
 
 @app.route("/api/historico/<int:aid>/financeiro", methods=["PUT"])
 @login_required

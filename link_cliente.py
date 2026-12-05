@@ -47,6 +47,16 @@ CREATE TABLE IF NOT EXISTS atpv_links (
 );
 CREATE INDEX IF NOT EXISTS atpv_links_criado_idx ON atpv_links (criado DESC);
 ALTER TABLE atpv_links ADD COLUMN IF NOT EXISTS consultas_cpf INTEGER DEFAULT 0;
+CREATE TABLE IF NOT EXISTS atpv_correcoes (
+    id             BIGSERIAL PRIMARY KEY,
+    atendimento_id BIGINT NOT NULL,
+    quando         TIMESTAMPTZ DEFAULT NOW(),
+    user_nome      TEXT DEFAULT '',
+    campo          TEXT DEFAULT '',
+    antes          TEXT DEFAULT '',
+    depois         TEXT DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS atpv_correcoes_at_idx ON atpv_correcoes (atendimento_id);
 """
 LIMITE_CPF = 4   # consultas pagas de CPF por link (a página é pública)
 
@@ -266,3 +276,46 @@ def registrar(app, db, login_required):
             aid = cur.fetchone()["id"]
             cur.execute("UPDATE atpv_links SET usado_em = NOW(), atendimento_id = %s WHERE id = %s", (aid, lk["id"]))
         return jsonify(ok=True)
+
+    # ── PASSO 4: conferência do escritório ──────────────────────────────────────
+    ROTULOS = {
+        "v_nome": "Vendedor — nome", "v_cpf": "Vendedor — CPF/CNPJ", "v_rg": "Vendedor — RG", "v_rg_org": "Vendedor — órgão exp.",
+        "v_ecivil": "Vendedor — estado civil", "v_nasc": "Vendedor — nascimento", "v_end": "Vendedor — endereço",
+        "v_bairro": "Vendedor — bairro", "v_cidade": "Vendedor — cidade", "v_cep": "Vendedor — CEP", "v_cel": "Vendedor — celular",
+        "v_email": "Vendedor — e-mail",
+        "p_nome": "Procurador — nome", "p_cpf": "Procurador — CPF", "p_rg": "Procurador — RG", "p_rg_org": "Procurador — órgão exp.",
+        "p_nasc": "Procurador — nascimento", "p_cel": "Procurador — celular", "p_email": "Procurador — e-mail",
+        "ve_placa": "Veículo — placa", "ve_modelo": "Veículo — marca/modelo", "ve_chassi": "Veículo — chassi", "ve_ano": "Veículo — ano",
+        "c_nome": "Comprador — nome", "c_cpf": "Comprador — CPF/CNPJ", "c_rg": "Comprador — RG", "c_nasc": "Comprador — nascimento",
+        "c_valor": "Comprador — valor da venda", "c_end": "Comprador — endereço", "c_bairro": "Comprador — bairro",
+        "c_cidade": "Comprador — cidade", "c_cep": "Comprador — CEP", "c_email": "Comprador — e-mail",
+    }
+
+    def registrar_correcoes(cur, aid, antigo, novo):
+        quem = session.get("user_nome") or "—"
+        for k, rot in ROTULOS.items():
+            a, b = str(antigo.get(k) or "").strip(), str(novo.get(k) or "").strip()
+            if a != b:
+                cur.execute("INSERT INTO atpv_correcoes (atendimento_id, user_nome, campo, antes, depois) VALUES (%s,%s,%s,%s,%s)",
+                            (aid, quem, rot, a[:300], b[:300]))
+
+    def lista_correcoes(cur, aid):
+        cur.execute("SELECT * FROM atpv_correcoes WHERE atendimento_id = %s ORDER BY id", (aid,))
+        return [{"quando": r["quando"].astimezone(BR).strftime("%d/%m/%Y %H:%M"), "quem": r["user_nome"],
+                 "campo": r["campo"], "antes": r["antes"], "depois": r["depois"]} for r in cur.fetchall()]
+
+    app.config["ATPV_CORRECOES"] = registrar_correcoes
+    app.config["ATPV_CORRECOES_LISTA"] = lista_correcoes
+
+    @app.route("/api/link-cliente/pendentes", methods=["GET"])
+    @login_required
+    def link_cli_pendentes():
+        """Preenchidos pelo cliente que ainda não foram conferidos (a loja só vê os dela)."""
+        cond, par = "", []
+        if session.get("perfil") == "empresa":
+            cond, par = " AND empresa_id = %s", [session.get("empresa_id")]
+        with db() as cur:
+            cur.execute("SELECT id, nome, placa, modelo, data FROM atendimentos WHERE conferencia = 'aguardando'" + cond +
+                        " ORDER BY id DESC LIMIT 30", par)
+            itens = [dict(r) for r in cur.fetchall()]
+        return jsonify(itens=itens)
