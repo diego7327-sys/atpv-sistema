@@ -1,0 +1,391 @@
+"""
+consulta_det.py - "Consulta detalhada" do veículo para as concessionárias (robô do SNA).
+
+Pedido do Diego (05/12/2026):
+  - Aba "Consulta detalhada" na mesma tela do celular (/crlv), ao lado de Placa e Chassi.
+  - Qualquer placa (não precisa ter serviço do escritório). Não é cobrado: só registra
+    (loja, vendedor, placa, data e hora).
+  - O robô (robo-detran) faz a consulta completa no SNA com as regras das concessionárias e devolve
+    um PDF com a planilha de orçamento na 1ª folha e as telas do Detran.
+  - Quando fica pronta, vai sozinha para o e-mail do vendedor que pediu; na lista dá para reenviar
+    por e-mail ou mandar pelo WhatsApp (link de 7 dias), igual ao CRLV.
+
+Rotas:
+  POST /api/consulta-det                 -> {placa, vendedor_id} (escritório: vendedor_id ou {vendedor, email})
+  GET  /api/consulta-det                 -> lista (?placa=...; sem filtro = últimos 7 dias)
+  GET  /api/consulta-det/<id>            -> situação de um pedido
+  GET  /consulta-det/<id>.pdf            -> o PDF
+  POST /api/consulta-det/<id>/email      -> reenviar por e-mail
+  GET  /api/consulta-det/<id>/link       -> link do PDF (7 dias, sem login) para o WhatsApp
+  GET  /consulta/d/<token>               -> o PDF pelo link
+"""
+import base64
+import json
+import os
+import re
+import threading
+import time
+import urllib.error
+import urllib.request
+from datetime import timedelta
+
+from flask import jsonify, request, session, Response
+
+from laudo_leilao import _agora, _s, PLACA_RE
+
+import email_envio
+import vendedores as VEND
+
+ROBO_URL = (os.environ.get("ROBO_URL") or "https://robo-detran.onrender.com").rstrip("/")
+ESPERA_ROBO_MIN = 45        # a consulta completa pode demorar (fila + muitas telas)
+LINK_DIAS = 7
+FMT = "%Y-%m-%d %H:%M:%S"
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS consulta_det (
+    id             BIGSERIAL PRIMARY KEY,
+    placa          TEXT DEFAULT '',
+    empresa_id     TEXT DEFAULT '',
+    empresa_nome   TEXT DEFAULT '',
+    usuario        TEXT DEFAULT '',
+    vendedor       TEXT DEFAULT '',
+    vendedor_id    BIGINT,
+    vendedor_email TEXT DEFAULT '',
+    criado         TEXT DEFAULT '',
+    atualizado     TEXT DEFAULT '',
+    status         TEXT DEFAULT 'fila',
+    erro           TEXT DEFAULT '',
+    veiculo        TEXT DEFAULT '',
+    r2_chave       TEXT DEFAULT '',
+    pdf_b64        TEXT DEFAULT '',
+    email_status   TEXT DEFAULT '',
+    email_para     TEXT DEFAULT '',
+    email_em       TEXT DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS consulta_det_placa_idx ON consulta_det (placa);
+CREATE INDEX IF NOT EXISTS consulta_det_status_idx ON consulta_det (status);
+"""
+
+STATUS_TXT = {
+    "fila": "Na fila do robô",
+    "processando": "Consulta sendo realizada…",
+    "ok": "Pronta",
+    "erro": "Não deu certo (a equipe vai verificar)",
+}
+
+
+def _agora_txt():
+    return _agora().strftime(FMT)
+
+
+def _robo(metodo, caminho, corpo=None, timeout=60):
+    chave = (os.environ.get("ROBO_API_KEY") or "").strip()
+    if not chave:
+        raise RuntimeError("ROBO_API_KEY não configurada no Render do atpv-sistema")
+    dados = json.dumps(corpo).encode("utf-8") if corpo is not None else None
+    req = urllib.request.Request(ROBO_URL + caminho, method=metodo, data=dados,
+                                 headers={"X-Api-Key": chave, "Content-Type": "application/json",
+                                          "Accept": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return json.loads(r.read().decode("utf-8") or "{}")
+    except urllib.error.HTTPError as e:
+        try:
+            return json.loads(e.read().decode("utf-8") or "{}") | {"_http": e.code}
+        except Exception:
+            return {"ok": False, "erro": f"robô respondeu {e.code}", "_http": e.code}
+
+
+def registrar(app, db, login_required):
+    with db(commit=True) as cur:
+        cur.execute(SCHEMA)
+    try:
+        import armazenamento as ARM
+    except Exception:
+        ARM = None
+
+    trava = threading.Lock()
+    rodando = set()
+
+    def _atualiza(id_, **campos):
+        campos["atualizado"] = _agora_txt()
+        sets = ", ".join(f"{k} = %s" for k in campos)
+        with db(commit=True) as cur:
+            cur.execute(f"UPDATE consulta_det SET {sets} WHERE id = %s", list(campos.values()) + [id_])
+
+    def _ler(id_):
+        with db() as cur:
+            cur.execute("SELECT * FROM consulta_det WHERE id = %s", (id_,))
+            return cur.fetchone()
+
+    def _guardar_pdf(id_, placa, pdf):
+        if ARM and ARM.r2_ativo():
+            try:
+                chave = ARM.chave_nova(f"Consulta_{placa}_{id_}.pdf", pasta="consultas")
+                ARM.r2_gravar(chave, pdf, "application/pdf")
+                return chave, ""
+            except Exception as e:
+                print("consulta_det: R2 falhou, guardando no banco:", e)
+        return "", base64.b64encode(pdf).decode()
+
+    def _pdf_de(r):
+        if r["r2_chave"] and ARM:
+            return ARM.r2_ler(r["r2_chave"])
+        return base64.b64decode(r["pdf_b64"])
+
+    def _mandar_email(r, para, nome=""):
+        placa = r["placa"]
+        linhas = [f"Segue em anexo a <b>consulta detalhada</b> do veículo <b>{email_envio._esc(placa)}</b>.",
+                  "Na primeira folha está o orçamento; depois vêm as telas do Detran."]
+        if r["veiculo"]:
+            linhas.insert(1, email_envio._esc(r["veiculo"]))
+        if r["empresa_nome"]:
+            linhas.append(f"Pedido pela {email_envio._esc(r['empresa_nome'])}"
+                          + (f" ({email_envio._esc(r['vendedor'])})" if r["vendedor"] else "") + ".")
+        try:
+            ok, info = email_envio.enviar(
+                para, f"Consulta detalhada {placa} - Diego Despachante",
+                email_envio.modelo(f"Consulta detalhada {placa}", nome, linhas),
+                anexos=[(f"Consulta_{placa}.pdf", _pdf_de(r))],
+                texto=f"Segue em anexo a consulta detalhada do veículo {placa}. Diego Despachante - Anápolis/GO")
+        except Exception as e:
+            ok, info = False, str(e)[:300]
+        _atualiza(r["id"], email_status="enviado" if ok else "erro: " + info,
+                  email_para=para, email_em=_agora_txt())
+        return ok, ("" if ok else info)
+
+    def _rodar(id_):
+        with trava:
+            if id_ in rodando:
+                return
+            rodando.add(id_)
+        try:
+            r = _ler(id_)
+            if not r:
+                return
+            corpo = {"placa": r["placa"],
+                     "origem": "atpv-sistema" + (f" / {r['empresa_nome']}" if r["empresa_nome"] else "")}
+            _atualiza(id_, status="processando")
+            res, reenviado = None, False
+            pedido = _robo("POST", "/api/consulta", corpo)
+            if not pedido.get("ok"):
+                raise RuntimeError(pedido.get("erro") or "o robô não aceitou o pedido")
+            fim = time.time() + ESPERA_ROBO_MIN * 60
+            while time.time() < fim:
+                time.sleep(10)
+                try:
+                    st = _robo("GET", "/api/consulta/" + pedido["id"])
+                except Exception:
+                    continue
+                if st.get("perdido") and not reenviado:
+                    pedido = _robo("POST", "/api/consulta", corpo)
+                    reenviado = True
+                    continue
+                if st.get("pronto"):
+                    res = st
+                    break
+            if res is None:
+                raise RuntimeError("o robô demorou demais para responder")
+            if res.get("ok") and res.get("pdf_b64"):
+                v = res.get("veiculo") or {}
+                desc = " · ".join(x for x in [v.get("marca_modelo"),
+                                              "/".join(y for y in [v.get("ano_fab"), v.get("ano_mod")] if y),
+                                              v.get("uf")] if x)
+                chave, b64 = _guardar_pdf(id_, r["placa"], base64.b64decode(res["pdf_b64"]))
+                _atualiza(id_, status="ok", erro="", veiculo=desc[:200], r2_chave=chave, pdf_b64=b64)
+                r2 = _ler(id_)
+                if r2 and r2["vendedor_email"]:
+                    _mandar_email(r2, r2["vendedor_email"], r2["vendedor"])
+            else:
+                _atualiza(id_, status="erro", erro=_s(res.get("erro"))[:300] or "o robô não gerou a consulta")
+        except Exception as e:
+            _atualiza(id_, status="erro", erro=str(e)[:300])
+        finally:
+            with trava:
+                rodando.discard(id_)
+
+    def _disparar(id_):
+        threading.Thread(target=_rodar, args=(id_,), daemon=True).start()
+
+    def _agendador():
+        """Retoma pedidos que ficaram parados num reinício do sistema."""
+        time.sleep(90)
+        while True:
+            try:
+                velho = (_agora() - timedelta(minutes=ESPERA_ROBO_MIN + 5)).strftime(FMT)
+                with db(commit=True) as cur:
+                    cur.execute("""UPDATE consulta_det SET status = 'fila', atualizado = %s
+                                   WHERE status IN ('fila', 'processando') AND atualizado <> '' AND atualizado < %s
+                                   RETURNING id""", (_agora_txt(), velho))
+                    ids = [x["id"] for x in cur.fetchall()]
+                for i in ids:
+                    _disparar(i)
+            except Exception as e:
+                print("consulta_det agendador:", e)
+            time.sleep(300)
+
+    threading.Thread(target=_agendador, daemon=True).start()
+
+    def _pode_ver(r):
+        if session.get("perfil") == "empresa":
+            return _s(r["empresa_id"]) == _s(session.get("empresa_id"))
+        return True
+
+    def _publico(r):
+        d = {k: r[k] for k in ("id", "placa", "empresa_nome", "usuario", "vendedor", "vendedor_id", "criado",
+                               "status", "erro", "veiculo")}
+        d["tipo"] = "consulta"
+        d["status_txt"] = STATUS_TXT.get(r["status"], r["status"])
+        d["email_para"] = r["email_para"] or ""
+        d["email_em"] = r["email_em"] or ""
+        st = r["email_status"] or ""
+        d["email_ok"] = st == "enviado"
+        d["email_falhou"] = st.startswith("erro")
+        if session.get("perfil") == "empresa":
+            d.pop("usuario", None)
+            d["erro"] = ""
+        else:
+            d["email_erro"] = st[6:] if st.startswith("erro") else ""
+        return d
+
+    @app.route("/api/consulta-det", methods=["POST"])
+    @login_required
+    def cdet_pedir():
+        b = request.get_json(silent=True) or {}
+        placa = re.sub(r"[^A-Z0-9]", "", _s(b.get("placa")).upper())
+        if not PLACA_RE.match(placa):
+            return jsonify(ok=False, erro="Placa inválida."), 400
+        vendedor = re.sub(r"\s+", " ", _s(b.get("vendedor")))[:80]
+        v_id, v_email = None, ""
+        if session.get("perfil") == "empresa":
+            v = VEND.do_vendedor(db, b.get("vendedor_id"), session.get("empresa_id"))
+            if not v:
+                return jsonify(ok=False, erro="Escolha o seu nome na lista de vendedores."), 400
+            v_id, vendedor, v_email = v["id"], v["nome"], v["email"]
+        elif b.get("vendedor_id"):
+            v = VEND.do_vendedor(db, b.get("vendedor_id"))
+            if v:
+                v_id, vendedor, v_email = v["id"], v["nome"], v["email"]
+        else:
+            e = _s(b.get("email")).strip().lower()[:120]
+            if e and not email_envio.email_valido(e):
+                return jsonify(ok=False, erro="E-mail inválido."), 400
+            v_email = e
+        limite = (_agora() - timedelta(minutes=10)).strftime(FMT)
+        with db() as cur:
+            cur.execute("""SELECT id FROM consulta_det WHERE placa = %s AND status IN ('fila','processando')
+                           AND criado >= %s ORDER BY id DESC LIMIT 1""", (placa, limite))
+            ja = cur.fetchone()
+        if ja and not b.get("forcar"):
+            return jsonify(ok=True, id=ja["id"], repetido=True)
+        emp_id, emp_nome = "", ""
+        if session.get("perfil") == "empresa":
+            emp_id = _s(session.get("empresa_id"))
+            try:
+                with db() as cur:
+                    cur.execute("SELECT nome FROM empresas WHERE id = %s", (emp_id,))
+                    e = cur.fetchone()
+                emp_nome = e["nome"] if e else ""
+            except Exception:
+                pass
+        agora = _agora_txt()
+        with db(commit=True) as cur:
+            cur.execute("""INSERT INTO consulta_det (placa, empresa_id, empresa_nome, usuario, vendedor, vendedor_id,
+                                                     vendedor_email, criado, atualizado, status)
+                           VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,'fila') RETURNING id""",
+                        (placa, emp_id, emp_nome, _s(session.get("user_nome")), vendedor, v_id, v_email, agora, agora))
+            id_ = cur.fetchone()["id"]
+        _disparar(id_)
+        return jsonify(ok=True, id=id_)
+
+    @app.route("/api/consulta-det/<int:id_>", methods=["GET"])
+    @login_required
+    def cdet_status(id_):
+        r = _ler(id_)
+        if not r or not _pode_ver(r):
+            return jsonify(ok=False, erro="não encontrado"), 404
+        return jsonify(ok=True, **_publico(r))
+
+    @app.route("/api/consulta-det", methods=["GET"])
+    @login_required
+    def cdet_lista():
+        placa = re.sub(r"[^A-Z0-9]", "", _s(request.args.get("placa")).upper())
+        cond, par = ["1=1"], []
+        if session.get("perfil") == "empresa":
+            cond.append("empresa_id = %s"); par.append(_s(session.get("empresa_id")))
+        if placa:
+            cond.append("placa LIKE %s"); par.append("%" + placa + "%")
+        else:
+            cond.append("criado >= %s"); par.append((_agora() - timedelta(days=7)).strftime(FMT))
+        with db() as cur:
+            cur.execute(f"SELECT * FROM consulta_det WHERE {' AND '.join(cond)} ORDER BY id DESC LIMIT 300", par)
+            itens = [_publico(r) for r in cur.fetchall()]
+        return jsonify(ok=True, itens=itens)
+
+    @app.route("/consulta-det/<int:id_>.pdf", methods=["GET"])
+    @login_required
+    def cdet_pdf(id_):
+        r = _ler(id_)
+        if not r or r["status"] != "ok" or not _pode_ver(r):
+            return Response("Consulta não encontrada.", 404, mimetype="text/plain")
+        return Response(_pdf_de(r), mimetype="application/pdf",
+                        headers={"Content-Disposition": f'inline; filename="Consulta_{r["placa"]}.pdf"'})
+
+    @app.route("/api/consulta-det/<int:id_>/email", methods=["POST"])
+    @login_required
+    def cdet_email(id_):
+        r = _ler(id_)
+        if not r or r["status"] != "ok" or not _pode_ver(r):
+            return jsonify(ok=False, erro="Consulta não encontrada."), 404
+        if not email_envio.configurado():
+            return jsonify(ok=False, erro="O envio de e-mail ainda não está ligado. Avise o escritório."), 503
+        b = request.get_json(silent=True) or {}
+        para, nome = "", ""
+        if b.get("vendedor_id"):
+            emp = session.get("empresa_id") if session.get("perfil") == "empresa" else None
+            v = VEND.do_vendedor(db, b.get("vendedor_id"), emp)
+            if not v:
+                return jsonify(ok=False, erro="Vendedor não encontrado."), 400
+            para, nome = v["email"], v["nome"]
+        elif session.get("perfil") != "empresa" and b.get("email"):
+            para = _s(b.get("email")).strip().lower()
+        elif r["vendedor_email"]:
+            para, nome = r["vendedor_email"], r["vendedor"]
+        if not email_envio.email_valido(para):
+            return jsonify(ok=False, erro="Escolha para quem mandar."), 400
+        ok, erro = _mandar_email(r, para, nome)
+        if not ok:
+            print("consulta_det e-mail:", erro)
+            msg = "Não foi possível mandar o e-mail agora." + ("" if session.get("perfil") == "empresa" else " " + erro)
+            return jsonify(ok=False, erro=msg), 502
+        return jsonify(ok=True, para=para)
+
+    def _assinador():
+        from itsdangerous import URLSafeTimedSerializer
+        return URLSafeTimedSerializer(app.secret_key, salt="consulta-link")
+
+    @app.route("/api/consulta-det/<int:id_>/link", methods=["GET"])
+    @login_required
+    def cdet_link(id_):
+        r = _ler(id_)
+        if not r or r["status"] != "ok" or not _pode_ver(r):
+            return jsonify(ok=False, erro="Consulta não encontrada."), 404
+        url = request.host_url.rstrip("/").replace("http://", "https://") + "/consulta/d/" + _assinador().dumps(id_)
+        texto = f"Consulta detalhada do veículo {r['placa']}:\n{url}\n\nDiego Despachante"
+        return jsonify(ok=True, url=url, texto=texto, dias=LINK_DIAS)
+
+    @app.route("/consulta/d/<tok>", methods=["GET"])
+    def cdet_link_abrir(tok):
+        try:
+            id_ = int(_assinador().loads(tok, max_age=LINK_DIAS * 86400))
+        except Exception:
+            return Response("Link vencido ou inválido. Peça a consulta de novo ao vendedor.", 404,
+                            mimetype="text/plain; charset=utf-8")
+        r = _ler(id_)
+        if not r or r["status"] != "ok":
+            return Response("Consulta não encontrada.", 404, mimetype="text/plain; charset=utf-8")
+        resp = Response(_pdf_de(r), mimetype="application/pdf",
+                        headers={"Content-Disposition": f'inline; filename="Consulta_{r["placa"]}.pdf"'})
+        resp.headers["Cache-Control"] = "private, no-store"
+        resp.headers["X-Robots-Tag"] = "noindex"
+        return resp

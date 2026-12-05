@@ -507,6 +507,9 @@ EMPRESA_API_OK = (
     ("GET", r"/api/crlv-robo$"), ("POST", r"/api/crlv-robo$"), ("GET", r"/api/crlv-robo/\d+$"),
     ("POST", r"/api/crlv-robo/\d+/email$"), ("GET", r"/api/crlv-robo/\d+/link$"),
     ("GET", r"/api/vendedores$"),          # lista de nomes dos vendedores da própria loja
+    # Consulta detalhada (robô do SNA) para as concessionárias
+    ("GET", r"/api/consulta-det$"), ("POST", r"/api/consulta-det$"), ("GET", r"/api/consulta-det/\d+$"),
+    ("POST", r"/api/consulta-det/\d+/email$"), ("GET", r"/api/consulta-det/\d+/link$"),
 )
 EMPRESA_CFG_OK = ("nome", "cod", "cnpj", "end", "cep", "cidade", "assinatura")
 
@@ -544,7 +547,8 @@ def _trava_empresa():
         return None
     if cam.startswith('/assinar') or cam.startswith('/assinatura/') or cam.startswith('/a/'):
         return None
-    if cam in ('/crlv', '/crlv.webmanifest') or re.match(r'/crlv-robo/\d+\.pdf$', cam) or cam.startswith('/crlv/d/'):
+    if cam in ('/crlv', '/crlv.webmanifest') or re.match(r'/crlv-robo/\d+\.pdf$', cam) or cam.startswith('/crlv/d/') \
+            or re.match(r'/consulta-det/\d+\.pdf$', cam) or cam.startswith('/consulta/d/'):
         return None
     if not cam.startswith('/api/'):
         return jsonify({"erro": "Sem permissão"}), 403
@@ -3188,6 +3192,14 @@ try:
         _registrar_crlv_robo(app, db, login_required)
 except Exception as _e_crlv:
     print("Emitir CRLV (robô) não carregou: %s" % _e_crlv)
+
+# ── CONSULTA DETALHADA (robô do SNA) para as concessionárias ──
+try:
+    from consulta_det import registrar as _registrar_consulta_det
+    if DATABASE_URL:
+        _registrar_consulta_det(app, db, login_required)
+except Exception as _e_cdet:
+    print("Consulta detalhada não carregou: %s" % _e_cdet)
 
 # ── CERTIFICADOS DIGITAIS: controle de vencimento ──
 try:
