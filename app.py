@@ -476,6 +476,8 @@ EMPRESA_API_OK = (
     ("GET", r"/api/assinaturas$"), ("POST", r"/api/assinaturas/\d+/atualizar$"),
     # Emitir CRLV (robô do SNA): a loja pede e baixa o CRLV-e dos veículos com serviço do escritório
     ("GET", r"/api/crlv-robo$"), ("POST", r"/api/crlv-robo$"), ("GET", r"/api/crlv-robo/\d+$"),
+    ("POST", r"/api/crlv-robo/\d+/email$"), ("GET", r"/api/crlv-robo/\d+/link$"),
+    ("GET", r"/api/vendedores$"),          # lista de nomes dos vendedores da própria loja
 )
 EMPRESA_CFG_OK = ("nome", "cod", "cnpj", "end", "cep", "cidade", "assinatura")
 
@@ -513,7 +515,7 @@ def _trava_empresa():
         return None
     if cam.startswith('/assinar') or cam.startswith('/assinatura/') or cam.startswith('/a/'):
         return None
-    if cam in ('/crlv', '/crlv.webmanifest') or re.match(r'/crlv-robo/\d+\.pdf$', cam):
+    if cam in ('/crlv', '/crlv.webmanifest') or re.match(r'/crlv-robo/\d+\.pdf$', cam) or cam.startswith('/crlv/d/'):
         return None
     if not cam.startswith('/api/'):
         return jsonify({"erro": "Sem permissão"}), 403
@@ -3141,6 +3143,14 @@ try:
         _registrar_saldos(app, db, login_required)
 except Exception as _e_sald:
     print("Saldos das APIs não carregou: %s" % _e_sald)
+
+# ── VENDEDORES das lojas parceiras (e-mail de cada um) ──
+try:
+    from vendedores import registrar as _registrar_vendedores
+    if DATABASE_URL:
+        _registrar_vendedores(app, db, login_required)
+except Exception as _e_vend:
+    print("Vendedores não carregou: %s" % _e_vend)
 
 # ── EMITIR CRLV pelo robô do SNA (lojas parceiras e equipe) ──
 try:

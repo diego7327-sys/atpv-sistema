@@ -21,6 +21,12 @@ Rotas:
   GET  /api/crlv-robo              -> lista (?dia=AAAA-MM-DD | ?placa=... ; sem filtro = últimos 7 dias)
   GET  /api/crlv-robo/<id>         -> situação de um pedido
   GET  /crlv-robo/<id>.pdf         -> o PDF do CRLV-e
+  POST /api/crlv-robo/<id>/email   -> manda o PDF por e-mail {vendedor_id} (escritório também {email})
+  GET  /api/crlv-robo/<id>/link    -> link do PDF (vale 7 dias, sem login) para mandar no WhatsApp
+  GET  /crlv/d/<token>             -> o PDF pelo link acima
+
+E-MAIL (05/12/2026): quando o CRLV fica pronto, vai sozinho para o e-mail do vendedor que pediu
+(cadastro em /vendedores). Na lista dá para reenviar por e-mail ou mandar pelo WhatsApp.
 """
 import base64
 import json
@@ -35,6 +41,9 @@ from datetime import timedelta
 from flask import jsonify, request, session, Response, render_template
 
 from laudo_leilao import _agora, _s, PLACA_RE
+
+import email_envio
+import vendedores as VEND
 
 ROBO_URL = (os.environ.get("ROBO_URL") or "https://robo-detran.onrender.com").rstrip("/")
 INTERVALO_H = 4            # tenta de novo a cada 4 horas quando ainda não foi gerado
@@ -66,7 +75,13 @@ CREATE TABLE IF NOT EXISTS crlv_robo (
 );
 CREATE INDEX IF NOT EXISTS crlv_robo_placa_idx ON crlv_robo (placa);
 CREATE INDEX IF NOT EXISTS crlv_robo_status_idx ON crlv_robo (status);
+ALTER TABLE crlv_robo ADD COLUMN IF NOT EXISTS vendedor_id    BIGINT;
+ALTER TABLE crlv_robo ADD COLUMN IF NOT EXISTS vendedor_email TEXT DEFAULT '';
+ALTER TABLE crlv_robo ADD COLUMN IF NOT EXISTS email_status   TEXT DEFAULT '';
+ALTER TABLE crlv_robo ADD COLUMN IF NOT EXISTS email_para     TEXT DEFAULT '';
+ALTER TABLE crlv_robo ADD COLUMN IF NOT EXISTS email_em       TEXT DEFAULT '';
 """
+LINK_DIAS = 7              # link do PDF para mandar no WhatsApp vale 7 dias
 
 STATUS_TXT = {
     "fila": "Na fila do robô",
@@ -196,6 +211,9 @@ def registrar(app, db, login_required):
                 _atualiza(id_, status="ok", erro="", placa=res.get("placa") or r["placa"],
                           exercicio=_s(res.get("exercicio")), valido_ate=_s(res.get("valido_ate")),
                           atendimento=_s(res.get("atendimento")), r2_chave=chave, pdf_b64=b64, proxima="")
+                r2 = _ler(id_)
+                if r2 and r2["vendedor_email"]:
+                    _mandar_email(r2, r2["vendedor_email"], r2["vendedor"])
             elif res.get("sem_atendimento"):
                 _nao_gerado(id_, r["tentativas"] or 0,
                             "Ainda não há atendimento da Caetano Despachante para este veículo no Detran.")
@@ -208,6 +226,34 @@ def registrar(app, db, login_required):
         finally:
             with trava:
                 rodando.discard(id_)
+
+    def _pdf_de(r):
+        if r["r2_chave"] and ARM:
+            return ARM.r2_ler(r["r2_chave"])
+        return base64.b64decode(r["pdf_b64"])
+
+    def _mandar_email(r, para, nome=""):
+        """Manda o CRLV-e por e-mail e anota o resultado no pedido. Devolve (ok, erro)."""
+        ident = r["placa"] or r["chassi"]
+        linhas = [f"Segue em anexo o <b>CRLV-e</b> do veículo <b>{email_envio._esc(ident)}</b>."]
+        if r["exercicio"]:
+            linhas.append(f"Exercício: {email_envio._esc(r['exercicio'])}"
+                          + (f" — válido até {email_envio._esc(r['valido_ate'])}" if r["valido_ate"] else ""))
+        if r["empresa_nome"]:
+            linhas.append(f"Pedido pela {email_envio._esc(r['empresa_nome'])}"
+                          + (f" ({email_envio._esc(r['vendedor'])})" if r["vendedor"] else "") + ".")
+        try:
+            pdf = _pdf_de(r)
+            ok, info = email_envio.enviar(
+                para, f"CRLV-e {ident} - Diego Despachante",
+                email_envio.modelo(f"CRLV-e {ident}", nome, linhas),
+                anexos=[(f"CRLV_{ident}.pdf", pdf)],
+                texto=f"Segue em anexo o CRLV-e do veículo {ident}. Diego Despachante - Anápolis/GO")
+        except Exception as e:
+            ok, info = False, str(e)[:300]
+        _atualiza(r["id"], email_status="enviado" if ok else "erro: " + info,
+                  email_para=para, email_em=_agora_txt())
+        return ok, ("" if ok else info)
 
     def _disparar(id_):
         threading.Thread(target=_rodar, args=(id_,), daemon=True).start()
@@ -242,9 +288,17 @@ def registrar(app, db, login_required):
         d = {k: r[k] for k in ("id", "placa", "chassi", "empresa_nome", "usuario", "vendedor", "criado",
                                "status", "erro", "exercicio", "valido_ate", "tentativas", "proxima")}
         d["status_txt"] = STATUS_TXT.get(r["status"], r["status"])
+        d["vendedor_id"] = r.get("vendedor_id")
+        d["email_para"] = r.get("email_para") or ""
+        d["email_em"] = r.get("email_em") or ""
+        st = r.get("email_status") or ""
+        d["email_ok"] = st == "enviado"
+        d["email_falhou"] = st.startswith("erro")
         if session.get("perfil") == "empresa":
             d.pop("usuario", None)
             d["erro"] = "" if r["status"] == "erro" else d["erro"]      # detalhe técnico só para o escritório
+        else:
+            d["email_erro"] = st[6:] if st.startswith("erro") else ""
         return d
 
     # ── telas ───────────────────────────────────────────────
@@ -291,8 +345,21 @@ def registrar(app, db, login_required):
             return jsonify(ok=False, erro="Informe a placa ou o chassi."), 400
         if placa:
             chassi = ""
-        if session.get("perfil") == "empresa" and not vendedor:
-            return jsonify(ok=False, erro="Informe o nome do vendedor."), 400
+        v_id, v_email = None, ""
+        if session.get("perfil") == "empresa":
+            v = VEND.do_vendedor(db, b.get("vendedor_id"), session.get("empresa_id"))
+            if not v:
+                return jsonify(ok=False, erro="Escolha o seu nome na lista de vendedores."), 400
+            v_id, vendedor, v_email = v["id"], v["nome"], v["email"]
+        elif b.get("vendedor_id"):
+            v = VEND.do_vendedor(db, b.get("vendedor_id"))
+            if v:
+                v_id, vendedor, v_email = v["id"], v["nome"], v["email"]
+        else:
+            e = _s(b.get("email")).strip().lower()[:120]
+            if e and not email_envio.email_valido(e):
+                return jsonify(ok=False, erro="E-mail inválido."), 400
+            v_email = e
         limite = (_agora() - timedelta(minutes=15)).strftime(FMT)
         with db() as cur:
             cur.execute("""SELECT id FROM crlv_robo WHERE (placa = %s AND %s <> '' OR chassi = %s AND %s <> '')
@@ -314,9 +381,10 @@ def registrar(app, db, login_required):
         agora = _agora_txt()
         with db(commit=True) as cur:
             cur.execute("""INSERT INTO crlv_robo (placa, chassi, empresa_id, empresa_nome, usuario, vendedor,
-                                                  criado, atualizado, status)
-                           VALUES (%s,%s,%s,%s,%s,%s,%s,%s,'fila') RETURNING id""",
-                        (placa, chassi, emp_id, emp_nome, _s(session.get("user_nome")), vendedor, agora, agora))
+                                                  vendedor_id, vendedor_email, criado, atualizado, status)
+                           VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'fila') RETURNING id""",
+                        (placa, chassi, emp_id, emp_nome, _s(session.get("user_nome")), vendedor,
+                         v_id, v_email, agora, agora))
             id_ = cur.fetchone()["id"]
         _disparar(id_)
         return jsonify(ok=True, id=id_, chassi=chassi)
@@ -354,7 +422,69 @@ def registrar(app, db, login_required):
         r = _ler(id_)
         if not r or r["status"] != "ok" or not _pode_ver(r):
             return Response("Documento não encontrado.", 404, mimetype="text/plain")
-        pdf = ARM.r2_ler(r["r2_chave"]) if (r["r2_chave"] and ARM) else base64.b64decode(r["pdf_b64"])
         nome = f"CRLV_{r['placa'] or r['chassi']}.pdf"
-        return Response(pdf, mimetype="application/pdf",
+        return Response(_pdf_de(r), mimetype="application/pdf",
                         headers={"Content-Disposition": f'inline; filename="{nome}"'})
+
+    @app.route("/api/crlv-robo/<int:id_>/email", methods=["POST"])
+    @login_required
+    def crlv_email(id_):
+        r = _ler(id_)
+        if not r or r["status"] != "ok" or not _pode_ver(r):
+            return jsonify(ok=False, erro="Documento não encontrado."), 404
+        if not email_envio.configurado():
+            return jsonify(ok=False, erro="O envio de e-mail ainda não está ligado. Avise o escritório."), 503
+        b = request.get_json(silent=True) or {}
+        para, nome = "", ""
+        if b.get("vendedor_id"):
+            emp = session.get("empresa_id") if session.get("perfil") == "empresa" else None
+            v = VEND.do_vendedor(db, b.get("vendedor_id"), emp)
+            if not v:
+                return jsonify(ok=False, erro="Vendedor não encontrado."), 400
+            para, nome = v["email"], v["nome"]
+        elif session.get("perfil") != "empresa" and b.get("email"):
+            para = _s(b.get("email")).strip().lower()
+        elif r["vendedor_email"]:
+            para, nome = r["vendedor_email"], r["vendedor"]
+        if not email_envio.email_valido(para):
+            return jsonify(ok=False, erro="Escolha para quem mandar."), 400
+        ok, erro = _mandar_email(r, para, nome)
+        if not ok:
+            print("crlv_robo e-mail:", erro)
+            msg = "Não foi possível mandar o e-mail agora." + ("" if session.get("perfil") == "empresa" else " " + erro)
+            return jsonify(ok=False, erro=msg), 502
+        return jsonify(ok=True, para=para)
+
+    def _assinador():
+        from itsdangerous import URLSafeTimedSerializer
+        return URLSafeTimedSerializer(app.secret_key, salt="crlv-link")
+
+    @app.route("/api/crlv-robo/<int:id_>/link", methods=["GET"])
+    @login_required
+    def crlv_link(id_):
+        r = _ler(id_)
+        if not r or r["status"] != "ok" or not _pode_ver(r):
+            return jsonify(ok=False, erro="Documento não encontrado."), 404
+        tok = _assinador().dumps(id_)
+        url = request.host_url.rstrip("/").replace("http://", "https://") + "/crlv/d/" + tok
+        ident = r["placa"] or r["chassi"]
+        texto = f"CRLV-e do veículo {ident}" + (f" ({r['exercicio']})" if r["exercicio"] else "") + \
+                f":\n{url}\n\nDiego Despachante"
+        return jsonify(ok=True, url=url, texto=texto, dias=LINK_DIAS)
+
+    @app.route("/crlv/d/<tok>", methods=["GET"])
+    def crlv_link_abrir(tok):
+        try:
+            id_ = int(_assinador().loads(tok, max_age=LINK_DIAS * 86400))
+        except Exception:
+            return Response("Link vencido ou inválido. Peça o documento de novo ao vendedor.", 404,
+                            mimetype="text/plain; charset=utf-8")
+        r = _ler(id_)
+        if not r or r["status"] != "ok":
+            return Response("Documento não encontrado.", 404, mimetype="text/plain; charset=utf-8")
+        nome = f"CRLV_{r['placa'] or r['chassi']}.pdf"
+        resp = Response(_pdf_de(r), mimetype="application/pdf",
+                        headers={"Content-Disposition": f'inline; filename="{nome}"'})
+        resp.headers["Cache-Control"] = "private, no-store"
+        resp.headers["X-Robots-Tag"] = "noindex"
+        return resp

@@ -52,6 +52,15 @@ h2 input{margin:0 0 0 auto;width:150px;font-size:13px;padding:7px 9px;font-famil
 .acoes{display:flex;gap:8px;margin-top:10px}
 .acoes a,.acoes button{flex:1;text-align:center;text-decoration:none;background:var(--surf2);border:1px solid var(--bord);color:var(--txt);border-radius:9px;padding:10px;font-size:14px;font-weight:600}
 .acoes .pri{background:var(--acc);border-color:var(--acc);color:#04211b}
+.acoes .zap{background:#1f7a4d;border-color:#25d366;color:#fff}
+select{width:100%;background:var(--surf2);border:1px solid var(--bord);border-radius:10px;padding:13px 12px;font-size:16px;color:var(--txt);font-family:var(--font);margin-bottom:14px}
+select:focus{outline:none;border-color:var(--acc)}
+.painel{background:var(--surf2);border:1px solid var(--bord);border-radius:10px;padding:12px;margin-top:10px}
+.painel select,.painel input{margin-bottom:10px;font-size:15px;padding:11px}
+.painel .lin{display:flex;gap:8px}
+.painel .lin button{flex:1;border-radius:9px;padding:10px;font-size:14px;font-weight:700;border:1px solid var(--bord);background:var(--surf);color:var(--txt)}
+.painel .lin .pri{background:var(--acc);border-color:var(--acc);color:#04211b}
+.em{font-size:12px;margin-top:6px;color:var(--mut)} .em.ok{color:var(--acc)} .em.falha{color:#ff8a95}
 .vazio{color:var(--mut);text-align:center;padding:20px;font-size:14px}
 .gira{display:inline-block;width:12px;height:12px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:g 1s linear infinite;vertical-align:-1px;margin-right:5px}
 @keyframes g{to{transform:rotate(360deg)}}
@@ -98,11 +107,17 @@ h2 input{margin:0 0 0 auto;width:150px;font-size:13px;padding:7px 9px;font-famil
     </div>
     <div id="m-placa"><label>Placa</label><input type="text" id="placa" maxlength="8" placeholder="ABC1D23" autocomplete="off"></div>
     <div id="m-chassi" style="display:none"><label>Chassi (17 caracteres)</label><input type="text" id="chassi" maxlength="17" placeholder="9BWZZZ..." autocomplete="off"></div>
-    <label>Nome do vendedor</label><input type="text" class="nome" id="vendedor" placeholder="Quem está pedindo" autocomplete="off">
+    <label>Vendedor (o CRLV vai para o e-mail dele)</label>
+    <select id="vendedor"><option value="">Carregando…</option></select>
+    <div id="outro" style="display:none">
+      <label>Nome</label><input type="text" class="nome" id="o-nome" placeholder="Quem está pedindo" autocomplete="off">
+      <label>E-mail (opcional)</label><input type="text" class="nome" id="o-email" placeholder="email@exemplo.com.br" autocapitalize="none" autocomplete="off">
+    </div>
     <button class="btn" id="bt-emitir" onclick="emitir()">Emitir CRLV</button>
     <div class="msg" id="msg"></div>
     <p class="dica">Só sai o CRLV de veículos com serviço feito pelo Diego Despachante. Se ainda não tiver sido gerado
-      no Detran, o sistema tenta de novo sozinho a cada 4 horas e o documento aparece aqui na lista.</p>
+      no Detran, o sistema tenta de novo sozinho a cada 4 horas. Quando ficar pronto, o CRLV vai para o e-mail
+      do vendedor e aparece aqui na lista.</p>
   </div>
 
   <h2>Pedidos <input type="text" class="nome" id="busca" placeholder="Buscar placa" oninput="buscar()"></h2>
@@ -111,7 +126,30 @@ h2 input{margin:0 0 0 auto;width:150px;font-size:13px;padding:7px 9px;font-famil
   <script>
   var MODO='placa', TIMER=null;
   function $(i){return document.getElementById(i);}
-  try{ var v=localStorage.getItem('crlv_vendedor'); if(v) $('vendedor').value=v; }catch(e){}
+  var VENDS=[], LOJA=true, ABERTO=null;
+  function opcoes(sel, escolhido, comOutro){
+    var h='<option value="">'+(LOJA?'Escolha o seu nome…':'Escolha o vendedor…')+'</option>';
+    if(LOJA){ h+=VENDS.map(function(v){ return '<option value="'+v.id+'">'+esc(v.nome)+'</option>'; }).join(''); }
+    else {
+      var grupos={}; VENDS.forEach(function(v){ (grupos[v.loja]=grupos[v.loja]||[]).push(v); });
+      Object.keys(grupos).sort().forEach(function(g){
+        h+='<optgroup label="'+esc(g)+'">'+grupos[g].map(function(v){ return '<option value="'+v.id+'">'+esc(v.nome)+' — '+esc(v.email)+'</option>'; }).join('')+'</optgroup>';
+      });
+      if(comOutro) h+='<option value="outro">Escritório / outro (digitar)</option>';
+    }
+    sel.innerHTML=h; if(escolhido) sel.value=String(escolhido);
+  }
+  function carregarVendedores(){
+    fetch('/api/vendedores').then(function(r){ return r.json(); }).then(function(d){
+      VENDS=d.itens||[]; LOJA=!d.lojas;
+      var salvo=''; try{ salvo=localStorage.getItem('crlv_vendedor_id')||''; }catch(e){}
+      opcoes($('vendedor'), salvo, true);
+      if(LOJA && !VENDS.length) $('vendedor').innerHTML='<option value="">Nenhum vendedor cadastrado — avise o escritório</option>';
+      trocaVendedor();
+    }).catch(function(){ $('vendedor').innerHTML='<option value="">Sem conexão — recarregue a página</option>'; });
+  }
+  function trocaVendedor(){ $('outro').style.display = $('vendedor').value==='outro' ? '' : 'none'; }
+  $('vendedor').addEventListener('change', function(){ try{ localStorage.setItem('crlv_vendedor_id', $('vendedor').value); }catch(e){} trocaVendedor(); });
   function modo(m){
     MODO=m;
     document.querySelectorAll('.tabs button').forEach(function(b){ b.classList.toggle('on', b.dataset.m===m); });
@@ -120,10 +158,12 @@ h2 input{margin:0 0 0 auto;width:150px;font-size:13px;padding:7px 9px;font-famil
   function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];}); }
   function aviso(t,tipo){ var m=$('msg'); m.textContent=t; m.className='msg '+(tipo||'erro'); }
   function emitir(){
-    var vend=$('vendedor').value.trim(), b=$('bt-emitir'), req;
-    try{ localStorage.setItem('crlv_vendedor', vend); }catch(e){}
+    var vid=$('vendedor').value, b=$('bt-emitir'), req;
     {
-      var corpo={vendedor:vend};
+      var corpo={};
+      if(vid==='outro'){ corpo.vendedor=$('o-nome').value.trim(); corpo.email=$('o-email').value.trim(); }
+      else if(vid){ corpo.vendedor_id=vid; }
+      else if(LOJA){ aviso('Escolha o seu nome na lista de vendedores.'); return; }
       if(MODO==='placa'){ corpo.placa=$('placa').value.replace(/[^A-Za-z0-9]/g,'').toUpperCase(); if(corpo.placa.length!==7){ aviso('Digite a placa completa (7 caracteres).'); return; } }
       else { corpo.chassi=$('chassi').value.replace(/[^A-Za-z0-9]/g,'').toUpperCase(); if(corpo.chassi.length!==17){ aviso('O chassi tem 17 caracteres.'); return; } }
       req={method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(corpo)};
@@ -150,8 +190,13 @@ h2 input{margin:0 0 0 auto;width:150px;font-size:13px;padding:7px 9px;font-famil
     h+='<div class="st '+st+'">'+txt+'</div>';
     if(st==='erro' && i.erro) h+='<div class="l2">'+esc(i.erro)+'</div>';
     if(st==='ok'){
+      if(i.email_ok) h+='<div class="em ok">📧 Enviado para '+esc(i.email_para)+' em '+hora(i.email_em)+'</div>';
+      else if(i.email_falhou) h+='<div class="em falha">📧 O e-mail não foi'+(i.email_erro?(': '+esc(i.email_erro)):'')+' — use o botão E-mail para mandar de novo.</div>';
       h+='<div class="acoes"><a class="pri" href="/crlv-robo/'+i.id+'.pdf" target="_blank">Abrir PDF</a>'+
-         (navigator.canShare ? '<button onclick="compartilhar('+i.id+',\''+esc(id)+'\')">Compartilhar</button>' : '')+'</div>';
+         '<button onclick="painelEmail('+i.id+','+(i.vendedor_id||0)+')">📧 E-mail</button>'+
+         '<button class="zap" onclick="whats('+i.id+')">WhatsApp</button></div>';
+      if(navigator.canShare) h+='<div class="acoes"><button onclick="compartilhar('+i.id+',\''+esc(id)+'\')">📎 Compartilhar o arquivo</button></div>';
+      h+='<div id="pe'+i.id+'"></div>';
     }
     return h+'</div>';
   }
@@ -159,13 +204,44 @@ h2 input{margin:0 0 0 auto;width:150px;font-size:13px;padding:7px 9px;font-famil
     var q=$('busca').value.replace(/[^A-Za-z0-9]/g,'');
     fetch('/api/crlv-robo'+(q?('?placa='+encodeURIComponent(q)):'')).then(function(r){ if(r.status===401){ location.reload(); } return r.json(); }).then(function(d){
       var it=d.itens||[];
-      $('lista').innerHTML = it.length ? it.map(linha).join('') : '<div class="vazio">Nenhum pedido nos últimos 7 dias.</div>';
+      if(ABERTO===null) $('lista').innerHTML = it.length ? it.map(linha).join('') : '<div class="vazio">Nenhum pedido nos últimos 7 dias.</div>';
       clearTimeout(TIMER);
       var pend=it.some(function(i){ return i.status==='fila'||i.status==='processando'; });
       TIMER=setTimeout(carregar, pend ? 6000 : 60000);
     }).catch(function(){ clearTimeout(TIMER); TIMER=setTimeout(carregar, 15000); });
   }
   var TB=null; function buscar(){ clearTimeout(TB); TB=setTimeout(carregar, 400); }
+  function painelEmail(id, vid){
+    var box=$('pe'+id); if(!box) return;
+    if(ABERTO===id){ box.innerHTML=''; ABERTO=null; return; }
+    if(ABERTO && $('pe'+ABERTO)) $('pe'+ABERTO).innerHTML='';
+    ABERTO=id;
+    box.innerHTML='<div class="painel"><label>Mandar para</label><select id="pe-sel'+id+'"></select>'+
+      (LOJA?'':'<input type="text" class="nome" id="pe-mail'+id+'" placeholder="ou digite outro e-mail" autocapitalize="none">')+
+      '<div class="lin"><button onclick="painelEmail('+id+')">Cancelar</button><button class="pri" id="pe-bt'+id+'" onclick="mandarEmail('+id+')">Enviar</button></div>'+
+      '<div class="em" id="pe-msg'+id+'"></div></div>';
+    opcoes($('pe-sel'+id), vid||'', false);
+  }
+  function mandarEmail(id){
+    var sel=$('pe-sel'+id), mail=$('pe-mail'+id), corpo={}, msg=$('pe-msg'+id), bt=$('pe-bt'+id);
+    if(mail && mail.value.trim()) corpo.email=mail.value.trim(); else if(sel.value) corpo.vendedor_id=sel.value;
+    else { msg.className='em falha'; msg.textContent='Escolha para quem mandar.'; return; }
+    bt.disabled=true; msg.className='em'; msg.textContent='Enviando…';
+    fetch('/api/crlv-robo/'+id+'/email',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(corpo)})
+    .then(function(r){ return r.json(); }).then(function(d){
+      bt.disabled=false;
+      if(!d.ok){ msg.className='em falha'; msg.textContent=d.erro||'Não foi.'; return; }
+      ABERTO=null; carregar();
+    }).catch(function(){ bt.disabled=false; msg.className='em falha'; msg.textContent='Sem conexão. Tente de novo.'; });
+  }
+  function whats(id){
+    var w=window.open('', '_blank');
+    fetch('/api/crlv-robo/'+id+'/link').then(function(r){ return r.json(); }).then(function(d){
+      if(!d.ok){ if(w) w.close(); alert(d.erro||'Não foi possível gerar o link.'); return; }
+      var url='https://wa.me/?text='+encodeURIComponent(d.texto);
+      if(w) w.location.href=url; else location.href=url;
+    }).catch(function(){ if(w) w.close(); alert('Sem conexão. Tente de novo.'); });
+  }
   function compartilhar(id, nome){
     fetch('/crlv-robo/'+id+'.pdf').then(function(r){ return r.blob(); }).then(function(b){
       var f=new File([b], 'CRLV_'+nome+'.pdf', {type:'application/pdf'});
@@ -182,6 +258,7 @@ h2 input{margin:0 0 0 auto;width:150px;font-size:13px;padding:7px 9px;font-famil
     var ios=/iphone|ipad|ipod/i.test(navigator.userAgent), app=(window.navigator.standalone===true)||(window.matchMedia&&matchMedia('(display-mode: standalone)').matches);
     if(ios && !app) $('dica-iphone').style.display='block';
   })();
+  carregarVendedores();
   carregar();
   </script>
 {% endif %}

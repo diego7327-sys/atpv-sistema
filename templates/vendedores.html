@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#0d0f14">
+<link rel="icon" type="image/png" sizes="192x192" href="/static/icons/icon-192.png">
+<title>Vendedores das lojas | Diego Despachante</title>
+<style>
+:root{--bg:#0d0f14;--surf:#161920;--surf2:#1e2229;--bord:#2a2f3a;--acc:#00d4aa;--txt:#e8eaf0;--mut:#8b93a1;--red:#ff4757;--warn:#ffb020;--font:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:var(--font);background:var(--bg);color:var(--txt);min-height:100vh}
+.wrap{max-width:900px;margin:0 auto;padding:18px}
+header{display:flex;align-items:center;gap:12px;margin-bottom:18px;flex-wrap:wrap}
+header img{width:40px;height:40px;border-radius:10px}
+header h1{font-size:20px}
+header small{display:block;color:var(--mut);font-size:12px;font-weight:400}
+header a{margin-left:auto;color:var(--mut);border:1px solid var(--bord);border-radius:8px;padding:7px 12px;text-decoration:none;font-size:13px}
+.faixa{display:none;background:rgba(255,176,32,.12);border:1px solid rgba(255,176,32,.4);color:var(--warn);border-radius:12px;padding:12px 14px;margin-bottom:14px;font-size:14px;line-height:1.5}
+.card{background:var(--surf);border:1px solid var(--bord);border-radius:14px;padding:16px;margin-bottom:14px}
+.card h2{font-size:14px;color:var(--mut);text-transform:uppercase;letter-spacing:.07em;margin-bottom:12px;display:flex;align-items:center;gap:8px}
+.card h2 .n{background:var(--surf2);border-radius:20px;padding:2px 9px;font-size:12px;letter-spacing:0}
+.grid{display:grid;grid-template-columns:1.2fr 1.2fr 2fr auto;gap:10px;align-items:end}
+@media(max-width:700px){.grid{grid-template-columns:1fr}}
+label{display:block;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.07em;color:var(--mut);margin-bottom:5px}
+input,select{width:100%;background:var(--surf2);border:1px solid var(--bord);border-radius:9px;padding:11px 12px;font-size:15px;color:var(--txt);font-family:var(--font)}
+input:focus,select:focus{outline:none;border-color:var(--acc)}
+.btn{background:var(--acc);color:#04211b;border:0;border-radius:10px;padding:12px 18px;font-size:15px;font-weight:700;cursor:pointer;white-space:nowrap}
+.msg{margin-top:10px;font-size:14px;color:#ff8a95;min-height:1px}
+.msg.ok{color:var(--acc)}
+table{width:100%;border-collapse:collapse}
+th{text-align:left;font-size:11px;color:var(--mut);text-transform:uppercase;letter-spacing:.06em;padding:8px 10px;border-bottom:1px solid var(--bord)}
+td{padding:9px 10px;border-bottom:1px solid var(--bord);font-size:14px;vertical-align:middle}
+tr.off td{opacity:.45}
+td input{padding:7px 9px;font-size:14px}
+.acoes{white-space:nowrap;text-align:right}
+.acoes button{background:var(--surf2);border:1px solid var(--bord);color:var(--txt);border-radius:8px;padding:7px 10px;font-size:13px;cursor:pointer;margin-left:4px}
+.acoes button.del{color:#ff8a95}
+.acoes button.sal{background:var(--acc);border-color:var(--acc);color:#04211b;font-weight:700}
+.vazio{color:var(--mut);padding:12px 4px;font-size:14px}
+@media(max-width:700px){td,th{padding:8px 4px}.hide-m{display:none}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <img src="/static/icons/icon-192.png" alt="">
+    <h1>Vendedores das lojas<small>Para onde vão os documentos pedidos por cada vendedor</small></h1>
+    <a href="/">← Voltar ao sistema</a>
+  </header>
+
+  <div class="faixa" id="faixa-email">⚠ O envio de e-mail ainda não está ligado (falta a variável RESEND_API_KEY no Render).</div>
+
+  <div class="card">
+    <h2>Cadastrar vendedor</h2>
+    <div class="grid">
+      <div><label>Loja</label><select id="n-loja"></select></div>
+      <div><label>Nome (aparece na lista)</label><input id="n-nome" placeholder="Ex.: Camila"></div>
+      <div><label>E-mail</label><input id="n-email" type="email" placeholder="nome@loja.com.br" autocapitalize="none"></div>
+      <div><button class="btn" onclick="novo()">+ Cadastrar</button></div>
+    </div>
+    <div class="msg" id="n-msg"></div>
+  </div>
+
+  <div id="lojas"><div class="vazio">Carregando…</div></div>
+</div>
+
+<script>
+var DADOS={itens:[],lojas:[]};
+function $(i){return document.getElementById(i);}
+function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];}); }
+function api(met,url,corpo){
+  return fetch(url,{method:met,headers:{'Content-Type':'application/json'},body:corpo?JSON.stringify(corpo):undefined})
+    .then(function(r){ if(r.status===401){ location.href='/login'; } return r.json(); });
+}
+function carregar(){
+  api('GET','/api/vendedores?todos=1').then(function(d){
+    if(!d.ok){ $('lojas').innerHTML='<div class="vazio">'+esc(d.erro||'Sem permissão')+'</div>'; return; }
+    DADOS=d;
+    $('faixa-email').style.display = d.email_ok ? 'none' : 'block';
+    var sel=$('n-loja'), atual=sel.value;
+    sel.innerHTML='<option value="">Escolha…</option>'+d.lojas.map(function(l){return '<option value="'+esc(l.id)+'">'+esc(l.nome)+'</option>';}).join('');
+    if(atual) sel.value=atual;
+    var h='';
+    d.lojas.forEach(function(l){
+      var vs=d.itens.filter(function(v){ return String(v.empresa_id)===String(l.id); });
+      var ativos=vs.filter(function(v){return v.ativo;}).length;
+      h+='<div class="card"><h2>'+esc(l.nome)+' <span class="n">'+ativos+' ativos</span></h2>';
+      if(!vs.length){ h+='<div class="vazio">Nenhum vendedor cadastrado.</div></div>'; return; }
+      h+='<table><tr><th>Nome</th><th>E-mail</th><th class="hide-m">Situação</th><th></th></tr>';
+      vs.forEach(function(v){
+        h+='<tr id="v'+v.id+'" class="'+(v.ativo?'':'off')+'"><td><input value="'+esc(v.nome)+'" data-c="nome"></td>'+
+           '<td><input value="'+esc(v.email)+'" data-c="email" autocapitalize="none"></td>'+
+           '<td class="hide-m">'+(v.ativo?'Ativo':'Desligado')+'</td>'+
+           '<td class="acoes"><button class="sal" onclick="salvar('+v.id+')">Salvar</button>'+
+           '<button onclick="ativo('+v.id+','+(!v.ativo)+')">'+(v.ativo?'Desligar':'Religar')+'</button>'+
+           '<button class="del" onclick="apagar('+v.id+',\''+esc(v.nome).replace(/'/g,"")+'\')">Excluir</button></td></tr>';
+      });
+      h+='</table></div>';
+    });
+    $('lojas').innerHTML=h || '<div class="vazio">Nenhuma loja cadastrada.</div>';
+  });
+}
+function novo(){
+  var m=$('n-msg'); m.className='msg'; m.textContent='';
+  api('POST','/api/vendedores',{empresa_id:$('n-loja').value,nome:$('n-nome').value,email:$('n-email').value}).then(function(d){
+    if(!d.ok){ m.textContent=d.erro||'Não salvou.'; return; }
+    m.className='msg ok'; m.textContent='Cadastrado.'; $('n-nome').value=''; $('n-email').value=''; carregar();
+  });
+}
+function salvar(id){
+  var tr=$('v'+id), c={};
+  tr.querySelectorAll('input').forEach(function(i){ c[i.dataset.c]=i.value; });
+  api('PUT','/api/vendedores/'+id,c).then(function(d){ if(!d.ok){ alert(d.erro||'Não salvou.'); return; } carregar(); });
+}
+function ativo(id,v){ api('PUT','/api/vendedores/'+id,{ativo:v}).then(function(){ carregar(); }); }
+function apagar(id,nome){
+  if(!confirm('Excluir '+nome+' da lista? (Os pedidos antigos dele continuam no histórico.)')) return;
+  api('DELETE','/api/vendedores/'+id).then(function(){ carregar(); });
+}
+carregar();
+</script>
+</body>
+</html>
