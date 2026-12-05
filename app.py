@@ -474,6 +474,8 @@ EMPRESA_API_OK = (
     ("GET", r"/api/config$"),
     ("GET", r"/api/assinatura/niveis$"), ("POST", r"/api/assinatura$"), ("GET", r"/api/assinatura/[^/]+$"),
     ("GET", r"/api/assinaturas$"), ("POST", r"/api/assinaturas/\d+/atualizar$"),
+    # Emitir CRLV (robô do SNA): a loja pede e baixa o CRLV-e dos veículos com serviço do escritório
+    ("GET", r"/api/crlv-robo$"), ("POST", r"/api/crlv-robo$"), ("GET", r"/api/crlv-robo/\d+$"),
 )
 EMPRESA_CFG_OK = ("nome", "cod", "cnpj", "end", "cep", "cidade", "assinatura")
 
@@ -510,6 +512,8 @@ def _trava_empresa():
     if cam.startswith('/static/') or cam in ('/', '/login', '/logout', '/offline', '/sw.js', '/manifest.webmanifest', '/favicon.ico'):
         return None
     if cam.startswith('/assinar') or cam.startswith('/assinatura/') or cam.startswith('/a/'):
+        return None
+    if cam in ('/crlv', '/crlv.webmanifest') or re.match(r'/crlv-robo/\d+\.pdf$', cam):
         return None
     if not cam.startswith('/api/'):
         return jsonify({"erro": "Sem permissão"}), 403
@@ -3137,6 +3141,14 @@ try:
         _registrar_saldos(app, db, login_required)
 except Exception as _e_sald:
     print("Saldos das APIs não carregou: %s" % _e_sald)
+
+# ── EMITIR CRLV pelo robô do SNA (lojas parceiras e equipe) ──
+try:
+    from crlv_robo import registrar as _registrar_crlv_robo
+    if DATABASE_URL:
+        _registrar_crlv_robo(app, db, login_required)
+except Exception as _e_crlv:
+    print("Emitir CRLV (robô) não carregou: %s" % _e_crlv)
 
 # ── ALFA: assistente do escritório (só consulta) ──────────────
 try:

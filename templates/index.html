@@ -296,7 +296,7 @@ tr:hover td{background:var(--surf2)}
 @media(max-width:700px){ .ag-topo{top:0} .ag-topo .ag-small{display:none} .ag-topo .btn-main{width:100%} }
 </style>
 <style>
-body.loja .modbtn:not([data-mod=atpv]),body.loja #alfa-bt,body.loja #alfa-pn,body.loja .ftab[data-tab=contratante],body.loja #fc-contratante,
+body.loja .modbtn:not([data-mod=atpv]):not([data-mod=crlv]),body.loja #alfa-bt,body.loja #alfa-pn,body.loja .ftab[data-tab=contratante],body.loja #fc-contratante,
 body.loja #ag-faixa,body.loja #doe-faixa,body.loja #cofre-sec,body.loja .hist-del,body.loja .so-escritorio{display:none!important}
 </style>
 </head>
@@ -337,6 +337,8 @@ body.loja #ag-faixa,body.loja #doe-faixa,body.loja #cofre-sec,body.loja .hist-de
     <span class="mod-ico">📊</span> Relatórios</button>
   <button class="modbtn" data-mod="config" onclick="modulo('config')">
     <span class="mod-ico">⚙</span> Configurações</button>
+  <a class="modbtn" data-mod="crlv" href="/crlv" style="text-decoration:none">
+    <span class="mod-ico">🚗</span> Emitir CRLV</a>
 </nav>
 <div class="ag-faixa" id="ag-faixa">⚠ <span id="ag-faixa-txt"></span>
   <button onclick="modulo('agenda');agAba(0)">Ver atrasados agora</button></div>
