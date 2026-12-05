@@ -64,7 +64,8 @@ h2 input{margin:0 0 0 auto;width:150px;font-size:13px;padding:7px 9px;font-famil
   <header>
     <img src="/static/icons/icon-192.png" alt="">
     <h1>Emitir CRLV<small>Diego Despachante</small></h1>
-    {% if logado %}<button class="sair" onclick="sair()">Sair</button>{% endif %}
+    {% if logado %}<a class="sair" href="/" style="text-decoration:none">📄 ATPV-e</a>
+    <button class="sair" style="margin-left:6px" onclick="sair()">Sair</button>{% endif %}
   </header>
 
 {% if not logado %}
@@ -88,6 +89,7 @@ h2 input{margin:0 0 0 auto;width:150px;font-size:13px;padding:7px 9px;font-famil
   </script>
 {% else %}
   <button class="instalar" id="bt-instalar" onclick="instalar()">📲 Colocar na tela inicial do celular</button>
+  <div class="instalar" id="dica-iphone" style="text-align:center;font-weight:500">📲 Para virar app no iPhone: toque em <b>Compartilhar</b> (quadrado com seta) e depois em <b>Adicionar à Tela de Início</b>.</div>
 
   <div class="card">
     <div class="tabs">
@@ -176,6 +178,10 @@ h2 input{margin:0 0 0 auto;width:150px;font-size:13px;padding:7px 9px;font-famil
   window.addEventListener('beforeinstallprompt', function(e){ e.preventDefault(); PEDIDO_INSTALAR=e; $('bt-instalar').style.display='block'; });
   function instalar(){ if(PEDIDO_INSTALAR){ PEDIDO_INSTALAR.prompt(); PEDIDO_INSTALAR=null; $('bt-instalar').style.display='none'; } }
   $('placa').addEventListener('keydown',function(e){ if(e.key==='Enter') emitir(); });
+  (function(){
+    var ios=/iphone|ipad|ipod/i.test(navigator.userAgent), app=(window.navigator.standalone===true)||(window.matchMedia&&matchMedia('(display-mode: standalone)').matches);
+    if(ios && !app) $('dica-iphone').style.display='block';
+  })();
   carregar();
   </script>
 {% endif %}
