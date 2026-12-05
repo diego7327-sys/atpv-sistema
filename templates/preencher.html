@@ -81,7 +81,7 @@ function campo(id,rot,obr,extra){ return '<label for="'+id+'">'+rot+(obr?' <i>*<
 function pessoa(px, titulo, sub, comprador){
   var h='<div class="card"><h2>'+titulo+'</h2><p class="sub">'+sub+'</p>';
   h+=campo(px+'nome','Nome completo',1,'autocomplete="name" oninput="this.value=this.value.toUpperCase()"');
-  h+=campo(px+'cpf','CPF ou CNPJ',1,'inputmode="numeric" oninput="this.value=fmtDoc(this.value)" onblur="checaDoc(\''+px+'\')"');
+  h+=campo(px+'cpf','CPF ou CNPJ',1,'inputmode="numeric" oninput="this.value=fmtDoc(this.value);if(dig(this.value).length===14)checaDoc(\''+px+'\')" onblur="checaDoc(\''+px+'\')"');
   h+='<div class="l2"><div>'+campo(px+'rg','RG',0,'oninput="this.value=this.value.toUpperCase()"')+'</div>';
   if(!comprador) h+='<div>'+campo(px+'rg_org','Órgão expedidor',0,'placeholder="SSP/GO" oninput="this.value=this.value.toUpperCase()"')+'</div>';
   else h+='<div></div>';
@@ -117,9 +117,31 @@ function tela(){
 
 function msg(id,t,cls){ var m=$(id+'-m'); if(m){ m.textContent=t||''; m.className='msg'+(cls?' '+cls:''); } var e=$(id); if(e) e.classList.toggle('erro', cls==='err'); }
 
+var NASC={}, DOC_ULT={};
 function checaDoc(px){
-  var v=$(px+'cpf').value; if(!dig(v)){ msg(px+'cpf',''); return; }
-  if(docOk(v)) msg(px+'cpf','✓ '+(dig(v).length===11?'CPF':'CNPJ')+' válido','ok'); else msg(px+'cpf','CPF/CNPJ inválido — confira os números','err');
+  var v=$(px+'cpf').value, d=dig(v); if(!d){ msg(px+'cpf',''); return; }
+  if(!docOk(v)){ msg(px+'cpf','CPF/CNPJ inválido — confira os números','err'); return; }
+  msg(px+'cpf','✓ '+(d.length===11?'CPF':'CNPJ')+' válido','ok');
+  if(DOC_ULT[px]===d) return; DOC_ULT[px]=d;
+  // igual ao sistema: puxa o nome (e, no CNPJ, o endereço) — só preenche o que está vazio
+  var por=function(id,val){ var e=$(id); if(e && val && !e.value.trim()) e.value=String(val).toUpperCase(); };
+  if(d.length===11){
+    fetch('/api/publico/preencher/'+encodeURIComponent(TOKEN)+'/cpf/'+d).then(function(r){ return r.json(); }).then(function(j){
+      if(!j.ok) return;
+      por(px+'nome',j.nome); if(j.nasc) NASC[px]=j.nasc;
+      if(j.nome) msg(px+'cpf','✓ CPF válido — '+j.nome,'ok');
+    }).catch(function(){});
+  } else {
+    fetch('https://brasilapi.com.br/api/cnpj/v1/'+d).then(function(r){ return r.ok?r.json():null; }).then(function(j){
+      if(!j) return;
+      por(px+'nome',j.razao_social);
+      if(j.cep && !$(px+'cep').value.trim()){ $(px+'cep').value=fmtCep(j.cep); CEP_ULT[px]=dig(j.cep); }
+      por(px+'rua',[j.descricao_tipo_de_logradouro,j.logradouro].filter(Boolean).join(' '));
+      por(px+'num',j.numero); por(px+'compl',j.complemento); por(px+'bairro',j.bairro);
+      por(px+'cidade',(j.municipio||'')+(j.uf?'/'+j.uf:''));
+      msg(px+'cpf','✓ CNPJ válido — '+(j.razao_social||''),'ok');
+    }).catch(function(){});
+  }
 }
 
 var CEP_ULT={};

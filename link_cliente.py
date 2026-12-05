@@ -12,6 +12,7 @@ link_cliente.py - link para o CLIENTE preencher a procuração ATPV-e
   Passo 2 — página do cliente (sem login; só enxerga AQUELE link):
   GET  /preencher/<token>                 página para o celular
   GET  /api/publico/preencher/<token>     só os dados do veículo daquele link (ou "expirado")
+  GET  /api/publico/preencher/<token>/cpf/<cpf>   nome pelo CPF (até 4 consultas por link)
 
 Nada do que já existe é alterado: só a tabela nova atpv_links.
 """
@@ -44,7 +45,9 @@ CREATE TABLE IF NOT EXISTS atpv_links (
     cancelado      BOOLEAN DEFAULT FALSE
 );
 CREATE INDEX IF NOT EXISTS atpv_links_criado_idx ON atpv_links (criado DESC);
+ALTER TABLE atpv_links ADD COLUMN IF NOT EXISTS consultas_cpf INTEGER DEFAULT 0;
 """
+LIMITE_CPF = 4   # consultas pagas de CPF por link (a página é pública)
 
 
 def _placa(p):
@@ -144,3 +147,23 @@ def registrar(app, db, login_required):
             return jsonify(expirado=True)
         return jsonify(expirado=False, veiculo={"placa": r["placa"], "modelo": r["modelo"], "chassi": r["chassi"], "ano": r["ano"]},
                        expira=r["expira"].astimezone(BR).strftime("%d/%m/%Y %H:%M"))
+
+    @app.route("/api/publico/preencher/<token>/cpf/<cpf>", methods=["GET"])
+    def link_cli_publico_cpf(token, cpf):
+        """CPF digitado pelo cliente → nome e nascimento (consulta paga, no máximo LIMITE_CPF por link)."""
+        r = _link_ok(token)
+        if not r:
+            return jsonify(ok=False, erro="expirado")
+        cpf = re.sub(r"\D", "", cpf or "")
+        f = app.config.get("AUTO_CPF")
+        if len(cpf) != 11 or not f:
+            return jsonify(ok=False)
+        with db(commit=True) as cur:
+            cur.execute("""UPDATE atpv_links SET consultas_cpf = COALESCE(consultas_cpf,0) + 1
+                           WHERE id = %s AND COALESCE(consultas_cpf,0) < %s RETURNING consultas_cpf""", (r["id"], LIMITE_CPF))
+            if not cur.fetchone():
+                return jsonify(ok=False, erro="limite")
+        dados, erro = f(cpf)
+        if erro or not dados:
+            return jsonify(ok=False)
+        return jsonify(ok=True, nome=dados.get("nome", ""), nasc=dados.get("nasc", ""))

@@ -102,6 +102,22 @@ def registrar(app, login_required):
             return jsonify(ok=False, erro=erro), 200
         return jsonify(ok=True, dados=dados)
 
+    def consultar_cpf_nome(cpf):
+        """(dados, erro) com nome e nascimento — usada pelo link do cliente (link_cliente.py)."""
+        cpf = _so_dig(cpf)
+        if len(cpf) != 11:
+            return None, "CPF inválido"
+        d, erro = _chamar("pf-dados-cadastrais", "cpf", cpf)
+        if erro:
+            return None, erro
+        b = d.get("dados_basicos") if isinstance(d.get("dados_basicos"), dict) else d
+        nasc = str(b.get("data_nascimento") or _achar(d, "data_nascimento") or "")[:10]
+        if re.fullmatch(r"\d{4}-\d{2}-\d{2}", nasc):
+            nasc = f"{nasc[8:10]}/{nasc[5:7]}/{nasc[0:4]}"
+        return {"nome": b.get("nome_completo") or _achar(d, "nome_completo", "nome") or "", "nasc": nasc}, None
+
+    app.config['AUTO_CPF'] = consultar_cpf_nome
+
     @app.route("/api/auto/cpf/<cpf>", methods=["GET"])
     @login_required
     def auto_cpf(cpf):
