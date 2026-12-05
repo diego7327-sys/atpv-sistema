@@ -48,7 +48,17 @@ h2 input{margin:0 0 0 auto;width:150px;font-size:13px;padding:7px 9px;font-famil
 .item .tipo{font-size:10px;font-weight:800;letter-spacing:.06em;border-radius:5px;padding:3px 6px;background:rgba(0,212,170,.15);color:var(--acc)}
 .item .tipo.c{background:rgba(124,183,255,.15);color:#7cb7ff}
 .tabs{flex-wrap:wrap}
-.tabs button{font-size:13px;flex:1 1 45%}
+.tabs button{font-size:13px;flex:1 1 45%;display:flex;align-items:center;justify-content:center;gap:6px;border:1px solid transparent}
+.tabs button .ic{font-size:16px;line-height:1}
+/* cor de cada opção: CRLV verde, Consulta azul, Boletos laranja */
+.tabs button[data-m=placa],.tabs button[data-m=chassi]{--cor:#00d4aa;--tx:#04211b}
+.tabs button[data-m=consulta]{--cor:#5aa9ff;--tx:#04162b}
+.tabs button[data-m=boletos]{--cor:#ffb020;--tx:#2b1a00}
+.tabs button{color:var(--cor);opacity:.85}
+.tabs button.on{background:var(--cor);color:var(--tx);opacity:1}
+body[data-modo=consulta] #bt-emitir{background:#5aa9ff;color:#04162b}
+body[data-modo=boletos] #bt-emitir{background:#ffb020;color:#2b1a00}
+.item .tipo.c{background:rgba(90,169,255,.15);color:#5aa9ff}
 .item .tipo.b{background:rgba(255,176,32,.15);color:var(--warn)}
 .item .hora{margin-left:auto;color:var(--mut);font-size:12px}
 .item .l2{color:var(--mut);font-size:13px;margin-top:4px}
@@ -107,10 +117,10 @@ select:focus{outline:none;border-color:var(--acc)}
 
   <div class="card">
     <div class="tabs">
-      <button class="on" data-m="placa" onclick="modo('placa')">CRLV (placa)</button>
-      <button data-m="chassi" onclick="modo('chassi')">CRLV (chassi)</button>
-      <button data-m="consulta" onclick="modo('consulta')">Consulta detalhada</button>
-      <button data-m="boletos" onclick="modo('boletos')">Boletos</button>
+      <button class="on" data-m="placa" onclick="modo('placa')"><span class="ic">🚗</span>CRLV (placa)</button>
+      <button data-m="chassi" onclick="modo('chassi')"><span class="ic">🔢</span>CRLV (chassi)</button>
+      <button data-m="consulta" onclick="modo('consulta')"><span class="ic">🔍</span>Consulta detalhada</button>
+      <button data-m="boletos" onclick="modo('boletos')"><span class="ic">💲</span>Boletos</button>
     </div>
     <div id="m-placa"><label>Placa</label><input type="text" id="placa" maxlength="8" placeholder="ABC1D23" autocomplete="off"></div>
     <div id="m-chassi" style="display:none"><label>Chassi (17 caracteres)</label><input type="text" id="chassi" maxlength="17" placeholder="9BWZZZ..." autocomplete="off"></div>
@@ -165,6 +175,7 @@ select:focus{outline:none;border-color:var(--acc)}
   function modo(m){
     MODO=m;
     document.querySelectorAll('.tabs button').forEach(function(b){ b.classList.toggle('on', b.dataset.m===m); });
+    document.body.setAttribute('data-modo', m);
     $('m-placa').style.display = (m!=='chassi') ? '' : 'none';
     $('m-chassi').style.display = m==='chassi' ? '' : 'none';
     $('bt-emitir').textContent = m==='consulta' ? 'Fazer consulta detalhada' : (m==='boletos' ? 'Emitir boletos' : 'Emitir CRLV');
@@ -203,7 +214,7 @@ select:focus{outline:none;border-color:var(--acc)}
     var id=i.placa||i.chassi, st=i.status, txt=esc(i.status_txt);
     if(st==='fila'||st==='processando') txt='<span class="gira"></span>'+txt;
     if(st==='aguardando' && i.proxima) txt+=' <br><small style="color:var(--mut);font-weight:400">próxima tentativa '+hora(i.proxima)+'</small>';
-    var h='<div class="item"><div class="l1"><span class="tipo '+t+'">'+(t==='c'?'CONSULTA':(t==='b'?'BOLETOS':'CRLV'))+'</span><span class="placa">'+esc(id)+'</span><span class="hora">'+hora(i.criado)+'</span></div>';
+    var h='<div class="item"><div class="l1"><span class="tipo '+t+'">'+(t==='c'?'🔍 CONSULTA':(t==='b'?'💲 BOLETOS':'🚗 CRLV'))+'</span><span class="placa">'+esc(id)+'</span><span class="hora">'+hora(i.criado)+'</span></div>';
     var info=[]; if(i.vendedor) info.push('Vendedor: '+esc(i.vendedor)); if(i.empresa_nome) info.push(esc(i.empresa_nome));
     if(i.usuario) info.push('login: '+esc(i.usuario)); if(i.exercicio) info.push('CRLV '+esc(i.exercicio));
     if(i.veiculo) info.push(esc(i.veiculo));
