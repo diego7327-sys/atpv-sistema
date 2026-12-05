@@ -507,6 +507,8 @@ EMPRESA_API_OK = (
     ("GET", r"/api/crlv-robo$"), ("POST", r"/api/crlv-robo$"), ("GET", r"/api/crlv-robo/\d+$"),
     ("POST", r"/api/crlv-robo/\d+/email$"), ("GET", r"/api/crlv-robo/\d+/link$"),
     ("GET", r"/api/vendedores$"),          # lista de nomes dos vendedores da própria loja
+    # Link para o cliente preencher a procuração (a loja gera para o cliente dela)
+    ("GET", r"/api/link-cliente$"), ("POST", r"/api/link-cliente$"), ("GET", r"/api/link-cliente/placa/[A-Za-z0-9-]+$"),
     # Consulta detalhada (robô do SNA) para as concessionárias
     ("GET", r"/api/consulta-det$"), ("POST", r"/api/consulta-det$"), ("GET", r"/api/consulta-det/\d+$"),
     ("POST", r"/api/consulta-det/\d+/email$"), ("GET", r"/api/consulta-det/\d+/link$"),
@@ -3142,6 +3144,14 @@ try:
     _registrar_auto(app, login_required)
 except Exception as _e:
     print('consultas_auto não carregou:', _e)
+
+# ── LINK PARA O CLIENTE PREENCHER A PROCURAÇÃO ATPV-e ──
+try:
+    from link_cliente import registrar as _registrar_link_cli
+    if DATABASE_URL:
+        _registrar_link_cli(app, db, login_required)
+except Exception as _e_link:
+    print("Link do cliente não carregou: %s" % _e_link)
 
 # ── CONSULTAS: laudo de leilão pela placa (APIBrasil + API Full) ──
 try:

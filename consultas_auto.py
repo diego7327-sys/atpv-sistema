@@ -71,25 +71,36 @@ def registrar(app, login_required):
         cache[chave] = (time.time() + CACHE_HORAS * 3600, j["dados"])
         return j["dados"], None
 
-    @app.route("/api/auto/placa/<placa>", methods=["GET"])
-    @login_required
-    def auto_placa(placa):
-        placa = re.sub(r"[^A-Z0-9]", "", placa.upper())
+    def consultar_placa(placa):
+        """(dados, erro) — usada pela rota abaixo e pelo link do cliente (link_cliente.py)."""
+        placa = re.sub(r"[^A-Z0-9]", "", str(placa or "").upper())
         if not re.fullmatch(r"[A-Z]{3}[0-9][A-Z0-9][0-9]{2}", placa):
-            return jsonify(ok=False, erro="placa inválida"), 400
+            return None, "placa inválida"
         d, erro = _chamar("agregados-propria", "placa", placa)
         if erro:
-            return jsonify(ok=False, erro=erro), 200
+            return None, erro
         modelo = d.get("modelo") if isinstance(d.get("modelo"), dict) else {}
         marca = _desc(d.get("marca"))
         nome_modelo = modelo.get("bruto") or " ".join(x for x in (marca, _desc(modelo)) if x)
-        return jsonify(ok=True, dados={
+        return {
             "chassi": _achar(d, "chassi") or "",
             "modelo": nome_modelo or "",
             "cor": _desc(d.get("cor")) or _desc(_achar(d, "cor")),
             "ano_fab": str(modelo.get("anoFabricacao") or _achar(d, "anoFabricacao") or ""),
             "ano_mod": str(modelo.get("anoModelo") or _achar(d, "anoModelo") or ""),
-        })
+        }, None
+
+    app.config['AUTO_PLACA'] = consultar_placa
+
+    @app.route("/api/auto/placa/<placa>", methods=["GET"])
+    @login_required
+    def auto_placa(placa):
+        dados, erro = consultar_placa(placa)
+        if erro == "placa inválida":
+            return jsonify(ok=False, erro=erro), 400
+        if erro:
+            return jsonify(ok=False, erro=erro), 200
+        return jsonify(ok=True, dados=dados)
 
     @app.route("/api/auto/cpf/<cpf>", methods=["GET"])
     @login_required
