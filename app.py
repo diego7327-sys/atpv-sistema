@@ -1,6 +1,6 @@
 from flask import Flask, render_template, request, jsonify, session, redirect, url_for
 from werkzeug.security import generate_password_hash, check_password_hash
-import json, os, re, secrets
+import json, os, re, secrets, time
 import urllib.request, urllib.error
 from datetime import datetime
 from functools import wraps
@@ -49,24 +49,53 @@ def _get_pool():
                                               cursor_factory=RealDictCursor)
     return _POOL
 
+_ULTIMO_USO = {}          # id(conexão) -> quando foi usada pela última vez
+
+def _conn_viva(p):
+    """Pega uma conexão do pool que esteja viva. O Neon derruba conexões paradas
+    (o banco "dorme"); sem isto a 1ª requisição depois de um tempo dava
+    'SSL error: unexpected eof while reading'."""
+    for _ in range(3):
+        conn = p.getconn()
+        parada = time.time() - _ULTIMO_USO.get(id(conn), 0) > 60
+        if not conn.closed and not parada:
+            return conn
+        if not conn.closed:
+            try:
+                with conn.cursor() as c:
+                    c.execute("SELECT 1")
+                conn.rollback()
+                return conn
+            except Exception:
+                pass
+        p.putconn(conn, close=True)          # descarta a morta; o pool abre outra
+    return p.getconn()
+
 @contextmanager
 def db(commit=False):
     """Abre cursor, devolve a conexão ao pool no fim, sempre."""
     p = _get_pool()
     if p is None:
         raise RuntimeError("DATABASE_URL não configurada")
-    conn = p.getconn()
+    conn = _conn_viva(p)
+    morta = False
     try:
         cur = conn.cursor()
         yield cur
         if commit:
             conn.commit()
         cur.close()
-    except Exception:
-        conn.rollback()
+    except Exception as e:
+        morta = conn.closed or isinstance(e, (psycopg2.OperationalError, psycopg2.InterfaceError))
+        if not morta:
+            try:
+                conn.rollback()
+            except Exception:
+                morta = True
         raise
     finally:
-        p.putconn(conn)
+        _ULTIMO_USO[id(conn)] = time.time()
+        p.putconn(conn, close=morta)
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS empresas (
