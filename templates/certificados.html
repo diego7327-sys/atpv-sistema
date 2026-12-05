@@ -41,6 +41,10 @@ td small{color:var(--mut)}
 .robo{font-size:11px;color:#7cb7ff;font-weight:700}
 .acao{background:none;border:1px solid var(--bord);color:var(--txt);border-radius:7px;padding:5px 9px;font-size:12px;cursor:pointer;margin:2px 0}
 .dica{color:var(--mut);font-size:12px;margin-top:10px;line-height:1.5}
+.senha-box{display:flex;gap:6px}.senha-box input{flex:1}
+.olho{background:var(--surf2);border:1px solid var(--bord);color:var(--txt);border-radius:9px;padding:0 12px;font-size:16px;cursor:pointer}
+.senha-cel{font-family:ui-monospace,Menlo,monospace;font-size:13px;white-space:nowrap}
+.senha-cel button{background:none;border:0;cursor:pointer;font-size:15px;padding:0 3px}
 @media(max-width:640px){ thead{display:none} tr{display:block;border-bottom:1px solid var(--bord);padding:8px 0} td{display:block;border:0;padding:4px 6px} }
 </style>
 </head>
@@ -61,12 +65,17 @@ td small{color:var(--mut)}
       <div><label>Tipo</label><select id="f-tipo"><option>A1</option><option>A3</option><option>e-CNPJ</option></select></div>
       <div><label>Vence em</label><input id="f-vence" type="date"></div>
       <div class="full"><label>Usado para</label><input id="f-uso" placeholder="Ex.: SNA / Detran, ATPV-e, NFS-e, banco…"></div>
-      <div class="full"><label>Observação</label><input id="f-obs" placeholder="Ex.: renovar na Certisign, senha guardada no Cofre"></div>
+      <div class="full"><label>Observação</label><input id="f-obs" placeholder="Ex.: renovar na Certisign"></div>
+      <div class="full so-admin" style="display:none"><label>Senha do certificado (só você vê)</label>
+        <div class="senha-box"><input id="f-senha" type="password" autocomplete="new-password" placeholder="Senha do certificado">
+        <button type="button" class="olho" onclick="olhoForm()" title="Mostrar/esconder">👁</button></div></div>
     </div>
     <div class="bts"><button class="btn" id="bt-salvar" onclick="salvar()">Salvar</button>
       <button class="btn sec" id="bt-cancelar" style="display:none" onclick="limpar()">Cancelar</button></div>
     <div class="msg" id="msg"></div>
-    <p class="dica">Os certificados do robô do SNA aparecem sozinhos na lista (o sistema pergunta ao robô). Não guarde senha aqui — só a data.</p>
+    <p class="dica">Os certificados do robô do SNA aparecem sozinhos na lista (o sistema pergunta ao robô).
+      <span class="so-admin" style="display:none">A senha fica guardada criptografada e só aparece para você (admin), no 👁.</span></p>
+    <p class="dica" id="aviso-cripto" style="display:none;color:var(--warn)">⚠ Para guardar senhas falta a variável <b>CERT_CHAVE</b> no Render do atpv-sistema.</p>
   </div>
 
   <div class="card">
@@ -75,7 +84,7 @@ td small{color:var(--mut)}
   </div>
 </div>
 <script>
-var EDITANDO=null, ITENS=[];
+var EDITANDO=null, ITENS=[], ADMIN=false;
 function $(i){return document.getElementById(i);}
 function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];}); }
 function br(d){ if(!d) return '—'; var p=d.split('-'); return p[2]+'/'+p[1]+'/'+p[0]; }
@@ -96,12 +105,17 @@ function carregar(){
         d.alerta.map(function(a){ return esc(a.titular)+' — '+(a.dias<0?'vencido':('faltam '+a.dias+' dia(s)'))+(a.uso?' ('+esc(a.uso)+')':''); }).join('<br>');
     } else f.style.display='none';
     if(!ITENS.length){ $('lista').innerHTML='<p class="dica">Nenhum certificado cadastrado.</p>'; return; }
-    var h='<table><thead><tr><th>Titular</th><th>Usado para</th><th>Vence em</th><th>Situação</th><th></th></tr></thead><tbody>';
+    ADMIN=!!d.admin;
+    document.querySelectorAll('.so-admin').forEach(function(e){ e.style.display = ADMIN ? '' : 'none'; });
+    $('aviso-cripto').style.display = (ADMIN && !d.cripto_ok) ? 'block' : 'none';
+    var h='<table><thead><tr><th>Titular</th><th>Usado para</th><th>Vence em</th><th>Situação</th>'+(ADMIN?'<th>Senha</th>':'')+'<th></th></tr></thead><tbody>';
     ITENS.forEach(function(i){
       h+='<tr><td><b>'+esc(i.titular)+'</b><br><small>'+esc(i.tipo)+'</small>'+(i.robo?'<br><span class="robo">🤖 lido do robô</span>':'')+'</td>'+
          '<td>'+esc(i.uso)+(i.obs?'<br><small>'+esc(i.obs)+'</small>':'')+'</td>'+
-         '<td>'+br(i.vence)+'</td><td>'+tag(i)+'</td><td>'+
-         (i.robo?'<small>troca no Render<br>(CERT'+(i.id==='robo1'?'':'2')+'_PFX_B64)</small>':
+         '<td>'+br(i.vence)+'</td><td>'+tag(i)+'</td>'+
+         (ADMIN?'<td class="senha-cel">'+(i.tem_senha?'<span id="s-'+i.id+'">••••••</span> <button title="Mostrar/esconder" onclick="verSenha(\''+i.id+'\')">👁</button>':'<small>—</small>')+'</td>':'')+
+         '<td>'+
+         (i.robo?(ADMIN?'<button class="acao" onclick="editar(\''+i.id+'\')">'+(i.tem_senha?'Trocar senha':'Guardar senha')+'</button><br>':'')+'<small>troca no Render<br>(CERT'+(i.id==='robo1'?'':'2')+'_PFX_B64)</small>':
           '<button class="acao" onclick="editar('+i.id+')">Editar</button> <button class="acao" onclick="apagar('+i.id+')">Apagar</button>')+
          '</td></tr>';
     });
@@ -109,25 +123,44 @@ function carregar(){
   }).catch(function(){ $('lista').textContent='Sem conexão. Atualize a página.'; });
 }
 function limpar(){
-  EDITANDO=null; ['titular','vence','uso','obs'].forEach(function(k){ $('f-'+k).value=''; }); $('f-tipo').value='A1';
+  EDITANDO=null; ['titular','vence','uso','obs','senha'].forEach(function(k){ $('f-'+k).value=''; $('f-'+k).disabled=false; }); $('f-tipo').value='A1'; $('f-tipo').disabled=false;
+  $('f-senha').type='password'; $('f-senha').placeholder='Senha do certificado';
   $('form-tit').textContent='Cadastrar certificado'; $('bt-cancelar').style.display='none'; $('msg').textContent='';
 }
 function editar(id){
   var i=ITENS.find(function(x){ return x.id===id; }); if(!i) return;
   EDITANDO=id; $('f-titular').value=i.titular; $('f-tipo').value=i.tipo||'A1'; $('f-vence').value=i.vence||'';
-  $('f-uso').value=i.uso||''; $('f-obs').value=i.obs||'';
+  $('f-uso').value=i.uso||''; $('f-obs').value=i.obs||''; $('f-senha').value='';
+  $('f-senha').placeholder = i.tem_senha ? 'Deixe em branco para não mudar a senha' : 'Senha do certificado';
+  ['titular','tipo','vence','uso','obs'].forEach(function(k){ $('f-'+k).disabled = !!i.robo; });
   $('form-tit').textContent='Editando: '+i.titular; $('bt-cancelar').style.display='';
   window.scrollTo({top:0,behavior:'smooth'});
 }
 function salvar(){
   var corpo={titular:$('f-titular').value, tipo:$('f-tipo').value, vence:$('f-vence').value, uso:$('f-uso').value, obs:$('f-obs').value};
+  var senha=$('f-senha').value, ehRobo=(typeof EDITANDO==='string');
   $('bt-salvar').disabled=true;
-  fetch('/api/certificados'+(EDITANDO?('/'+EDITANDO):''),{method:EDITANDO?'PUT':'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(corpo)})
-  .then(function(r){ return r.json(); }).then(function(d){
-    $('bt-salvar').disabled=false;
-    if(!d.ok){ $('msg').textContent=d.erro||'Não salvou.'; return; }
-    limpar(); carregar();
-  }).catch(function(){ $('bt-salvar').disabled=false; $('msg').textContent='Sem conexão.'; });
+  var passo1 = ehRobo ? Promise.resolve({ok:true,id:EDITANDO}) :
+    fetch('/api/certificados'+(EDITANDO?('/'+EDITANDO):''),{method:EDITANDO?'PUT':'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(corpo)})
+    .then(function(r){ return r.json(); });
+  passo1.then(function(d){
+    if(!d.ok){ throw new Error(d.erro||'Não salvou.'); }
+    var id = d.id || EDITANDO;
+    if(!ADMIN || !senha) return d;
+    return fetch('/api/certificados/'+id+'/senha',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({senha:senha})})
+      .then(function(r){ return r.json(); }).then(function(s){ if(!s.ok) throw new Error('Certificado salvo, mas a senha não: '+(s.erro||'')); return d; });
+  }).then(function(){ $('bt-salvar').disabled=false; limpar(); carregar(); })
+  .catch(function(e){ $('bt-salvar').disabled=false; $('msg').textContent=e.message||'Sem conexão.'; carregar(); });
+}
+function olhoForm(){ var c=$('f-senha'); c.type = c.type==='password' ? 'text' : 'password'; }
+function verSenha(id){
+  var el=$('s-'+id); if(!el) return;
+  if(el.dataset.aberta){ el.textContent='••••••'; delete el.dataset.aberta; return; }
+  fetch('/api/certificados/'+id+'/senha').then(function(r){ return r.json(); }).then(function(d){
+    if(!d.ok){ alert(d.erro||'Não abriu.'); return; }
+    el.textContent=d.senha; el.dataset.aberta='1';
+    setTimeout(function(){ if(el.dataset.aberta){ el.textContent='••••••'; delete el.dataset.aberta; } }, 20000);
+  });
 }
 function apagar(id){
   var i=ITENS.find(function(x){ return x.id===id; });
