@@ -12,7 +12,7 @@
 <meta name="apple-mobile-web-app-title" content="Despachante">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <script>if('serviceWorker' in navigator){ window.addEventListener('load',function(){ navigator.serviceWorker.register('/sw.js').catch(function(){}); }); }</script>
-<title>Diego Despachante | CRLV, Consulta e Boletos</title>
+<title>Diego Despachante | CRLV, Consulta, Boletos e Multas</title>
 <style>
 :root{--bg:#0d0f14;--surf:#161920;--surf2:#1e2229;--bord:#2a2f3a;--acc:#00d4aa;--txt:#e8eaf0;--mut:#8b93a1;--red:#ff4757;--warn:#ffb020;--font:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;--mono:ui-monospace,'SFMono-Regular',Menlo,monospace}
 *{box-sizing:border-box;margin:0;padding:0}
@@ -54,10 +54,17 @@ h2 input{margin:0 0 0 auto;width:150px;font-size:13px;padding:7px 9px;font-famil
 .tabs button[data-m=placa],.tabs button[data-m=chassi]{--cor:#00d4aa;--tx:#04211b}
 .tabs button[data-m=consulta]{--cor:#5aa9ff;--tx:#04162b}
 .tabs button[data-m=boletos]{--cor:#ffb020;--tx:#2b1a00}
+.tabs button[data-m=multas]{--cor:#ff6b6b;--tx:#2b0606}
 .tabs button{color:var(--cor);opacity:.85}
 .tabs button.on{background:var(--cor);color:var(--tx);opacity:1}
 body[data-modo=consulta] #bt-emitir{background:#5aa9ff;color:#04162b}
 body[data-modo=boletos] #bt-emitir{background:#ffb020;color:#2b1a00}
+body[data-modo=multas] #bt-emitir{background:#ff6b6b;color:#2b0606}
+.item .tipo.m{background:rgba(255,107,107,.15);color:#ff6b6b}
+.det-op{display:flex;gap:8px;margin-top:4px}
+.det-op button{flex:1;border-radius:9px;padding:10px 6px;font-size:13px;font-weight:700;border:1px solid #ff6b6b;background:transparent;color:#ff6b6b;line-height:1.25}
+.det-op button.on{background:#ff6b6b;color:#2b0606}
+.det-op small{display:block;font-weight:500;font-size:11px;opacity:.85}
 .item .tipo.c{background:rgba(90,169,255,.15);color:#5aa9ff}
 .item .tipo.b{background:rgba(255,176,32,.15);color:var(--warn)}
 .item .hora{margin-left:auto;color:var(--mut);font-size:12px}
@@ -87,7 +94,7 @@ select:focus{outline:none;border-color:var(--acc)}
 <div class="wrap">
   <header>
     <img src="/static/icons/icon-192.png" alt="">
-    <h1 style="font-size:16px">CRLV · Consulta · Boletos<small>Diego Despachante</small></h1>
+    <h1 style="font-size:15px">CRLV · Consulta · Boletos · Multas<small>Diego Despachante</small></h1>
     {% if logado %}<a class="sair" href="/" style="text-decoration:none">📄 ATPV-e</a>
     <button class="sair" style="margin-left:6px" onclick="sair()">Sair</button>{% endif %}
   </header>
@@ -121,9 +128,13 @@ select:focus{outline:none;border-color:var(--acc)}
       <button data-m="chassi" onclick="modo('chassi')"><span class="ic">🔢</span>CRLV (chassi)</button>
       <button data-m="consulta" onclick="modo('consulta')"><span class="ic">🔍</span>Consulta detalhada</button>
       <button data-m="boletos" onclick="modo('boletos')"><span class="ic">💲</span>Boletos</button>
+      <button data-m="multas" onclick="modo('multas')"><span class="ic">🚨</span>Multas</button>
     </div>
     <div id="m-placa"><label>Placa</label><input type="text" id="placa" maxlength="8" placeholder="ABC1D23" autocomplete="off"></div>
     <div id="m-chassi" style="display:none"><label>Chassi (17 caracteres)</label><input type="text" id="chassi" maxlength="17" placeholder="9BWZZZ..." autocomplete="off"></div>
+    <div id="m-det" style="display:none"><label>Como quer a lista?</label>
+      <div class="det-op"><button id="det-n" class="on" onclick="detalhe(false)">Sem detalhamento<small>lista com data e valores</small></button>
+      <button id="det-s" onclick="detalhe(true)">Com detalhamento<small>+ a tela de cada multa</small></button></div></div>
     <label id="lb-vend">Vendedor (o CRLV vai para o e-mail dele)</label>
     <select id="vendedor"><option value="">Carregando…</option></select>
     <div id="outro" style="display:none">
@@ -168,37 +179,44 @@ select:focus{outline:none;border-color:var(--acc)}
   function trocaVendedor(){ $('outro').style.display = $('vendedor').value==='outro' ? '' : 'none'; }
   $('vendedor').addEventListener('change', function(){ try{ localStorage.setItem('crlv_vendedor_id', $('vendedor').value); }catch(e){} trocaVendedor(); });
   var TIPOS={r:{api:'/api/crlv-robo/', pdf:'/crlv-robo/', nome:'CRLV'}, c:{api:'/api/consulta-det/', pdf:'/consulta-det/', nome:'Consulta'},
-             b:{api:'/api/boletos-det/', pdf:'/boletos-det/', nome:'Boletos'}};
+             b:{api:'/api/boletos-det/', pdf:'/boletos-det/', nome:'Boletos'}, m:{api:'/api/multas-det/', pdf:'/multas-det/', nome:'Multas'}};
+  var DETALHE=false;
+  function detalhe(v){ DETALHE=v; $('det-n').classList.toggle('on',!v); $('det-s').classList.toggle('on',v); }
   var DICAS={placa:$('dica').innerHTML, consulta:'A consulta detalhada vale para qualquer placa. Vai um PDF com o orçamento na primeira folha e as telas do Detran; quando ficar pronta, vai para o e-mail do vendedor e aparece aqui na lista.',
-    boletos:'Emite os boletos (DUA) de todos os débitos da placa no Detran-GO: IPVA, licenciamento e multas, sem repetir multa. Quando ficarem prontos, vão para o e-mail do vendedor e aparecem aqui na lista.'};
-  var ROTA={consulta:'/api/consulta-det', boletos:'/api/boletos-det'};
+    boletos:'Emite os boletos (DUA) de todos os débitos da placa no Detran-GO: IPVA, licenciamento e multas, sem repetir multa. Quando ficarem prontos, vão para o e-mail do vendedor e aparecem aqui na lista.',
+    multas:'Lista todas as multas da placa no Detran-GO com a data de cada uma e o valor com juros para pagar (simulação do boleto). Com detalhamento, vem também a tela do Detran de cada multa. Quando ficar pronta, vai para o e-mail do vendedor e aparece aqui na lista.'};
+  var ROTA={consulta:'/api/consulta-det', boletos:'/api/boletos-det', multas:'/api/multas-det'};
   function modo(m){
     MODO=m;
     document.querySelectorAll('.tabs button').forEach(function(b){ b.classList.toggle('on', b.dataset.m===m); });
     document.body.setAttribute('data-modo', m);
     $('m-placa').style.display = (m!=='chassi') ? '' : 'none';
     $('m-chassi').style.display = m==='chassi' ? '' : 'none';
-    $('bt-emitir').textContent = m==='consulta' ? 'Fazer consulta detalhada' : (m==='boletos' ? 'Emitir boletos' : 'Emitir CRLV');
-    $('lb-vend').textContent = m==='consulta' ? 'Vendedor (a consulta vai para o e-mail dele)' : (m==='boletos' ? 'Vendedor (os boletos vão para o e-mail dele)' : 'Vendedor (o CRLV vai para o e-mail dele)');
+    $('m-det').style.display = m==='multas' ? '' : 'none';
+    $('bt-emitir').textContent = m==='consulta' ? 'Fazer consulta detalhada' : (m==='boletos' ? 'Emitir boletos' : (m==='multas' ? 'Ver multas' : 'Emitir CRLV'));
+    $('lb-vend').textContent = m==='consulta' ? 'Vendedor (a consulta vai para o e-mail dele)' : (m==='boletos' ? 'Vendedor (os boletos vão para o e-mail dele)' : (m==='multas' ? 'Vendedor (a lista vai para o e-mail dele)' : 'Vendedor (o CRLV vai para o e-mail dele)'));
     $('dica').innerHTML = DICAS[m] || DICAS.placa;
     $('msg').className='msg';
   }
   function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];}); }
   function aviso(t,tipo){ var m=$('msg'); m.textContent=t; m.className='msg '+(tipo||'erro'); }
   function emitir(){
-    var vid=$('vendedor').value, b=$('bt-emitir'), req, cons=(MODO==='consulta'||MODO==='boletos');
+    var vid=$('vendedor').value, b=$('bt-emitir'), req, cons=(MODO==='consulta'||MODO==='boletos'||MODO==='multas');
     var corpo={};
     if(vid==='outro'){ corpo.vendedor=$('o-nome').value.trim(); corpo.email=$('o-email').value.trim(); }
     else if(vid){ corpo.vendedor_id=vid; }
     else if(LOJA){ aviso('Escolha o seu nome na lista de vendedores.'); return; }
     if(MODO==='placa'||cons){ corpo.placa=$('placa').value.replace(/[^A-Za-z0-9]/g,'').toUpperCase(); if(corpo.placa.length!==7){ aviso('Digite a placa completa (7 caracteres).'); return; } }
     else { corpo.chassi=$('chassi').value.replace(/[^A-Za-z0-9]/g,'').toUpperCase(); if(corpo.chassi.length!==17){ aviso('O chassi tem 17 caracteres.'); return; } }
+    if(MODO==='multas') corpo.detalhe=DETALHE;
     req={method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(corpo)};
     b.disabled=true; aviso('Enviando…','ok');
     fetch(cons?ROTA[MODO]:'/api/crlv-robo', req).then(function(r){ if(r.status===401){ location.reload(); } return r.json(); }).then(function(d){
       b.disabled=false;
       if(!d.ok){ aviso(d.erro||'Não foi possível pedir agora.'); return; }
-      if(MODO==='boletos') aviso(d.repetido ? 'Os boletos dessa placa já estão sendo emitidos — veja na lista abaixo.' :
+      if(MODO==='multas') aviso(d.repetido ? 'As multas dessa placa já estão sendo levantadas — veja na lista abaixo.' :
+                     'Pedido enviado. As multas estão sendo levantadas e em instantes aparecem na lista.', 'ok');
+      else if(MODO==='boletos') aviso(d.repetido ? 'Os boletos dessa placa já estão sendo emitidos — veja na lista abaixo.' :
                      'Pedido enviado. Os boletos estão sendo emitidos e em instantes aparecem na lista.', 'ok');
       else if(cons) aviso(d.repetido ? 'Essa placa já está sendo consultada — veja na lista abaixo.' :
                      'Pedido enviado. A consulta está sendo realizada e em instantes aparece na lista.', 'ok');
@@ -210,17 +228,17 @@ select:focus{outline:none;border-color:var(--acc)}
   }
   function hora(c){ if(!c) return ''; var p=c.split(' '); var d=p[0].split('-'); return d[2]+'/'+d[1]+' '+(p[1]||'').slice(0,5); }
   function linha(i){
-    var t=(i.tipo==='consulta')?'c':(i.tipo==='boletos'?'b':'r'), k=t+i.id, T=TIPOS[t];
+    var t=(i.tipo==='consulta')?'c':(i.tipo==='boletos'?'b':(i.tipo==='multas'?'m':'r')), k=t+i.id, T=TIPOS[t];
     var id=i.placa||i.chassi, st=i.status, txt=esc(i.status_txt);
     if(st==='fila'||st==='processando') txt='<span class="gira"></span>'+txt;
     if(st==='aguardando' && i.proxima) txt+=' <br><small style="color:var(--mut);font-weight:400">próxima tentativa '+hora(i.proxima)+'</small>';
-    var h='<div class="item"><div class="l1"><span class="tipo '+t+'">'+(t==='c'?'🔍 CONSULTA':(t==='b'?'💲 BOLETOS':'🚗 CRLV'))+'</span><span class="placa">'+esc(id)+'</span><span class="hora">'+hora(i.criado)+'</span></div>';
+    var h='<div class="item"><div class="l1"><span class="tipo '+t+'">'+(t==='c'?'🔍 CONSULTA':(t==='b'?'💲 BOLETOS':(t==='m'?'🚨 MULTAS'+(i.detalhe?' + DETALHE':''):'🚗 CRLV')))+'</span><span class="placa">'+esc(id)+'</span><span class="hora">'+hora(i.criado)+'</span></div>';
     var info=[]; if(i.vendedor) info.push('Vendedor: '+esc(i.vendedor)); if(i.empresa_nome) info.push(esc(i.empresa_nome));
     if(i.usuario) info.push('login: '+esc(i.usuario)); if(i.exercicio) info.push('CRLV '+esc(i.exercicio));
     if(i.veiculo) info.push(esc(i.veiculo));
     if(info.length) h+='<div class="l2">'+info.join(' · ')+'</div>';
     h+='<div class="st '+st+'">'+txt+'</div>';
-    if(st==='ok' && i.faltou && i.faltou.length) h+='<div class="em falha">'+(t==='b'?'⚠ Atenção: ':'⚠ Consulta incompleta — não foi possível: ')+i.faltou.map(esc).join('; ')+'</div>';
+    if(st==='ok' && i.faltou && i.faltou.length) h+='<div class="em falha">'+((t==='b'||t==='m')?'⚠ Atenção: ':'⚠ Consulta incompleta — não foi possível: ')+i.faltou.map(esc).join('; ')+'</div>';
     if(st==='erro' && i.erro) h+='<div class="l2">'+esc(i.erro)+'</div>';
     if(st==='ok'){
       if(i.email_ok) h+='<div class="em ok">📧 Enviado para '+esc(i.email_para)+' em '+hora(i.email_em)+'</div>';
@@ -238,9 +256,9 @@ select:focus{outline:none;border-color:var(--acc)}
   }
   function carregar(){
     var q=$('busca').value.replace(/[^A-Za-z0-9]/g,''), f=q?('?placa='+encodeURIComponent(q)):'';
-    Promise.all([pegaLista('/api/crlv-robo'+f), pegaLista('/api/consulta-det'+f), pegaLista('/api/boletos-det'+f)]).then(function(ls){
-      if(ls[0]===null && ls[1]===null && ls[2]===null){ clearTimeout(TIMER); TIMER=setTimeout(carregar, 15000); return; }
-      var it=(ls[0]||[]).concat(ls[1]||[]).concat(ls[2]||[]).sort(function(a,b){ return (b.criado||'').localeCompare(a.criado||''); });
+    Promise.all([pegaLista('/api/crlv-robo'+f), pegaLista('/api/consulta-det'+f), pegaLista('/api/boletos-det'+f), pegaLista('/api/multas-det'+f)]).then(function(ls){
+      if(ls[0]===null && ls[1]===null && ls[2]===null && ls[3]===null){ clearTimeout(TIMER); TIMER=setTimeout(carregar, 15000); return; }
+      var it=(ls[0]||[]).concat(ls[1]||[]).concat(ls[2]||[]).concat(ls[3]||[]).sort(function(a,b){ return (b.criado||'').localeCompare(a.criado||''); });
       if(ABERTO===null) $('lista').innerHTML = it.length ? it.map(linha).join('') : '<div class="vazio">Nenhum pedido nos últimos 7 dias.</div>';
       clearTimeout(TIMER);
       var pend=it.some(function(i){ return i.status==='fila'||i.status==='processando'; });

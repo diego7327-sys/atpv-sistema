@@ -513,6 +513,9 @@ EMPRESA_API_OK = (
     # Emissão de boletos (DUA) pela placa
     ("GET", r"/api/boletos-det$"), ("POST", r"/api/boletos-det$"), ("GET", r"/api/boletos-det/\d+$"),
     ("POST", r"/api/boletos-det/\d+/email$"), ("GET", r"/api/boletos-det/\d+/link$"),
+    # Lista de multas (5152) com simulação do boleto e detalhamento opcional
+    ("GET", r"/api/multas-det$"), ("POST", r"/api/multas-det$"), ("GET", r"/api/multas-det/\d+$"),
+    ("POST", r"/api/multas-det/\d+/email$"), ("GET", r"/api/multas-det/\d+/link$"),
 )
 EMPRESA_CFG_OK = ("nome", "cod", "cnpj", "end", "cep", "cidade", "assinatura")
 
@@ -551,7 +554,7 @@ def _trava_empresa():
     if cam.startswith('/assinar') or cam.startswith('/assinatura/') or cam.startswith('/a/'):
         return None
     if cam in ('/crlv', '/crlv.webmanifest') or re.match(r'/crlv-robo/\d+\.pdf$', cam) or cam.startswith('/crlv/d/') \
-            or re.match(r'/(consulta|boletos)-det/\d+\.pdf$', cam) or cam.startswith(('/consulta/d/', '/boletos/d/')):
+            or re.match(r'/(consulta|boletos|multas)-det/\d+\.pdf$', cam) or cam.startswith(('/consulta/d/', '/boletos/d/', '/multas/d/')):
         return None
     if not cam.startswith('/api/'):
         return jsonify({"erro": "Sem permissão"}), 403

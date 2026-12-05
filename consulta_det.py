@@ -22,6 +22,11 @@ Rotas:
 BOLETOS (05/12/2026): o mesmo esquema serve para a aba "Boletos" (emissão dos DUAs pela placa, com as
 regras do robô do WhatsApp). Tabela boletos_det e rotas /api/boletos-det, /boletos-det/<id>.pdf,
 /boletos/d/<token>. Os avisos do robô (ex.: ano que não gerou boleto) aparecem na lista e no e-mail.
+
+MULTAS (05/12/2026): aba "Multas". O robô abre a 5152 (Emitir do TOTAL GERAL), lista todas as multas com a data
+de cada uma e SIMULA o boleto para mostrar os juros/atualização (o DUA não vai junto). Com detalhamento
+(detalhe=true) põe também o print do "Detalhamento da Multa" de cada uma. Tabela multas_det, rotas
+/api/multas-det, /multas-det/<id>.pdf, /multas/d/<token>.
 """
 import base64
 import json
@@ -69,6 +74,7 @@ CREATE TABLE IF NOT EXISTS {tabela} (
 CREATE INDEX IF NOT EXISTS {tabela}_placa_idx ON {tabela} (placa);
 CREATE INDEX IF NOT EXISTS {tabela}_status_idx ON {tabela} (status);
 ALTER TABLE {tabela} ADD COLUMN IF NOT EXISTS faltou TEXT DEFAULT '';
+ALTER TABLE {tabela} ADD COLUMN IF NOT EXISTS detalhe BOOLEAN DEFAULT FALSE;
 """
 TECNICO_RE = re.compile(r"\s*\((?=[^()]*(?:Error|ECONN|https?:|Call log|Timeout|APIRequest|Frame|Target|net::|Locator))[^()]*\)?", re.I)
 
@@ -79,6 +85,9 @@ TIPOS = {
     "boletos": {"tabela": "boletos_det", "api": "/api/boletos-det", "pdf": "/boletos-det", "link": "/boletos/d",
                 "robo": "/api/boletos", "arquivo": "Boletos", "titulo": "Boletos", "salt": "boletos-link",
                 "pasta": "boletos", "fazendo": "Emitindo os boletos…", "pronto": "Prontos"},
+    "multas": {"tabela": "multas_det", "api": "/api/multas-det", "pdf": "/multas-det", "link": "/multas/d",
+               "robo": "/api/multas", "arquivo": "Multas", "titulo": "Lista de multas", "salt": "multas-link",
+               "pasta": "multas", "fazendo": "Levantando as multas…", "pronto": "Pronta"},
 }
 # o que o robô não conseguiu fazer (vem nos avisos da consulta) -> aviso na lista e no e-mail
 FALTOU_RE = re.compile(r"não foi possível|FORA DO AR|não pôde ser concluída|NÃO foi gerado", re.I)
@@ -138,6 +147,7 @@ def _reais(v):
 def _registrar_tipo(app, db, login_required, tipo, C):
     T = C["tabela"]
     BOL = tipo == "boletos"
+    MUL = tipo == "multas"
     with db(commit=True) as cur:
         cur.execute(SCHEMA.format(tabela=T))
     try:
@@ -177,7 +187,16 @@ def _registrar_tipo(app, db, login_required, tipo, C):
     def _mandar_email(r, para, nome=""):
         placa = r["placa"]
         falt = [x for x in (r["faltou"] or "").split("\n") if x.strip()]
-        if BOL:
+        if MUL:
+            linhas = [f"Segue em anexo a <b>lista de multas</b> do veículo <b>{email_envio._esc(placa)}</b>"
+                      + (", com o detalhamento de cada multa" if r.get("detalhe") else "") + ".",
+                      email_envio._esc(r["veiculo"] or ""),
+                      "Os valores com juros e atualização são uma simulação do boleto no Detran-GO; "
+                      "para emitir os boletos, use a opção Boletos."]
+            if falt:
+                linhas.append("<span style='color:#b42318'><b>⚠ Atenção:</b> "
+                              + "; ".join(email_envio._esc(x) for x in falt) + ".</span>")
+        elif BOL:
             sem = (r["veiculo"] or "").startswith("Sem débito")
             linhas = ([f"Não há débitos em aberto para o veículo <b>{email_envio._esc(placa)}</b> no Detran-GO. "
                        "Segue em anexo o print da consulta."] if sem else
@@ -221,6 +240,8 @@ def _registrar_tipo(app, db, login_required, tipo, C):
                 return
             corpo = {"placa": r["placa"],
                      "origem": "atpv-sistema" + (f" / {r['empresa_nome']}" if r["empresa_nome"] else "")}
+            if MUL:
+                corpo["detalhe"] = bool(r.get("detalhe"))
             _atualiza(id_, status="processando")
             res, reenviado = None, False
             pedido = _robo("POST", C["robo"], corpo)
@@ -242,7 +263,26 @@ def _registrar_tipo(app, db, login_required, tipo, C):
                     break
             if res is None:
                 raise RuntimeError("o robô demorou demais para responder")
-            if BOL and (res.get("pdf_b64") or (res.get("sem_debito") and res.get("print_b64"))):
+            if MUL and res.get("ok") and res.get("pdf_b64"):
+                if res.get("sem_multa"):
+                    desc = "Sem multas em aberto no Detran-GO"
+                else:
+                    q = int(res.get("qtd") or 0)
+                    desc = f"{q} multa(s) · {_reais(res.get('total'))}"
+                    if res.get("acrescimos"):
+                        desc += f" · com juros {_reais(res.get('total_pagar'))}"
+                        if res.get("vencimento"):
+                            desc += f" (pagando até {res['vencimento']})"
+                    if res.get("qtd_autuacao"):
+                        desc += f" · {res['qtd_autuacao']} em autuação (sem boleto ainda)"
+                falt = [TECNICO_RE.sub("", _s(a)).strip() for a in (res.get("avisos") or []) if _s(a).strip()]
+                chave, b64 = _guardar_pdf(id_, r["placa"], base64.b64decode(res["pdf_b64"]))
+                _atualiza(id_, status="ok", erro="", veiculo=desc[:300], r2_chave=chave, pdf_b64=b64,
+                          faltou="\n".join(dict.fromkeys(falt))[:2000])
+                r2 = _ler(id_)
+                if r2 and r2["vendedor_email"]:
+                    _mandar_email(r2, r2["vendedor_email"], r2["vendedor"])
+            elif BOL and (res.get("pdf_b64") or (res.get("sem_debito") and res.get("print_b64"))):
                 if res.get("pdf_b64"):
                     pdf = base64.b64decode(res["pdf_b64"])
                     duas = res.get("duas") or []
@@ -260,7 +300,7 @@ def _registrar_tipo(app, db, login_required, tipo, C):
                 r2 = _ler(id_)
                 if r2 and r2["vendedor_email"]:
                     _mandar_email(r2, r2["vendedor_email"], r2["vendedor"])
-            elif not BOL and res.get("ok") and res.get("pdf_b64"):
+            elif not BOL and not MUL and res.get("ok") and res.get("pdf_b64"):
                 v = res.get("veiculo") or {}
                 desc = " · ".join(x for x in [v.get("marca_modelo"),
                                               "/".join(y for y in [v.get("ano_fab"), v.get("ano_mod")] if y),
@@ -311,6 +351,7 @@ def _registrar_tipo(app, db, login_required, tipo, C):
         d = {k: r[k] for k in ("id", "placa", "empresa_nome", "usuario", "vendedor", "vendedor_id", "criado",
                                "status", "erro", "veiculo")}
         d["tipo"] = tipo
+        d["detalhe"] = bool(r.get("detalhe"))
         d["faltou"] = [x for x in (r.get("faltou") or "").split("\n") if x.strip()]
         d["status_txt"] = {"processando": C["fazendo"], "ok": C["pronto"]}.get(r["status"]) or STATUS_TXT.get(r["status"], r["status"])
         d["email_para"] = r["email_para"] or ""
@@ -349,9 +390,11 @@ def _registrar_tipo(app, db, login_required, tipo, C):
                 return jsonify(ok=False, erro="E-mail inválido."), 400
             v_email = e
         limite = (_agora() - timedelta(minutes=10)).strftime(FMT)
+        detalhe = bool(b.get("detalhe")) if MUL else False
         with db() as cur:
             cur.execute(f"""SELECT id FROM {T} WHERE placa = %s AND status IN ('fila','processando')
-                           AND criado >= %s ORDER BY id DESC LIMIT 1""", (placa, limite))
+                           AND criado >= %s AND COALESCE(detalhe, FALSE) = %s ORDER BY id DESC LIMIT 1""",
+                        (placa, limite, detalhe))
             ja = cur.fetchone()
         if ja and not b.get("forcar"):
             return jsonify(ok=True, id=ja["id"], repetido=True)
@@ -368,9 +411,10 @@ def _registrar_tipo(app, db, login_required, tipo, C):
         agora = _agora_txt()
         with db(commit=True) as cur:
             cur.execute(f"""INSERT INTO {T} (placa, empresa_id, empresa_nome, usuario, vendedor, vendedor_id,
-                                                     vendedor_email, criado, atualizado, status)
-                           VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,'fila') RETURNING id""",
-                        (placa, emp_id, emp_nome, _s(session.get("user_nome")), vendedor, v_id, v_email, agora, agora))
+                                                     vendedor_email, criado, atualizado, status, detalhe)
+                           VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,'fila',%s) RETURNING id""",
+                        (placa, emp_id, emp_nome, _s(session.get("user_nome")), vendedor, v_id, v_email, agora, agora,
+                         detalhe))
             id_ = cur.fetchone()["id"]
         _disparar(id_)
         return jsonify(ok=True, id=id_)
