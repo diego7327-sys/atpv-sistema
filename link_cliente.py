@@ -22,6 +22,7 @@ from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from flask import jsonify, request, session, render_template
+from psycopg2.extras import Json
 
 VALIDADE_HORAS = 48
 BR = ZoneInfo("America/Sao_Paulo")
@@ -167,3 +168,101 @@ def registrar(app, db, login_required):
         if erro or not dados:
             return jsonify(ok=False)
         return jsonify(ok=True, nome=dados.get("nome", ""), nasc=dados.get("nasc", ""))
+
+    # ── PASSO 3: o cliente envia → histórico do ATPV "aguardando conferência" (sem OS) ──
+    def _dig(s):
+        return re.sub(r"\D", "", str(s or ""))
+
+    def _cpf_ok(c):
+        if len(c) != 11 or c == c[0] * 11:
+            return False
+        for t in (9, 10):
+            s = sum(int(c[i]) * (t + 1 - i) for i in range(t))
+            if (s * 10 % 11) % 10 != int(c[t]):
+                return False
+        return True
+
+    def _cnpj_ok(c):
+        if len(c) != 14 or c == c[0] * 14:
+            return False
+        def dv(n):
+            pesos = list(range(n - 7, 1, -1)) + list(range(9, 1, -1))
+            pesos = pesos[-n:]
+            s = sum(int(c[i]) * pesos[i] for i in range(n))
+            r = s % 11
+            return 0 if r < 2 else 11 - r
+        return dv(12) == int(c[12]) and dv(13) == int(c[13])
+
+    def _doc_ok(v):
+        d = _dig(v)
+        return _cpf_ok(d) if len(d) == 11 else _cnpj_ok(d) if len(d) == 14 else False
+
+    def _fmt_doc(v):
+        d = _dig(v)
+        if len(d) == 11:
+            return "%s.%s.%s-%s" % (d[:3], d[3:6], d[6:9], d[9:])
+        return "%s.%s.%s/%s-%s" % (d[:2], d[2:5], d[5:8], d[8:12], d[12:])
+
+    def _up(v, n=150):
+        return re.sub(r"\s+", " ", str(v or "")).strip().upper()[:n]
+
+    def _end(p):
+        rua, num, comp = _up(p.get("rua")), _up(p.get("num"), 20), _up(p.get("compl"), 80)
+        return ", ".join(x for x in (rua, ("Nº " + num) if num else "", comp) if x)
+
+    @app.route("/api/publico/preencher/<token>", methods=["POST"])
+    def link_cli_publico_enviar(token):
+        d = request.get_json() or {}
+        v, c = d.get("vendedor") or {}, d.get("comprador") or {}
+        faltam = []
+        for rot, p, campos in (("vendedor", v, ("nome", "cpf", "cep", "rua", "bairro", "cidade", "cel")),
+                               ("comprador", c, ("nome", "cpf", "cep", "rua", "bairro", "cidade", "valor"))):
+            for k in campos:
+                if not str(p.get(k) or "").strip():
+                    faltam.append(rot + ": " + k)
+        if faltam:
+            return jsonify(ok=False, erro="Preencha todos os campos obrigatórios."), 400
+        if not _doc_ok(v.get("cpf")) or not _doc_ok(c.get("cpf")):
+            return jsonify(ok=False, erro="CPF/CNPJ inválido."), 400
+        if not d.get("aceite"):
+            return jsonify(ok=False, erro="Marque a declaração para enviar."), 400
+        email_pad = "NAOINFORMADO@HOTMAIL.COM"
+        ip = (request.headers.get("X-Forwarded-For") or request.remote_addr or "").split(",")[0].strip()[:60]
+        with db(commit=True) as cur:
+            cur.execute("SELECT * FROM atpv_links WHERE token = %s FOR UPDATE", (token,))
+            lk = cur.fetchone()
+            if not lk or _situacao(lk) != "aguardando":
+                return jsonify(ok=False, expirado=True, erro="Link expirado, peça um novo ao escritório."), 410
+            snap = {
+                "v_nome": _up(v.get("nome")), "v_cpf": _fmt_doc(v.get("cpf")), "v_rg": _up(v.get("rg"), 30),
+                "v_rg_org": _up(v.get("rg_org"), 20), "v_ecivil": str(v.get("ecivil") or "")[:30],
+                "v_nasc": str(v.get("nasc") or "")[:10], "v_end": _end(v), "v_bairro": _up(v.get("bairro"), 80),
+                "v_cidade": _up(v.get("cidade"), 80), "v_cep": _up(v.get("cep"), 10), "v_cel": _up(v.get("cel"), 20),
+                "v_email": (str(v.get("email") or "").strip().lower()[:120] or email_pad),
+                "c_nome": _up(c.get("nome")), "c_cpf": _fmt_doc(c.get("cpf")), "c_rg": _up(c.get("rg"), 30),
+                "c_nasc": str(c.get("nasc") or "")[:10], "c_valor": _up(c.get("valor"), 30), "c_end": _end(c),
+                "c_bairro": _up(c.get("bairro"), 80), "c_cidade": _up(c.get("cidade"), 80), "c_cep": _up(c.get("cep"), 10),
+                "c_email": (str(c.get("email") or "").strip().lower()[:120] or email_pad),
+                "ve_placa": lk["placa"], "ve_modelo": lk["modelo"], "ve_chassi": lk["chassi"], "ve_ano": lk["ano"],
+                "_quem_assina": "dono",
+                "_link": {"id": lk["id"], "gerado_por": lk["user_nome"], "aceite": True, "ip": ip,
+                          "enviado": datetime.now(BR).strftime("%d/%m/%Y %H:%M")},
+            }
+            ct_nome = ct_cpf = ct_tipo = ""
+            if lk.get("empresa_id"):      # loja: contratante = a própria loja (igual ao ATPV dela)
+                cur.execute("SELECT nome, cnpj FROM empresas WHERE id::text = %s", (str(lk["empresa_id"]),))
+                e = cur.fetchone()
+                if e:
+                    ct_nome, ct_cpf, ct_tipo = e["nome"], e["cnpj"] or "", "empresa"
+                    snap.update(ct_nome=ct_nome, ct_cpf=ct_cpf, ct_tipo="empresa")
+            cur.execute("""INSERT INTO atendimentos
+                (data, nome, placa, modelo, vendedor_nome, chassi, contratante_nome, contratante_cpf, contratante_tipo,
+                 status_pgto, obs, user_id, user_nome, perfil, empresa_id, snap, origem, conferencia)
+                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,'pendente',%s,%s,%s,%s,%s,%s,'link_cliente','aguardando') RETURNING id""",
+                (datetime.now(BR).strftime("%d/%m/%Y %H:%M"), snap["v_nome"], lk["placa"], lk["modelo"], snap["v_nome"],
+                 lk["chassi"], ct_nome, ct_cpf, ct_tipo,
+                 "Preenchido pelo cliente pelo link (gerado por %s)" % (lk["user_nome"] or "—"),
+                 lk["user_id"], "Cliente (link)", lk["perfil"], lk.get("empresa_id"), Json(snap)))
+            aid = cur.fetchone()["id"]
+            cur.execute("UPDATE atpv_links SET usado_em = NOW(), atendimento_id = %s WHERE id = %s", (aid, lk["id"]))
+        return jsonify(ok=True)

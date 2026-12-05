@@ -204,6 +204,9 @@ ALTER TABLE IF EXISTS atendimentos ADD COLUMN IF NOT EXISTS assinatura_arquivo T
 ALTER TABLE IF EXISTS atendimentos ADD COLUMN IF NOT EXISTS assinatura_em      TIMESTAMPTZ;
 ALTER TABLE IF EXISTS atendimentos ADD COLUMN IF NOT EXISTS assinatura_nome    TEXT DEFAULT '';
 ALTER TABLE IF EXISTS atendimentos ADD COLUMN IF NOT EXISTS assinatura_nivel   TEXT DEFAULT '';
+-- link do cliente: 'aguardando' = preenchido pelo cliente, falta o escritório conferir; 'conferido' depois
+ALTER TABLE IF EXISTS atendimentos ADD COLUMN IF NOT EXISTS origem       TEXT DEFAULT '';
+ALTER TABLE IF EXISTS atendimentos ADD COLUMN IF NOT EXISTS conferencia  TEXT DEFAULT '';
 CREATE INDEX IF NOT EXISTS atend_assin_idx ON atendimentos (assinatura_token) WHERE assinatura_token <> '';
 
 CREATE TABLE IF NOT EXISTS processos (
@@ -802,7 +805,7 @@ def api_extrair():
 
 # ── HISTÓRICO / ATENDIMENTOS ──────────────────────────────────
 CAMPOS_LISTA = ("id, data, nome, placa, modelo, valor_cobrado, status_pgto, obs_fin, "
-                "user_nome, empresa_id, assinatura_url, assinatura_token, "
+                "user_nome, empresa_id, assinatura_url, assinatura_token, origem, conferencia, "
                 "(SELECT o.numero FROM ordens_servico o WHERE o.atendimento_id = atendimentos.id "
                 "AND o.excluida_em IS NULL ORDER BY o.id DESC LIMIT 1) AS os_numero")
 

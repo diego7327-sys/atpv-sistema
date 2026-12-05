@@ -158,7 +158,39 @@ function buscaCep(px){
   }).catch(function(){ msg(px+'cep','Não consegui buscar o CEP — preencha o endereço',''); });
 }
 
-function enviar(){ /* passo 3 */ }
+function val(id){ var e=$(id); return e?String(e.value||'').trim():''; }
+function pegar(px,comprador){
+  var o={nome:val(px+'nome'),cpf:val(px+'cpf'),rg:val(px+'rg'),cep:val(px+'cep'),rua:val(px+'rua'),num:val(px+'num'),
+         compl:val(px+'compl'),bairro:val(px+'bairro'),cidade:val(px+'cidade'),email:val(px+'email'),nasc:NASC[px]||''};
+  if(comprador) o.valor=val('c_valor'); else { o.rg_org=val('v_rg_org'); o.ecivil=val('v_ecivil'); o.cel=val('v_cel'); }
+  return o;
+}
+function enviar(){
+  var obr=['v_nome','v_cpf','v_cep','v_rua','v_bairro','v_cidade','v_cel','c_nome','c_cpf','c_cep','c_rua','c_bairro','c_cidade','c_valor'];
+  var erros=[], prim=null;
+  obr.forEach(function(id){ var ok=!!val(id); $(id).classList.toggle('erro',!ok); if(!ok && !prim) prim=id; });
+  if(prim) erros.push('Preencha os campos marcados em vermelho.');
+  ['v_','c_'].forEach(function(px){ if(val(px+'cpf') && !docOk(val(px+'cpf'))){ msg(px+'cpf','CPF/CNPJ inválido — confira os números','err'); erros.push((px==='v_'?'Vendedor':'Comprador')+': CPF/CNPJ inválido.'); if(!prim) prim=px+'cpf'; } });
+  if(val('v_cel') && dig(val('v_cel')).length<10){ $('v_cel').classList.add('erro'); erros.push('Celular do vendedor incompleto.'); if(!prim) prim='v_cel'; }
+  if(!$('aceite').checked) erros.push('Marque a declaração de que os dados são verdadeiros.');
+  var box=$('erros');
+  if(erros.length){ box.innerHTML=erros.map(esc).join('<br>'); box.style.display='block'; if(prim) $(prim).scrollIntoView({behavior:'smooth',block:'center'}); return; }
+  box.style.display='none';
+  var b=$('btn'); b.disabled=true; b.textContent='Enviando...';
+  fetch('/api/publico/preencher/'+encodeURIComponent(TOKEN),{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({vendedor:pegar('v_',false),comprador:pegar('c_',true),aceite:true})})
+  .then(function(r){ return r.json(); }).then(function(j){
+    if(j.ok){
+      window.scrollTo(0,0);
+      $('app').innerHTML='<div class="card aviso"><div class="ic">✅</div><h1>Recebemos seus dados!</h1>'+
+        '<p>O escritório vai conferir e te mandar o link para assinar a procuração.</p>'+
+        '<p style="margin-top:12px;font-size:13px">Veículo '+esc(V.veiculo.placa)+' — '+esc(V.veiculo.modelo)+'</p></div>';
+      return;
+    }
+    if(j.expirado){ $('app').innerHTML='<div class="card aviso"><div class="ic">⏰</div><h1>Link expirado</h1><p>Peça um novo ao escritório.</p></div>'; return; }
+    b.disabled=false; b.textContent='Enviar'; box.textContent=j.erro||'Não foi possível enviar. Tente de novo.'; box.style.display='block';
+  }).catch(function(){ b.disabled=false; b.textContent='Enviar'; box.textContent='Sem conexão. Verifique sua internet e tente de novo.'; box.style.display='block'; });
+}
 
 fetch('/api/publico/preencher/'+encodeURIComponent(TOKEN)).then(function(r){ return r.json(); }).then(function(j){
   if(j.expirado){

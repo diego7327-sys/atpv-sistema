@@ -2337,8 +2337,9 @@ function renderHist(lista){
       '<div class="hist-nome">'+h.nome+'</div>'+
       '<div class="hist-meta">'+h.modelo+' | '+h.placa+' | '+h.data+'</div>'+
       '</div>'+
-      '<div style="margin-top:5px;display:flex;align-items:center;gap:6px">'+
-      (MEU_PERFIL==='empresa'?'<span class="tag-pago">✓ salvo</span>':'<span class="'+tagCls+'">'+tagTxt+'</span>'+
+      '<div style="margin-top:5px;display:flex;align-items:center;gap:6px;flex-wrap:wrap">'+
+      (h.conferencia==='aguardando'?'<span class="tag-pendente" style="background:rgba(84,160,255,.15);color:#7ab8ff;border-color:rgba(84,160,255,.4)">📩 Preenchido pelo cliente – aguardando conferência</span>':
+      MEU_PERFIL==='empresa'?'<span class="tag-pago">✓ salvo</span>':'<span class="'+tagCls+'">'+tagTxt+'</span>'+
       (h.valor_cobrado?'<span style="font-size:12px;font-family:var(--mono);font-weight:700;color:'+(status==='pago'?'var(--acc)':(status==='pendente'?'#ff4d5e':'var(--mut)'))+'">'+h.valor_cobrado+'</span>':'')+
       (h.os_numero?'<button class="btn-fin" title="Abrir a OS" onclick="atpvOS('+h.os_numero+',event,false)">OS '+h.os_numero+'</button>'+
         (status!=='pago'&&status!=='cancelado'&&status!=='cortesia'?'<button class="btn-fin" style="color:var(--acc);border-color:rgba(0,212,170,.4)" onclick="atpvOS('+h.os_numero+',event,true)">💰 Receber</button>':''):
