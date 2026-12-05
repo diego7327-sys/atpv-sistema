@@ -173,7 +173,7 @@ select:focus{outline:none;border-color:var(--acc)}
       b.disabled=false;
       if(!d.ok){ aviso(d.erro||'Não foi possível pedir agora.'); return; }
       aviso(d.repetido ? 'Esse veículo já foi pedido há pouco — veja na lista abaixo.' :
-            ('Pedido enviado' + (d.chassi ? ' (chassi '+d.chassi+')' : '') + '. Em cerca de 1 minuto o CRLV aparece na lista.'), 'ok');
+            ('Pedido enviado' + (d.chassi ? ' (chassi '+d.chassi+')' : '') + '. O CRLV está sendo emitido e em instantes aparece na lista.'), 'ok');
       $('placa').value=''; $('chassi').value='';
       carregar();
     }).catch(function(){ b.disabled=false; aviso('Sem conexão. Tente de novo.'); });

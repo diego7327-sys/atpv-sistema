@@ -86,6 +86,5 @@ def modelo(titulo, saudacao_nome, linhas):
 {_esc(titulo)}</div>
 <div style="border:1px solid #e2e5ec;border-top:0;padding:18px;border-radius:0 0 10px 10px">
 <p style="margin:0 0 12px">{ola}</p>{itens}
-<p style="margin:16px 0 0;color:#6b7280;font-size:13px">Diego Despachante — Anápolis/GO<br>
-Para falar com o escritório, é só responder este e-mail.</p>
+<p style="margin:16px 0 0;color:#6b7280;font-size:13px">Diego Despachante — Anápolis/GO</p>
 </div></div>"""
