@@ -308,7 +308,7 @@ def registrar(app, db, login_required):
 
     @app.route("/crlv.webmanifest", methods=["GET"])
     def crlv_manifest():
-        m = {"name": "Emitir CRLV - Diego Despachante", "short_name": "Emitir CRLV",
+        m = {"name": "Diego Despachante - CRLV, Consulta e Boletos", "short_name": "Despachante",
              "start_url": "/crlv", "scope": "/", "display": "standalone", "orientation": "portrait",
              "background_color": "#0d0f14", "theme_color": "#0d0f14", "lang": "pt-BR",
              "icons": [{"src": "/static/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
