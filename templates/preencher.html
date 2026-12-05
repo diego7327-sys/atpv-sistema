@@ -100,13 +100,49 @@ function pessoa(px, titulo, sub, comprador){
   return h+'</div>';
 }
 
-function tela(){
+function cardVeiculo(){
   var v=V.veiculo;
-  $('app').innerHTML=
-    '<div class="card"><h2>Veículo</h2><p class="sub">Confira se é o seu veículo. Se algo estiver errado, avise o escritório.</p>'+
+  if(v) return '<div class="card"><h2>Veículo</h2><p class="sub">Confira se é o seu veículo. Se algo estiver errado, avise o escritório.</p>'+
     '<div style="margin-bottom:10px"><span class="placa">'+esc(v.placa)+'</span></div>'+
     '<div class="vei"><div style="grid-column:1/3">Marca / modelo<b>'+esc(v.modelo)+'</b></div>'+
-    '<div>Chassi<b>'+esc(v.chassi)+'</b></div><div>Ano fab./mod.<b>'+esc(v.ano)+'</b></div></div></div>'+
+    '<div>Chassi<b>'+esc(v.chassi)+'</b></div><div>Ano fab./mod.<b>'+esc(v.ano)+'</b></div></div></div>';
+  // o cliente digita a placa e o sistema puxa o veículo
+  return '<div class="card"><h2>Veículo</h2><p class="sub">Digite a placa do veículo que está sendo vendido.</p>'+
+    campo('ve_placa','Placa',1,'maxlength="8" autocapitalize="characters" placeholder="ABC1D23" style="text-transform:uppercase;font-weight:700;letter-spacing:.06em" oninput="this.value=this.value.toUpperCase().replace(/[^A-Z0-9]/g,\'\');buscaPlaca()"')+
+    '<div id="ve_dados" class="vei" style="display:none;margin-top:6px"></div>'+
+    '<div id="ve_manual" style="display:none">'+
+      campo('ve_modelo','Marca / modelo',1,'oninput="this.value=this.value.toUpperCase()"')+
+      campo('ve_chassi','Chassi',1,'oninput="this.value=this.value.toUpperCase()"')+
+      campo('ve_ano','Ano fab./mod.',1,'inputmode="numeric" placeholder="2018/2019"')+'</div></div>';
+}
+var VE=null, PLACA_ULT='';
+function buscaPlaca(){
+  var p=val('ve_placa');
+  if(!/^[A-Z]{3}[0-9][A-Z0-9][0-9]{2}$/.test(p)){ VE=null; $('ve_dados').style.display='none'; if(p.length<7) msg('ve_placa',''); return; }
+  if(p===PLACA_ULT) return; PLACA_ULT=p; VE=null;
+  msg('ve_placa','Buscando o veículo...');
+  fetch('/api/publico/preencher/'+encodeURIComponent(TOKEN)+'/placa/'+p).then(function(r){ return r.json(); }).then(function(j){
+    if(j.ok){
+      VE={placa:p, modelo:j.modelo, chassi:j.chassi, ano:j.ano};
+      $('ve_dados').innerHTML='<div style="grid-column:1/3">Marca / modelo<b>'+esc(j.modelo)+'</b></div><div>Chassi<b>'+esc(j.chassi)+'</b></div><div>Ano fab./mod.<b>'+esc(j.ano)+'</b></div>';
+      $('ve_dados').style.display=''; $('ve_manual').style.display='none';
+      msg('ve_placa','✓ Veículo encontrado — confira se é o seu','ok');
+    } else {
+      $('ve_dados').style.display='none'; $('ve_manual').style.display='';
+      msg('ve_placa','Não encontramos o veículo pela placa — preencha os dados como estão no documento','err');
+    }
+  }).catch(function(){ $('ve_manual').style.display=''; msg('ve_placa','Sem conexão — preencha os dados do veículo',''); });
+}
+function pegarVeiculo(){
+  if(V.veiculo) return null;
+  var p=val('ve_placa');
+  if(VE && VE.placa===p) return VE;
+  return {placa:p, modelo:val('ve_modelo'), chassi:val('ve_chassi'), ano:val('ve_ano')};
+}
+
+function tela(){
+  $('app').innerHTML=
+    cardVeiculo()+
     pessoa('v_','Vendedor (proprietário)','Quem está vendendo — o dono atual do veículo.',false)+
     pessoa('c_','Comprador','Quem está comprando o veículo.',true)+
     '<div class="card"><label class="aceite"><input type="checkbox" id="aceite"><span>Declaro que os dados são verdadeiros, assumindo inteira responsabilidade, isentando o despachante de qualquer infortúnio.</span></label>'+
@@ -168,6 +204,15 @@ function pegar(px,comprador){
 function enviar(){
   var obr=['v_nome','v_cpf','v_cep','v_rua','v_bairro','v_cidade','v_cel','c_nome','c_cpf','c_cep','c_rua','c_bairro','c_cidade','c_valor'];
   var erros=[], prim=null;
+  if(!V.veiculo){
+    var pv=val('ve_placa'), ve=pegarVeiculo();
+    if(!/^[A-Z]{3}[0-9][A-Z0-9][0-9]{2}$/.test(pv)){ $('ve_placa').classList.add('erro'); erros.push('Digite a placa do veículo (ex.: ABC1D23).'); prim='ve_placa'; }
+    else if(!(ve.modelo && ve.chassi && ve.ano)){
+      $('ve_manual').style.display='';
+      ['ve_modelo','ve_chassi','ve_ano'].forEach(function(id){ var ok=!!val(id); $(id).classList.toggle('erro',!ok); if(!ok && !prim) prim=id; });
+      erros.push('Preencha os dados do veículo.');
+    }
+  }
   obr.forEach(function(id){ var ok=!!val(id); $(id).classList.toggle('erro',!ok); if(!ok && !prim) prim=id; });
   if(prim) erros.push('Preencha os campos marcados em vermelho.');
   ['v_','c_'].forEach(function(px){ if(val(px+'cpf') && !docOk(val(px+'cpf'))){ msg(px+'cpf','CPF/CNPJ inválido — confira os números','err'); erros.push((px==='v_'?'Vendedor':'Comprador')+': CPF/CNPJ inválido.'); if(!prim) prim=px+'cpf'; } });
@@ -178,13 +223,13 @@ function enviar(){
   box.style.display='none';
   var b=$('btn'); b.disabled=true; b.textContent='Enviando...';
   fetch('/api/publico/preencher/'+encodeURIComponent(TOKEN),{method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({vendedor:pegar('v_',false),comprador:pegar('c_',true),aceite:true})})
+    body:JSON.stringify({veiculo:pegarVeiculo(),vendedor:pegar('v_',false),comprador:pegar('c_',true),aceite:true})})
   .then(function(r){ return r.json(); }).then(function(j){
     if(j.ok){
       window.scrollTo(0,0);
       $('app').innerHTML='<div class="card aviso"><div class="ic">✅</div><h1>Recebemos seus dados!</h1>'+
         '<p>O escritório vai conferir e te mandar o link para assinar a procuração.</p>'+
-        '<p style="margin-top:12px;font-size:13px">Veículo '+esc(V.veiculo.placa)+' — '+esc(V.veiculo.modelo)+'</p></div>';
+        '<p style="margin-top:12px;font-size:13px">Veículo '+esc((V.veiculo||pegarVeiculo()).placa)+' — '+esc((V.veiculo||pegarVeiculo()).modelo)+'</p></div>';
       return;
     }
     if(j.expirado){ $('app').innerHTML='<div class="card aviso"><div class="ic">⏰</div><h1>Link expirado</h1><p>Peça um novo ao escritório.</p></div>'; return; }

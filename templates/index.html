@@ -1178,14 +1178,8 @@ body.loja #ag-faixa,body.loja #doe-faixa,body.loja #cert-faixa,body.loja #cofre-
       <button class="modal-close" onclick="linkCliFechar()">✕</button>
     </div>
     <div id="lc-form">
-      <p style="font-size:12.5px;color:var(--mut);margin:0 0 10px">Digite a placa: o sistema puxa o veículo. O cliente recebe um link (vale 48 horas) e preenche os dados do vendedor e do comprador pelo celular.</p>
-      <div class="g2">
-        <div class="fg"><label>Placa *</label><input id="lc-placa" maxlength="8" placeholder="ABC1D23" oninput="this.value=this.value.toUpperCase();linkCliPlaca()" autocomplete="off"></div>
-        <div class="fg"><label>Ano fab./mod. *</label><input id="lc-ano" placeholder="2018/2019"></div>
-      </div>
-      <div class="fg"><label>Marca / modelo *</label><input id="lc-modelo" oninput="this.value=this.value.toUpperCase()"></div>
-      <div class="fg"><label>Chassi *</label><input id="lc-chassi" oninput="this.value=this.value.toUpperCase()"></div>
-      <div id="lc-st" style="font-size:12px;min-height:16px;margin:2px 0 8px"></div>
+      <p style="font-size:13px;color:var(--mut);margin:0 0 12px">O cliente recebe um link (vale 48 horas) e preenche tudo pelo celular: a placa (o sistema puxa o veículo), os dados do vendedor e do comprador. Depois é só conferir aqui.</p>
+      <div id="lc-st" style="font-size:12px;min-height:0;margin:0 0 8px"></div>
       <button class="btn-main" id="lc-btn" onclick="linkCliGerar()">🔗 Gerar link</button>
     </div>
     <div id="lc-pronto" style="display:none">
@@ -2053,34 +2047,17 @@ function gerarPDF(){
 
 // ═══ LINK PARA O CLIENTE PREENCHER A PROCURAÇÃO ═══════════════
 var LC={atual:null, t:null, ultima:''};
-function linkCliAbrir(){ linkCliNovo(); document.getElementById('modal-linkcli').classList.add('open'); linkCliLista(); setTimeout(function(){ document.getElementById('lc-placa').focus(); },80); }
+function linkCliAbrir(){ linkCliNovo(); document.getElementById('modal-linkcli').classList.add('open'); linkCliLista(); }
 function linkCliFechar(){ document.getElementById('modal-linkcli').classList.remove('open'); }
 function linkCliNovo(){
-  ['lc-placa','lc-ano','lc-modelo','lc-chassi','lc-cel'].forEach(function(i){ document.getElementById(i).value=''; });
+  document.getElementById('lc-cel').value='';
   document.getElementById('lc-st').textContent=''; LC.ultima=''; LC.atual=null;
   document.getElementById('lc-form').style.display=''; document.getElementById('lc-pronto').style.display='none';
 }
 function linkCliSt(t,c){ var e=document.getElementById('lc-st'); e.textContent=t||''; e.style.color=c||'var(--mut)'; }
-function linkCliPlaca(){
-  var p=document.getElementById('lc-placa').value.replace(/[^A-Z0-9]/g,'');
-  clearTimeout(LC.t);
-  if(!/^[A-Z]{3}[0-9][A-Z0-9][0-9]{2}$/.test(p) || p===LC.ultima) return;
-  LC.t=setTimeout(function(){
-    LC.ultima=p; linkCliSt('Consultando a placa...');
-    fetch('/api/link-cliente/placa/'+p).then(function(r){ return r.json(); }).then(function(j){
-      if(!j.ok){ linkCliSt('Não consegui puxar o veículo ('+(j.erro||'erro')+'). Digite marca/modelo, chassi e ano.','#ffa502'); return; }
-      var d=j.dados;
-      if(d.modelo) document.getElementById('lc-modelo').value=d.modelo;
-      if(d.chassi) document.getElementById('lc-chassi').value=d.chassi;
-      if(d.ano) document.getElementById('lc-ano').value=d.ano;
-      linkCliSt('✓ Veículo encontrado — confira e gere o link.','var(--acc)');
-    }).catch(function(){ linkCliSt('Falha na consulta. Digite os dados do veículo.','#ffa502'); });
-  },300);
-}
 function linkCliGerar(){
   var b=document.getElementById('lc-btn');
-  var corpo={placa:document.getElementById('lc-placa').value, modelo:document.getElementById('lc-modelo').value,
-             chassi:document.getElementById('lc-chassi').value, ano:document.getElementById('lc-ano').value};
+  var corpo={};
   b.disabled=true;
   fetch('/api/link-cliente',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(corpo)})
   .then(function(r){ return r.json(); }).then(function(j){
@@ -2088,7 +2065,7 @@ function linkCliGerar(){
     if(!j.ok){ linkCliSt(j.erro||'Não consegui gerar o link.','var(--red)'); return; }
     LC.atual=j;
     document.getElementById('lc-url').value=j.link;
-    document.getElementById('lc-vei').textContent=j.placa+' — '+j.modelo;
+    document.getElementById('lc-vei').textContent=j.placa?(j.placa+' — '+j.modelo):'placa: o cliente digita';
     document.getElementById('lc-exp').textContent=j.expira;
     document.getElementById('lc-form').style.display='none'; document.getElementById('lc-pronto').style.display='';
     linkCliLista();
@@ -2096,7 +2073,7 @@ function linkCliGerar(){
 }
 function linkCliTexto(){
   var j=LC.atual||{};
-  return 'Olá! Para fazermos a procuração do veículo '+j.placa+' ('+j.modelo+'), preencha os dados do vendedor e do comprador neste link:\n'+
+  return 'Olá! Para fazermos a procuração de venda do veículo, preencha neste link a placa e os dados do vendedor e do comprador:\n'+
          j.link+'\n\nO link vale até '+j.expira+'.';
 }
 function linkCliCopiar(){
@@ -2116,7 +2093,7 @@ function linkCliLista(){
     var it=(j.itens||[]).slice(0,15);
     document.getElementById('lc-lista').innerHTML=it.length?it.map(function(x){
       return '<div style="display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px solid var(--bord)">'+
-        '<span><b>'+x.placa+'</b> · '+x.modelo+'<br><span style="color:var(--mut);font-size:11.5px">'+x.criado+' · '+(x.por||'')+'</span></span>'+
+        '<span>'+(x.placa?'<b>'+x.placa+'</b> · '+x.modelo:'<span style="color:var(--mut)">placa a preencher pelo cliente</span>')+'<br><span style="color:var(--mut);font-size:11.5px">'+x.criado+' · '+(x.por||'')+'</span></span>'+
         '<span style="color:'+cor[x.situacao]+';white-space:nowrap;font-weight:600">'+txt[x.situacao]+'</span></div>';
     }).join(''):'<div style="color:var(--mut);padding:6px 0">Nenhum link ainda.</div>';
   }).catch(function(){});

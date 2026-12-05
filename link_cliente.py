@@ -5,7 +5,7 @@ link_cliente.py - link para o CLIENTE preencher a procuração ATPV-e
            e gera um link único que vale 48 horas.
   (passos seguintes: página do cliente, envio, conferência)
 
-  POST /api/link-cliente          cria o link  {placa, modelo?, chassi?, ano?}
+  POST /api/link-cliente          cria o link (sem nada: o cliente digita a placa)
   GET  /api/link-cliente/placa/X  puxa marca/modelo, chassi e ano pela placa
   GET  /api/link-cliente          links recentes (do escritório ou só os da loja)
 
@@ -47,6 +47,7 @@ CREATE TABLE IF NOT EXISTS atpv_links (
 );
 CREATE INDEX IF NOT EXISTS atpv_links_criado_idx ON atpv_links (criado DESC);
 ALTER TABLE atpv_links ADD COLUMN IF NOT EXISTS consultas_cpf INTEGER DEFAULT 0;
+ALTER TABLE atpv_links ADD COLUMN IF NOT EXISTS consultas_placa INTEGER DEFAULT 0;
 CREATE TABLE IF NOT EXISTS atpv_correcoes (
     id             BIGSERIAL PRIMARY KEY,
     atendimento_id BIGINT NOT NULL,
@@ -59,6 +60,7 @@ CREATE TABLE IF NOT EXISTS atpv_correcoes (
 CREATE INDEX IF NOT EXISTS atpv_correcoes_at_idx ON atpv_correcoes (atendimento_id);
 """
 LIMITE_CPF = 4   # consultas pagas de CPF por link (a página é pública)
+LIMITE_PLACA = 3  # consultas pagas de placa por link
 
 
 def _placa(p):
@@ -106,14 +108,13 @@ def registrar(app, db, login_required):
     @login_required
     def link_cli_criar():
         d = request.get_json() or {}
+        # o escritório só gera o link: quem digita a placa (e o resto) é o cliente
         placa = _placa(d.get("placa"))
-        if not re.fullmatch(r"[A-Z]{3}[0-9][A-Z0-9][0-9]{2}", placa):
+        if placa and not re.fullmatch(r"[A-Z]{3}[0-9][A-Z0-9][0-9]{2}", placa):
             return jsonify(erro="Placa inválida."), 400
         modelo = (d.get("modelo") or "").strip().upper()[:120]
         chassi = _placa(d.get("chassi"))[:30]
         ano = (d.get("ano") or "").strip()[:20]
-        if not (modelo and chassi and ano):
-            return jsonify(erro="Faltam dados do veículo (marca/modelo, chassi e ano)."), 400
         token = secrets.token_urlsafe(24)
         expira = datetime.now(timezone.utc) + timedelta(hours=VALIDADE_HORAS)
         with db(commit=True) as cur:
@@ -156,8 +157,29 @@ def registrar(app, db, login_required):
         r = _link_ok(token)
         if not r:
             return jsonify(expirado=True)
-        return jsonify(expirado=False, veiculo={"placa": r["placa"], "modelo": r["modelo"], "chassi": r["chassi"], "ano": r["ano"]},
+        return jsonify(expirado=False, veiculo={"placa": r["placa"], "modelo": r["modelo"], "chassi": r["chassi"], "ano": r["ano"]}
+                       if r["placa"] else None,
                        expira=r["expira"].astimezone(BR).strftime("%d/%m/%Y %H:%M"))
+
+    @app.route("/api/publico/preencher/<token>/placa/<placa>", methods=["GET"])
+    def link_cli_publico_placa(token, placa):
+        """Placa digitada pelo cliente → marca/modelo, chassi e ano (consulta paga, no máximo LIMITE_PLACA por link)."""
+        r = _link_ok(token)
+        if not r:
+            return jsonify(ok=False, erro="expirado")
+        placa = _placa(placa)
+        f = app.config.get("AUTO_PLACA")
+        if not re.fullmatch(r"[A-Z]{3}[0-9][A-Z0-9][0-9]{2}", placa) or not f:
+            return jsonify(ok=False)
+        with db(commit=True) as cur:
+            cur.execute("""UPDATE atpv_links SET consultas_placa = COALESCE(consultas_placa,0) + 1
+                           WHERE id = %s AND COALESCE(consultas_placa,0) < %s RETURNING id""", (r["id"], LIMITE_PLACA))
+            if not cur.fetchone():
+                return jsonify(ok=False, erro="limite")
+        dados, erro = f(placa)
+        if erro or not dados or not dados.get("modelo"):
+            return jsonify(ok=False)
+        return jsonify(ok=True, modelo=dados.get("modelo", ""), chassi=dados.get("chassi", ""), ano=_ano(dados))
 
     @app.route("/api/publico/preencher/<token>/cpf/<cpf>", methods=["GET"])
     def link_cli_publico_cpf(token, cpf):
@@ -243,6 +265,14 @@ def registrar(app, db, login_required):
             lk = cur.fetchone()
             if not lk or _situacao(lk) != "aguardando":
                 return jsonify(ok=False, expirado=True, erro="Link expirado, peça um novo ao escritório."), 410
+            if not lk["placa"]:     # o cliente digitou a placa
+                ve = d.get("veiculo") or {}
+                vp = _placa(ve.get("placa"))
+                vm, vc, va = _up(ve.get("modelo"), 120), _placa(ve.get("chassi"))[:30], _up(ve.get("ano"), 20)
+                if not re.fullmatch(r"[A-Z]{3}[0-9][A-Z0-9][0-9]{2}", vp) or not (vm and vc and va):
+                    return jsonify(ok=False, erro="Preencha a placa e os dados do veículo."), 400
+                cur.execute("UPDATE atpv_links SET placa=%s, modelo=%s, chassi=%s, ano=%s WHERE id=%s", (vp, vm, vc, va, lk["id"]))
+                lk = dict(lk, placa=vp, modelo=vm, chassi=vc, ano=va)
             snap = {
                 "v_nome": _up(v.get("nome")), "v_cpf": _fmt_doc(v.get("cpf")), "v_rg": _up(v.get("rg"), 30),
                 "v_rg_org": _up(v.get("rg_org"), 20), "v_ecivil": str(v.get("ecivil") or "")[:30],
