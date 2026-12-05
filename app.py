@@ -555,6 +555,8 @@ def _trava_empresa():
         return None
     if cam.startswith('/assinar') or cam.startswith('/assinatura/') or cam.startswith('/a/'):
         return None
+    if cam.startswith('/preencher/') or cam.startswith('/api/publico/preencher/'):   # página do cliente (link)
+        return None
     if cam in ('/crlv', '/crlv.webmanifest') or re.match(r'/crlv-robo/\d+\.pdf$', cam) or cam.startswith('/crlv/d/') \
             or re.match(r'/(consulta|boletos|multas)-det/\d+\.pdf$', cam) or cam.startswith(('/consulta/d/', '/boletos/d/', '/multas/d/')):
         return None

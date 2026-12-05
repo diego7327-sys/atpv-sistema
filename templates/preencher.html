@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Procuração do veículo — Diego Despachante</title>
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;background:#eef2f8;color:#14213d;font-size:16px}
+  .topo{background:#0b2e6f;color:#fff;padding:18px 16px 16px;display:flex;align-items:center;gap:12px;border-bottom:4px solid #f5c518}
+  .topo img{width:52px;height:52px;border-radius:50%;background:#fff;object-fit:cover}
+  .topo b{font-size:19px;display:block}
+  .topo span{font-size:13px;opacity:.85}
+  main{max-width:640px;margin:0 auto;padding:14px 14px 40px}
+  .card{background:#fff;border-radius:14px;padding:16px;margin-bottom:14px;box-shadow:0 1px 3px rgba(0,0,0,.08)}
+  h2{font-size:15px;margin:0 0 4px;color:#0b2e6f;letter-spacing:.02em;text-transform:uppercase}
+  .sub{font-size:13px;color:#5b6474;margin:0 0 12px}
+  .vei{display:grid;grid-template-columns:1fr 1fr;gap:8px 12px}
+  .vei div{font-size:12px;color:#5b6474}
+  .vei b{display:block;font-size:15px;color:#14213d;word-break:break-all}
+  .placa{display:inline-block;border:2px solid #14213d;border-radius:6px;padding:2px 10px;font-weight:800;letter-spacing:.08em;font-size:18px;background:#fff}
+  label{display:block;font-size:13px;font-weight:600;color:#36415a;margin:10px 0 4px}
+  label i{font-style:normal;color:#c0392b}
+  input,select{width:100%;padding:12px;border:1.5px solid #c9d2e3;border-radius:10px;font-size:16px;background:#fff;color:#14213d}
+  input:focus,select:focus{outline:none;border-color:#0b5ed7;box-shadow:0 0 0 3px rgba(11,94,215,.15)}
+  input.erro,select.erro{border-color:#c0392b;background:#fff6f5}
+  .msg{font-size:12.5px;margin-top:4px;min-height:0}
+  .msg.err{color:#c0392b}.msg.ok{color:#198754}
+  .l2{display:grid;grid-template-columns:1fr 1fr;gap:0 10px}
+  .l3{display:grid;grid-template-columns:2fr 1fr;gap:0 10px}
+  .aceite{display:flex;gap:10px;align-items:flex-start;font-size:14px;line-height:1.4;background:#fff8e1;border:1.5px solid #f5c518;border-radius:10px;padding:12px}
+  .aceite input{width:22px;height:22px;flex:0 0 22px;margin-top:1px}
+  .btn{width:100%;padding:16px;border:0;border-radius:12px;background:#0b5ed7;color:#fff;font-size:17px;font-weight:700;cursor:pointer;margin-top:14px}
+  .btn:disabled{opacity:.55}
+  .aviso{text-align:center;padding:40px 18px}
+  .aviso .ic{font-size:46px}
+  .aviso h1{font-size:20px;margin:10px 0 6px;color:#0b2e6f}
+  .aviso p{color:#5b6474;margin:0}
+  .rodape{text-align:center;font-size:12px;color:#7a8497;margin-top:10px}
+  .erros{background:#fff6f5;border:1.5px solid #c0392b;color:#c0392b;border-radius:10px;padding:10px 12px;font-size:14px;margin-top:12px;display:none}
+</style>
+</head>
+<body>
+<div class="topo">
+  <img src="/static/logo_diego.png" alt="">
+  <div><b>Diego Despachante</b><span>Procuração do veículo — preencha seus dados</span></div>
+</div>
+<main id="app"><div class="card aviso"><p>Carregando...</p></div></main>
+
+<script>
+var TOKEN = {{ token|tojson }};
+var V = null;
+
+function $(id){ return document.getElementById(id); }
+function esc(t){ return String(t==null?'':t).replace(/[&<>"]/g,function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
+function dig(s){ return String(s||'').replace(/\D/g,''); }
+
+function cpfOk(c){
+  if(!/^\d{11}$/.test(c) || /^(\d)\1{10}$/.test(c)) return false;
+  for(var t=9;t<11;t++){ var s=0; for(var i=0;i<t;i++) s+=+c[i]*(t+1-i); if(((10*s)%11)%10 !== +c[t]) return false; }
+  return true;
+}
+function cnpjOk(c){
+  if(!/^\d{14}$/.test(c) || /^(\d)\1{13}$/.test(c)) return false;
+  var calc=function(n){ var p=n-7, s=0; for(var i=0;i<n;i++){ s+=+c[i]*p--; if(p<2) p=9; } var r=s%11; return r<2?0:11-r; };
+  return calc(12)===+c[12] && calc(13)===+c[13];
+}
+function docOk(v){ var d=dig(v); return d.length===11?cpfOk(d):d.length===14?cnpjOk(d):false; }
+function fmtDoc(v){
+  var d=dig(v);
+  if(d.length<=11) return d.replace(/(\d{3})(\d)/,'$1.$2').replace(/(\d{3})(\d)/,'$1.$2').replace(/(\d{3})(\d{1,2})$/,'$1-$2');
+  return d.slice(0,14).replace(/^(\d{2})(\d)/,'$1.$2').replace(/^(\d{2})\.(\d{3})(\d)/,'$1.$2.$3').replace(/\.(\d{3})(\d)/,'.$1/$2').replace(/(\d{4})(\d)/,'$1-$2');
+}
+function fmtCep(v){ var d=dig(v).slice(0,8); return d.length>5?d.slice(0,5)+'-'+d.slice(5):d; }
+function fmtCel(v){ var d=dig(v).slice(0,11); if(d.length<=2) return d; if(d.length<=7) return '('+d.slice(0,2)+') '+d.slice(2); return '('+d.slice(0,2)+') '+d.slice(2,d.length-4)+'-'+d.slice(-4); }
+function fmtValor(v){ var d=dig(v); if(!d) return ''; var n=(parseInt(d,10)/100).toFixed(2).split('.'); return 'R$ '+n[0].replace(/\B(?=(\d{3})+(?!\d))/g,'.')+','+n[1]; }
+
+function campo(id,rot,obr,extra){ return '<label for="'+id+'">'+rot+(obr?' <i>*</i>':'')+'</label><input id="'+id+'" '+(extra||'')+'><div class="msg" id="'+id+'-m"></div>'; }
+
+function pessoa(px, titulo, sub, comprador){
+  var h='<div class="card"><h2>'+titulo+'</h2><p class="sub">'+sub+'</p>';
+  h+=campo(px+'nome','Nome completo',1,'autocomplete="name" oninput="this.value=this.value.toUpperCase()"');
+  h+=campo(px+'cpf','CPF ou CNPJ',1,'inputmode="numeric" oninput="this.value=fmtDoc(this.value)" onblur="checaDoc(\''+px+'\')"');
+  h+='<div class="l2"><div>'+campo(px+'rg','RG',0,'oninput="this.value=this.value.toUpperCase()"')+'</div>';
+  if(!comprador) h+='<div>'+campo(px+'rg_org','Órgão expedidor',0,'placeholder="SSP/GO" oninput="this.value=this.value.toUpperCase()"')+'</div>';
+  else h+='<div></div>';
+  h+='</div>';
+  if(!comprador){
+    h+='<label for="v_ecivil">Estado civil</label><select id="v_ecivil"><option value="">Selecione</option><option>Solteiro(a)</option><option>Casado(a)</option><option>Divorciado(a)</option><option>Viúvo(a)</option><option>União estável</option></select><div class="msg" id="v_ecivil-m"></div>';
+  }
+  h+=campo(px+'cep','CEP',1,'inputmode="numeric" placeholder="00000-000" oninput="this.value=fmtCep(this.value);buscaCep(\''+px+'\')"');
+  h+=campo(px+'rua','Endereço (rua, avenida...)',1,'oninput="this.value=this.value.toUpperCase()"');
+  h+='<div class="l3"><div>'+campo(px+'compl','Quadra, lote, complemento',0,'oninput="this.value=this.value.toUpperCase()"')+'</div><div>'+campo(px+'num','Número',0,'oninput="this.value=this.value.toUpperCase()"')+'</div></div>';
+  h+=campo(px+'bairro','Bairro',1,'oninput="this.value=this.value.toUpperCase()"');
+  h+=campo(px+'cidade','Município / UF',1,'placeholder="ANÁPOLIS/GO" oninput="this.value=this.value.toUpperCase()"');
+  if(!comprador) h+=campo(px+'cel','Celular (com DDD)',1,'inputmode="tel" oninput="this.value=fmtCel(this.value)"');
+  h+=campo(px+'email','E-mail (opcional)',0,'type="email" inputmode="email" autocomplete="email"');
+  if(comprador) h+=campo('c_valor','Valor da venda',1,'inputmode="numeric" placeholder="R$ 0,00" oninput="this.value=fmtValor(this.value)"');
+  return h+'</div>';
+}
+
+function tela(){
+  var v=V.veiculo;
+  $('app').innerHTML=
+    '<div class="card"><h2>Veículo</h2><p class="sub">Confira se é o seu veículo. Se algo estiver errado, avise o escritório.</p>'+
+    '<div style="margin-bottom:10px"><span class="placa">'+esc(v.placa)+'</span></div>'+
+    '<div class="vei"><div style="grid-column:1/3">Marca / modelo<b>'+esc(v.modelo)+'</b></div>'+
+    '<div>Chassi<b>'+esc(v.chassi)+'</b></div><div>Ano fab./mod.<b>'+esc(v.ano)+'</b></div></div></div>'+
+    pessoa('v_','Vendedor (proprietário)','Quem está vendendo — o dono atual do veículo.',false)+
+    pessoa('c_','Comprador','Quem está comprando o veículo.',true)+
+    '<div class="card"><label class="aceite"><input type="checkbox" id="aceite"><span>Declaro que os dados são verdadeiros, assumindo inteira responsabilidade, isentando o despachante de qualquer infortúnio.</span></label>'+
+    '<div class="erros" id="erros"></div>'+
+    '<button class="btn" id="btn" onclick="enviar()">Enviar</button>'+
+    '<div class="rodape">Este link vale até '+esc(V.expira)+'. Depois de enviado, não dá para alterar — se precisar corrigir, fale com o escritório.</div></div>';
+}
+
+function msg(id,t,cls){ var m=$(id+'-m'); if(m){ m.textContent=t||''; m.className='msg'+(cls?' '+cls:''); } var e=$(id); if(e) e.classList.toggle('erro', cls==='err'); }
+
+function checaDoc(px){
+  var v=$(px+'cpf').value; if(!dig(v)){ msg(px+'cpf',''); return; }
+  if(docOk(v)) msg(px+'cpf','✓ '+(dig(v).length===11?'CPF':'CNPJ')+' válido','ok'); else msg(px+'cpf','CPF/CNPJ inválido — confira os números','err');
+}
+
+var CEP_ULT={};
+function buscaCep(px){
+  var c=dig($(px+'cep').value);
+  if(c.length!==8 || CEP_ULT[px]===c) return;
+  CEP_ULT[px]=c; msg(px+'cep','Buscando o endereço...');
+  fetch('https://viacep.com.br/ws/'+c+'/json/').then(function(r){ return r.json(); }).then(function(j){
+    if(j.erro){ msg(px+'cep','CEP não encontrado — preencha o endereço','err'); return; }
+    var por=function(id,val){ if(val && !$(id).value.trim()) $(id).value=String(val).toUpperCase(); };
+    por(px+'rua',j.logradouro); por(px+'bairro',j.bairro); por(px+'cidade',(j.localidade||'')+(j.uf?'/'+j.uf:''));
+    msg(px+'cep','✓ Endereço encontrado — confira e coloque o número','ok');
+    if(!$(px+'rua').value.trim()) $(px+'rua').focus(); else $(px+'num').focus();
+  }).catch(function(){ msg(px+'cep','Não consegui buscar o CEP — preencha o endereço',''); });
+}
+
+function enviar(){ /* passo 3 */ }
+
+fetch('/api/publico/preencher/'+encodeURIComponent(TOKEN)).then(function(r){ return r.json(); }).then(function(j){
+  if(j.expirado){
+    $('app').innerHTML='<div class="card aviso"><div class="ic">⏰</div><h1>Link expirado</h1><p>Peça um novo ao escritório.</p></div>';
+    return;
+  }
+  V=j; tela();
+}).catch(function(){
+  $('app').innerHTML='<div class="card aviso"><div class="ic">⚠️</div><h1>Não foi possível abrir</h1><p>Verifique sua internet e tente de novo.</p></div>';
+});
+</script>
+</body>
+</html>

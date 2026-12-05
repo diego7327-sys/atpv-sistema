@@ -9,6 +9,10 @@ link_cliente.py - link para o CLIENTE preencher a procuração ATPV-e
   GET  /api/link-cliente/placa/X  puxa marca/modelo, chassi e ano pela placa
   GET  /api/link-cliente          links recentes (do escritório ou só os da loja)
 
+  Passo 2 — página do cliente (sem login; só enxerga AQUELE link):
+  GET  /preencher/<token>                 página para o celular
+  GET  /api/publico/preencher/<token>     só os dados do veículo daquele link (ou "expirado")
+
 Nada do que já existe é alterado: só a tabela nova atpv_links.
 """
 import re
@@ -16,7 +20,7 @@ import secrets
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
-from flask import jsonify, request, session
+from flask import jsonify, request, session, render_template
 
 VALIDADE_HORAS = 48
 BR = ZoneInfo("America/Sao_Paulo")
@@ -117,3 +121,26 @@ def registrar(app, db, login_required):
                 cur.execute("SELECT * FROM atpv_links ORDER BY id DESC LIMIT 50")
             itens = [_saida(r, request.host_url) for r in cur.fetchall()]
         return jsonify(itens=itens)
+
+    # ── PASSO 2: página do cliente (pública, só aquele link) ──────────────────
+    def _link_ok(token):
+        if not token or len(token) > 64:
+            return None
+        with db() as cur:
+            cur.execute("SELECT * FROM atpv_links WHERE token = %s", (token,))
+            r = cur.fetchone()
+        if not r or _situacao(r) != "aguardando":
+            return None
+        return r
+
+    @app.route("/preencher/<token>", methods=["GET"])
+    def link_cli_pagina(token):
+        return render_template("preencher.html", token=token)
+
+    @app.route("/api/publico/preencher/<token>", methods=["GET"])
+    def link_cli_publico(token):
+        r = _link_ok(token)
+        if not r:
+            return jsonify(expirado=True)
+        return jsonify(expirado=False, veiculo={"placa": r["placa"], "modelo": r["modelo"], "chassi": r["chassi"], "ano": r["ano"]},
+                       expira=r["expira"].astimezone(BR).strftime("%d/%m/%Y %H:%M"))
