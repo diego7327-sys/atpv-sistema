@@ -64,7 +64,10 @@ CREATE TABLE IF NOT EXISTS consulta_det (
 );
 CREATE INDEX IF NOT EXISTS consulta_det_placa_idx ON consulta_det (placa);
 CREATE INDEX IF NOT EXISTS consulta_det_status_idx ON consulta_det (status);
+ALTER TABLE consulta_det ADD COLUMN IF NOT EXISTS faltou TEXT DEFAULT '';
 """
+# o que o robô não conseguiu fazer (vem nos avisos da consulta) -> aviso na lista e no e-mail
+FALTOU_RE = re.compile(r"não foi possível|FORA DO AR|não pôde ser concluída|NÃO foi gerado", re.I)
 
 STATUS_TXT = {
     "fila": "Na fila do robô",
@@ -139,6 +142,10 @@ def registrar(app, db, login_required):
                   "Na primeira folha está o orçamento; depois vêm as telas do Detran."]
         if r["veiculo"]:
             linhas.insert(1, email_envio._esc(r["veiculo"]))
+        falt = [x for x in (r["faltou"] or "").split("\n") if x.strip()]
+        if falt:
+            linhas.append("<span style='color:#b42318'><b>⚠ Atenção: a consulta ficou incompleta.</b> "
+                          "Não foi possível: " + "; ".join(email_envio._esc(x) for x in falt) + ".</span>")
         if r["empresa_nome"]:
             linhas.append(f"Pedido pela {email_envio._esc(r['empresa_nome'])}"
                           + (f" ({email_envio._esc(r['vendedor'])})" if r["vendedor"] else "") + ".")
@@ -192,7 +199,9 @@ def registrar(app, db, login_required):
                                               "/".join(y for y in [v.get("ano_fab"), v.get("ano_mod")] if y),
                                               v.get("uf")] if x)
                 chave, b64 = _guardar_pdf(id_, r["placa"], base64.b64decode(res["pdf_b64"]))
-                _atualiza(id_, status="ok", erro="", veiculo=desc[:200], r2_chave=chave, pdf_b64=b64)
+                falt = [_s(a) for a in (res.get("avisos") or []) if FALTOU_RE.search(_s(a))]
+                _atualiza(id_, status="ok", erro="", veiculo=desc[:200], r2_chave=chave, pdf_b64=b64,
+                          faltou="\n".join(dict.fromkeys(falt))[:2000])
                 r2 = _ler(id_)
                 if r2 and r2["vendedor_email"]:
                     _mandar_email(r2, r2["vendedor_email"], r2["vendedor"])
@@ -235,6 +244,7 @@ def registrar(app, db, login_required):
         d = {k: r[k] for k in ("id", "placa", "empresa_nome", "usuario", "vendedor", "vendedor_id", "criado",
                                "status", "erro", "veiculo")}
         d["tipo"] = "consulta"
+        d["faltou"] = [x for x in (r.get("faltou") or "").split("\n") if x.strip()]
         d["status_txt"] = STATUS_TXT.get(r["status"], r["status"])
         d["email_para"] = r["email_para"] or ""
         d["email_em"] = r["email_em"] or ""

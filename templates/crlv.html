@@ -201,6 +201,7 @@ select:focus{outline:none;border-color:var(--acc)}
     if(i.veiculo) info.push(esc(i.veiculo));
     if(info.length) h+='<div class="l2">'+info.join(' · ')+'</div>';
     h+='<div class="st '+st+'">'+txt+'</div>';
+    if(st==='ok' && i.faltou && i.faltou.length) h+='<div class="em falha">⚠ Consulta incompleta — não foi possível: '+i.faltou.map(esc).join('; ')+'</div>';
     if(st==='erro' && i.erro) h+='<div class="l2">'+esc(i.erro)+'</div>';
     if(st==='ok'){
       if(i.email_ok) h+='<div class="em ok">📧 Enviado para '+esc(i.email_para)+' em '+hora(i.email_em)+'</div>';
