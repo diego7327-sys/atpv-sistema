@@ -510,6 +510,9 @@ EMPRESA_API_OK = (
     # Consulta detalhada (robô do SNA) para as concessionárias
     ("GET", r"/api/consulta-det$"), ("POST", r"/api/consulta-det$"), ("GET", r"/api/consulta-det/\d+$"),
     ("POST", r"/api/consulta-det/\d+/email$"), ("GET", r"/api/consulta-det/\d+/link$"),
+    # Emissão de boletos (DUA) pela placa
+    ("GET", r"/api/boletos-det$"), ("POST", r"/api/boletos-det$"), ("GET", r"/api/boletos-det/\d+$"),
+    ("POST", r"/api/boletos-det/\d+/email$"), ("GET", r"/api/boletos-det/\d+/link$"),
 )
 EMPRESA_CFG_OK = ("nome", "cod", "cnpj", "end", "cep", "cidade", "assinatura")
 
@@ -548,7 +551,7 @@ def _trava_empresa():
     if cam.startswith('/assinar') or cam.startswith('/assinatura/') or cam.startswith('/a/'):
         return None
     if cam in ('/crlv', '/crlv.webmanifest') or re.match(r'/crlv-robo/\d+\.pdf$', cam) or cam.startswith('/crlv/d/') \
-            or re.match(r'/consulta-det/\d+\.pdf$', cam) or cam.startswith('/consulta/d/'):
+            or re.match(r'/(consulta|boletos)-det/\d+\.pdf$', cam) or cam.startswith(('/consulta/d/', '/boletos/d/')):
         return None
     if not cam.startswith('/api/'):
         return jsonify({"erro": "Sem permissão"}), 403

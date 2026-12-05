@@ -18,6 +18,10 @@ Rotas:
   POST /api/consulta-det/<id>/email      -> reenviar por e-mail
   GET  /api/consulta-det/<id>/link       -> link do PDF (7 dias, sem login) para o WhatsApp
   GET  /consulta/d/<token>               -> o PDF pelo link
+
+BOLETOS (05/12/2026): o mesmo esquema serve para a aba "Boletos" (emissão dos DUAs pela placa, com as
+regras do robô do WhatsApp). Tabela boletos_det e rotas /api/boletos-det, /boletos-det/<id>.pdf,
+/boletos/d/<token>. Os avisos do robô (ex.: ano que não gerou boleto) aparecem na lista e no e-mail.
 """
 import base64
 import json
@@ -42,7 +46,7 @@ LINK_DIAS = 7
 FMT = "%Y-%m-%d %H:%M:%S"
 
 SCHEMA = """
-CREATE TABLE IF NOT EXISTS consulta_det (
+CREATE TABLE IF NOT EXISTS {tabela} (
     id             BIGSERIAL PRIMARY KEY,
     placa          TEXT DEFAULT '',
     empresa_id     TEXT DEFAULT '',
@@ -62,10 +66,20 @@ CREATE TABLE IF NOT EXISTS consulta_det (
     email_para     TEXT DEFAULT '',
     email_em       TEXT DEFAULT ''
 );
-CREATE INDEX IF NOT EXISTS consulta_det_placa_idx ON consulta_det (placa);
-CREATE INDEX IF NOT EXISTS consulta_det_status_idx ON consulta_det (status);
-ALTER TABLE consulta_det ADD COLUMN IF NOT EXISTS faltou TEXT DEFAULT '';
+CREATE INDEX IF NOT EXISTS {tabela}_placa_idx ON {tabela} (placa);
+CREATE INDEX IF NOT EXISTS {tabela}_status_idx ON {tabela} (status);
+ALTER TABLE {tabela} ADD COLUMN IF NOT EXISTS faltou TEXT DEFAULT '';
 """
+TECNICO_RE = re.compile(r"\s*\((?=[^()]*(?:Error|ECONN|https?:|Call log|Timeout|APIRequest|Frame|Target|net::|Locator))[^()]*\)?", re.I)
+
+TIPOS = {
+    "consulta": {"tabela": "consulta_det", "api": "/api/consulta-det", "pdf": "/consulta-det", "link": "/consulta/d",
+                 "robo": "/api/consulta", "arquivo": "Consulta", "titulo": "Consulta detalhada", "salt": "consulta-link",
+                 "pasta": "consultas", "fazendo": "Consulta sendo realizada…", "pronto": "Pronta"},
+    "boletos": {"tabela": "boletos_det", "api": "/api/boletos-det", "pdf": "/boletos-det", "link": "/boletos/d",
+                "robo": "/api/boletos", "arquivo": "Boletos", "titulo": "Boletos", "salt": "boletos-link",
+                "pasta": "boletos", "fazendo": "Emitindo os boletos…", "pronto": "Prontos"},
+}
 # o que o robô não conseguiu fazer (vem nos avisos da consulta) -> aviso na lista e no e-mail
 FALTOU_RE = re.compile(r"não foi possível|FORA DO AR|não pôde ser concluída|NÃO foi gerado", re.I)
 
@@ -100,8 +114,32 @@ def _robo(metodo, caminho, corpo=None, timeout=60):
 
 
 def registrar(app, db, login_required):
+    for tipo in TIPOS:
+        _registrar_tipo(app, db, login_required, tipo, TIPOS[tipo])
+
+
+def _pdf_do_print(png_b64):
+    """Print (PNG) do 'nenhum débito' vira um PDF de uma folha."""
+    import fitz  # pymupdf
+    png = base64.b64decode(png_b64)
+    img = fitz.open(stream=png, filetype="png")
+    r = img[0].rect
+    doc = fitz.open()
+    pg = doc.new_page(width=595, height=842)
+    esc = min(555 / r.width, 802 / r.height, 1.0)
+    pg.insert_image(fitz.Rect(20, 20, 20 + r.width * esc, 20 + r.height * esc), stream=png)
+    return doc.tobytes()
+
+
+def _reais(v):
+    return ("R$ " + f"{v:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")) if v else ""
+
+
+def _registrar_tipo(app, db, login_required, tipo, C):
+    T = C["tabela"]
+    BOL = tipo == "boletos"
     with db(commit=True) as cur:
-        cur.execute(SCHEMA)
+        cur.execute(SCHEMA.format(tabela=T))
     try:
         import armazenamento as ARM
     except Exception:
@@ -114,17 +152,17 @@ def registrar(app, db, login_required):
         campos["atualizado"] = _agora_txt()
         sets = ", ".join(f"{k} = %s" for k in campos)
         with db(commit=True) as cur:
-            cur.execute(f"UPDATE consulta_det SET {sets} WHERE id = %s", list(campos.values()) + [id_])
+            cur.execute(f"UPDATE {T} SET {sets} WHERE id = %s", list(campos.values()) + [id_])
 
     def _ler(id_):
         with db() as cur:
-            cur.execute("SELECT * FROM consulta_det WHERE id = %s", (id_,))
+            cur.execute(f"SELECT * FROM {T} WHERE id = %s", (id_,))
             return cur.fetchone()
 
     def _guardar_pdf(id_, placa, pdf):
         if ARM and ARM.r2_ativo():
             try:
-                chave = ARM.chave_nova(f"Consulta_{placa}_{id_}.pdf", pasta="consultas")
+                chave = ARM.chave_nova(f"{C['arquivo']}_{placa}_{id_}.pdf", pasta=C["pasta"])
                 ARM.r2_gravar(chave, pdf, "application/pdf")
                 return chave, ""
             except Exception as e:
@@ -138,23 +176,34 @@ def registrar(app, db, login_required):
 
     def _mandar_email(r, para, nome=""):
         placa = r["placa"]
-        linhas = [f"Segue em anexo a <b>consulta detalhada</b> do veículo <b>{email_envio._esc(placa)}</b>.",
-                  "Na primeira folha está o orçamento; depois vêm as telas do Detran."]
-        if r["veiculo"]:
-            linhas.insert(1, email_envio._esc(r["veiculo"]))
         falt = [x for x in (r["faltou"] or "").split("\n") if x.strip()]
-        if falt:
-            linhas.append("<span style='color:#b42318'><b>⚠ Atenção: a consulta ficou incompleta.</b> "
-                          "Não foi possível: " + "; ".join(email_envio._esc(x) for x in falt) + ".</span>")
+        if BOL:
+            sem = (r["veiculo"] or "").startswith("Sem débito")
+            linhas = ([f"Não há débitos em aberto para o veículo <b>{email_envio._esc(placa)}</b> no Detran-GO. "
+                       "Segue em anexo o print da consulta."] if sem else
+                      [f"Seguem em anexo os <b>boletos (DUA)</b> do veículo <b>{email_envio._esc(placa)}</b>.",
+                       email_envio._esc(r["veiculo"] or ""),
+                       "Pagamento pelo QR Code Pix do DUA ou nas agências da Caixa e lotéricas."])
+            if falt:
+                linhas.append("<span style='color:#b42318'><b>⚠ Atenção:</b> "
+                              + "; ".join(email_envio._esc(x) for x in falt) + ".</span>")
+        else:
+            linhas = [f"Segue em anexo a <b>consulta detalhada</b> do veículo <b>{email_envio._esc(placa)}</b>.",
+                      "Na primeira folha está o orçamento; depois vêm as telas do Detran."]
+            if r["veiculo"]:
+                linhas.insert(1, email_envio._esc(r["veiculo"]))
+            if falt:
+                linhas.append("<span style='color:#b42318'><b>⚠ Atenção: a consulta ficou incompleta.</b> "
+                              "Não foi possível: " + "; ".join(email_envio._esc(x) for x in falt) + ".</span>")
         if r["empresa_nome"]:
             linhas.append(f"Pedido pela {email_envio._esc(r['empresa_nome'])}"
                           + (f" ({email_envio._esc(r['vendedor'])})" if r["vendedor"] else "") + ".")
         try:
             ok, info = email_envio.enviar(
-                para, f"Consulta detalhada {placa} - Diego Despachante",
-                email_envio.modelo(f"Consulta detalhada {placa}", nome, linhas),
-                anexos=[(f"Consulta_{placa}.pdf", _pdf_de(r))],
-                texto=f"Segue em anexo a consulta detalhada do veículo {placa}. Diego Despachante - Anápolis/GO")
+                para, f"{C['titulo']} {placa} - Diego Despachante",
+                email_envio.modelo(f"{C['titulo']} {placa}", nome, [l for l in linhas if l]),
+                anexos=[(f"{C['arquivo']}_{placa}.pdf", _pdf_de(r))],
+                texto=f"Segue em anexo: {C['titulo'].lower()} do veículo {placa}. Diego Despachante - Anápolis/GO")
         except Exception as e:
             ok, info = False, str(e)[:300]
         _atualiza(r["id"], email_status="enviado" if ok else "erro: " + info,
@@ -174,18 +223,18 @@ def registrar(app, db, login_required):
                      "origem": "atpv-sistema" + (f" / {r['empresa_nome']}" if r["empresa_nome"] else "")}
             _atualiza(id_, status="processando")
             res, reenviado = None, False
-            pedido = _robo("POST", "/api/consulta", corpo)
+            pedido = _robo("POST", C["robo"], corpo)
             if not pedido.get("ok"):
                 raise RuntimeError(pedido.get("erro") or "o robô não aceitou o pedido")
             fim = time.time() + ESPERA_ROBO_MIN * 60
             while time.time() < fim:
                 time.sleep(10)
                 try:
-                    st = _robo("GET", "/api/consulta/" + pedido["id"])
+                    st = _robo("GET", C["robo"] + "/" + pedido["id"])
                 except Exception:
                     continue
                 if st.get("perdido") and not reenviado:
-                    pedido = _robo("POST", "/api/consulta", corpo)
+                    pedido = _robo("POST", C["robo"], corpo)
                     reenviado = True
                     continue
                 if st.get("pronto"):
@@ -193,7 +242,25 @@ def registrar(app, db, login_required):
                     break
             if res is None:
                 raise RuntimeError("o robô demorou demais para responder")
-            if res.get("ok") and res.get("pdf_b64"):
+            if BOL and (res.get("pdf_b64") or (res.get("sem_debito") and res.get("print_b64"))):
+                if res.get("pdf_b64"):
+                    pdf = base64.b64decode(res["pdf_b64"])
+                    duas = res.get("duas") or []
+                    partes = [f"{d.get('ano')}: {_reais(d.get('valor'))}" for d in duas if d.get("valor")]
+                    desc = (f"{len(duas)} boleto(s)" + (f" · total {_reais(res.get('total'))}" if res.get("total") else "")
+                            + (f" ({'; '.join(partes)})" if 1 < len(partes) <= 6 else ""))
+                else:
+                    pdf = _pdf_do_print(res["print_b64"])
+                    desc = "Sem débitos em aberto no Detran-GO"
+                falt = [TECNICO_RE.sub("", _s(a)).strip() for a in (res.get("avisos") or [])
+                        if _s(a).strip() and "Nenhum débito" not in _s(a)]
+                chave, b64 = _guardar_pdf(id_, r["placa"], pdf)
+                _atualiza(id_, status="ok", erro="", veiculo=desc[:300], r2_chave=chave, pdf_b64=b64,
+                          faltou="\n".join(dict.fromkeys(falt))[:2000])
+                r2 = _ler(id_)
+                if r2 and r2["vendedor_email"]:
+                    _mandar_email(r2, r2["vendedor_email"], r2["vendedor"])
+            elif not BOL and res.get("ok") and res.get("pdf_b64"):
                 v = res.get("veiculo") or {}
                 desc = " · ".join(x for x in [v.get("marca_modelo"),
                                               "/".join(y for y in [v.get("ano_fab"), v.get("ano_mod")] if y),
@@ -206,7 +273,7 @@ def registrar(app, db, login_required):
                 if r2 and r2["vendedor_email"]:
                     _mandar_email(r2, r2["vendedor_email"], r2["vendedor"])
             else:
-                _atualiza(id_, status="erro", erro=_s(res.get("erro"))[:300] or "o robô não gerou a consulta")
+                _atualiza(id_, status="erro", erro=_s(res.get("erro"))[:300] or "o robô não gerou o documento")
         except Exception as e:
             _atualiza(id_, status="erro", erro=str(e)[:300])
         finally:
@@ -223,14 +290,14 @@ def registrar(app, db, login_required):
             try:
                 velho = (_agora() - timedelta(minutes=ESPERA_ROBO_MIN + 5)).strftime(FMT)
                 with db(commit=True) as cur:
-                    cur.execute("""UPDATE consulta_det SET status = 'fila', atualizado = %s
+                    cur.execute(f"""UPDATE {T} SET status = 'fila', atualizado = %s
                                    WHERE status IN ('fila', 'processando') AND atualizado <> '' AND atualizado < %s
                                    RETURNING id""", (_agora_txt(), velho))
                     ids = [x["id"] for x in cur.fetchall()]
                 for i in ids:
                     _disparar(i)
             except Exception as e:
-                print("consulta_det agendador:", e)
+                print(f"{T} agendador:", e)
             time.sleep(300)
 
     threading.Thread(target=_agendador, daemon=True).start()
@@ -243,9 +310,9 @@ def registrar(app, db, login_required):
     def _publico(r):
         d = {k: r[k] for k in ("id", "placa", "empresa_nome", "usuario", "vendedor", "vendedor_id", "criado",
                                "status", "erro", "veiculo")}
-        d["tipo"] = "consulta"
+        d["tipo"] = tipo
         d["faltou"] = [x for x in (r.get("faltou") or "").split("\n") if x.strip()]
-        d["status_txt"] = STATUS_TXT.get(r["status"], r["status"])
+        d["status_txt"] = {"processando": C["fazendo"], "ok": C["pronto"]}.get(r["status"]) or STATUS_TXT.get(r["status"], r["status"])
         d["email_para"] = r["email_para"] or ""
         d["email_em"] = r["email_em"] or ""
         st = r["email_status"] or ""
@@ -258,7 +325,7 @@ def registrar(app, db, login_required):
             d["email_erro"] = st[6:] if st.startswith("erro") else ""
         return d
 
-    @app.route("/api/consulta-det", methods=["POST"])
+    @app.route(C["api"], methods=["POST"], endpoint=f"{tipo}_det_pedir")
     @login_required
     def cdet_pedir():
         b = request.get_json(silent=True) or {}
@@ -283,7 +350,7 @@ def registrar(app, db, login_required):
             v_email = e
         limite = (_agora() - timedelta(minutes=10)).strftime(FMT)
         with db() as cur:
-            cur.execute("""SELECT id FROM consulta_det WHERE placa = %s AND status IN ('fila','processando')
+            cur.execute(f"""SELECT id FROM {T} WHERE placa = %s AND status IN ('fila','processando')
                            AND criado >= %s ORDER BY id DESC LIMIT 1""", (placa, limite))
             ja = cur.fetchone()
         if ja and not b.get("forcar"):
@@ -300,7 +367,7 @@ def registrar(app, db, login_required):
                 pass
         agora = _agora_txt()
         with db(commit=True) as cur:
-            cur.execute("""INSERT INTO consulta_det (placa, empresa_id, empresa_nome, usuario, vendedor, vendedor_id,
+            cur.execute(f"""INSERT INTO {T} (placa, empresa_id, empresa_nome, usuario, vendedor, vendedor_id,
                                                      vendedor_email, criado, atualizado, status)
                            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,'fila') RETURNING id""",
                         (placa, emp_id, emp_nome, _s(session.get("user_nome")), vendedor, v_id, v_email, agora, agora))
@@ -308,7 +375,7 @@ def registrar(app, db, login_required):
         _disparar(id_)
         return jsonify(ok=True, id=id_)
 
-    @app.route("/api/consulta-det/<int:id_>", methods=["GET"])
+    @app.route(C["api"] + "/<int:id_>", methods=["GET"], endpoint=f"{tipo}_det_status")
     @login_required
     def cdet_status(id_):
         r = _ler(id_)
@@ -316,7 +383,7 @@ def registrar(app, db, login_required):
             return jsonify(ok=False, erro="não encontrado"), 404
         return jsonify(ok=True, **_publico(r))
 
-    @app.route("/api/consulta-det", methods=["GET"])
+    @app.route(C["api"], methods=["GET"], endpoint=f"{tipo}_det_lista")
     @login_required
     def cdet_lista():
         placa = re.sub(r"[^A-Z0-9]", "", _s(request.args.get("placa")).upper())
@@ -328,25 +395,25 @@ def registrar(app, db, login_required):
         else:
             cond.append("criado >= %s"); par.append((_agora() - timedelta(days=7)).strftime(FMT))
         with db() as cur:
-            cur.execute(f"SELECT * FROM consulta_det WHERE {' AND '.join(cond)} ORDER BY id DESC LIMIT 300", par)
+            cur.execute(f"SELECT * FROM {T} WHERE {' AND '.join(cond)} ORDER BY id DESC LIMIT 300", par)
             itens = [_publico(r) for r in cur.fetchall()]
         return jsonify(ok=True, itens=itens)
 
-    @app.route("/consulta-det/<int:id_>.pdf", methods=["GET"])
+    @app.route(C["pdf"] + "/<int:id_>.pdf", methods=["GET"], endpoint=f"{tipo}_det_pdf")
     @login_required
     def cdet_pdf(id_):
         r = _ler(id_)
         if not r or r["status"] != "ok" or not _pode_ver(r):
-            return Response("Consulta não encontrada.", 404, mimetype="text/plain")
+            return Response("Documento não encontrado.", 404, mimetype="text/plain")
         return Response(_pdf_de(r), mimetype="application/pdf",
-                        headers={"Content-Disposition": f'inline; filename="Consulta_{r["placa"]}.pdf"'})
+                        headers={"Content-Disposition": f'inline; filename="{C["arquivo"]}_{r["placa"]}.pdf"'})
 
-    @app.route("/api/consulta-det/<int:id_>/email", methods=["POST"])
+    @app.route(C["api"] + "/<int:id_>/email", methods=["POST"], endpoint=f"{tipo}_det_email")
     @login_required
     def cdet_email(id_):
         r = _ler(id_)
         if not r or r["status"] != "ok" or not _pode_ver(r):
-            return jsonify(ok=False, erro="Consulta não encontrada."), 404
+            return jsonify(ok=False, erro="Documento não encontrado."), 404
         if not email_envio.configurado():
             return jsonify(ok=False, erro="O envio de e-mail ainda não está ligado. Avise o escritório."), 503
         b = request.get_json(silent=True) or {}
@@ -365,37 +432,37 @@ def registrar(app, db, login_required):
             return jsonify(ok=False, erro="Escolha para quem mandar."), 400
         ok, erro = _mandar_email(r, para, nome)
         if not ok:
-            print("consulta_det e-mail:", erro)
+            print(f"{T} e-mail:", erro)
             msg = "Não foi possível mandar o e-mail agora." + ("" if session.get("perfil") == "empresa" else " " + erro)
             return jsonify(ok=False, erro=msg), 502
         return jsonify(ok=True, para=para)
 
     def _assinador():
         from itsdangerous import URLSafeTimedSerializer
-        return URLSafeTimedSerializer(app.secret_key, salt="consulta-link")
+        return URLSafeTimedSerializer(app.secret_key, salt=C["salt"])
 
-    @app.route("/api/consulta-det/<int:id_>/link", methods=["GET"])
+    @app.route(C["api"] + "/<int:id_>/link", methods=["GET"], endpoint=f"{tipo}_det_link")
     @login_required
     def cdet_link(id_):
         r = _ler(id_)
         if not r or r["status"] != "ok" or not _pode_ver(r):
-            return jsonify(ok=False, erro="Consulta não encontrada."), 404
-        url = request.host_url.rstrip("/").replace("http://", "https://") + "/consulta/d/" + _assinador().dumps(id_)
-        texto = f"Consulta detalhada do veículo {r['placa']}:\n{url}\n\nDiego Despachante"
+            return jsonify(ok=False, erro="Documento não encontrado."), 404
+        url = request.host_url.rstrip("/").replace("http://", "https://") + C["link"] + "/" + _assinador().dumps(id_)
+        texto = f"{C['titulo']} do veículo {r['placa']}:\n{url}\n\nDiego Despachante"
         return jsonify(ok=True, url=url, texto=texto, dias=LINK_DIAS)
 
-    @app.route("/consulta/d/<tok>", methods=["GET"])
+    @app.route(C["link"] + "/<tok>", methods=["GET"], endpoint=f"{tipo}_det_link_abrir")
     def cdet_link_abrir(tok):
         try:
             id_ = int(_assinador().loads(tok, max_age=LINK_DIAS * 86400))
         except Exception:
-            return Response("Link vencido ou inválido. Peça a consulta de novo ao vendedor.", 404,
+            return Response("Link vencido ou inválido. Peça de novo ao vendedor.", 404,
                             mimetype="text/plain; charset=utf-8")
         r = _ler(id_)
         if not r or r["status"] != "ok":
-            return Response("Consulta não encontrada.", 404, mimetype="text/plain; charset=utf-8")
+            return Response("Documento não encontrado.", 404, mimetype="text/plain; charset=utf-8")
         resp = Response(_pdf_de(r), mimetype="application/pdf",
-                        headers={"Content-Disposition": f'inline; filename="Consulta_{r["placa"]}.pdf"'})
+                        headers={"Content-Disposition": f'inline; filename="{C["arquivo"]}_{r["placa"]}.pdf"'})
         resp.headers["Cache-Control"] = "private, no-store"
         resp.headers["X-Robots-Tag"] = "noindex"
         return resp
