@@ -216,8 +216,7 @@ select:focus{outline:none;border-color:var(--acc)}
       else if(i.email_falhou) h+='<div class="em falha">📧 O e-mail não foi'+(i.email_erro?(': '+esc(i.email_erro)):'')+' — use o botão E-mail para mandar de novo.</div>';
       h+='<div class="acoes"><a class="pri" href="'+T.pdf+i.id+'.pdf" target="_blank">Abrir PDF</a>'+
          '<button onclick="painelEmail(\''+t+'\','+i.id+','+(i.vendedor_id||0)+')">📧 E-mail</button>'+
-         '<button class="zap" onclick="whats(\''+t+'\','+i.id+')">WhatsApp</button></div>';
-      if(navigator.canShare) h+='<div class="acoes"><button onclick="compartilhar(\''+t+'\','+i.id+',\''+esc(id)+'\')">📎 Compartilhar o arquivo</button></div>';
+         '<button class="zap" onclick="whats(\''+t+'\','+i.id+',\''+esc(id)+'\',this)">WhatsApp</button></div>';
       h+='<div id="pe'+k+'"></div>';
     }
     return h+'</div>';
@@ -261,21 +260,30 @@ select:focus{outline:none;border-color:var(--acc)}
       ABERTO=null; carregar();
     }).catch(function(){ bt.disabled=false; msg.className='em falha'; msg.textContent='Sem conexão. Tente de novo.'; });
   }
-  function whats(t, id){
-    var w=window.open('', '_blank');
-    fetch(TIPOS[t].api+id+'/link').then(function(r){ return r.json(); }).then(function(d){
-      if(!d.ok){ if(w) w.close(); alert(d.erro||'Não foi possível gerar o link.'); return; }
-      var url='https://wa.me/?text='+encodeURIComponent(d.texto);
-      if(w) w.location.href=url; else location.href=url;
-    }).catch(function(){ if(w) w.close(); alert('Sem conexão. Tente de novo.'); });
+  var ARQ={};   // PDFs já baixados (para o 2º toque compartilhar na hora)
+  function baixarArq(t, id, nome){
+    var T=TIPOS[t], k=t+id;
+    if(ARQ[k]) return Promise.resolve(ARQ[k]);
+    return fetch(T.pdf+id+'.pdf').then(function(r){ if(!r.ok) throw new Error('pdf'); return r.blob(); }).then(function(b){
+      ARQ[k]=new File([b], T.nome+'_'+nome+'.pdf', {type:'application/pdf'}); return ARQ[k];
+    });
   }
-  function compartilhar(t, id, nome){
-    var T=TIPOS[t];
-    fetch(T.pdf+id+'.pdf').then(function(r){ return r.blob(); }).then(function(b){
-      var f=new File([b], T.nome+'_'+nome+'.pdf', {type:'application/pdf'});
-      if(navigator.canShare && navigator.canShare({files:[f]})) return navigator.share({files:[f], title:T.nome+' '+nome});
-      window.open(T.pdf+id+'.pdf','_blank');
-    }).catch(function(){});
+  // WhatsApp: manda o PRÓPRIO PDF (sem link). No celular abre a lista de apps -> escolher WhatsApp.
+  function whats(t, id, nome, bt){
+    var k=t+id, txt=bt?bt.textContent:'';
+    if(bt){ bt.disabled=true; bt.textContent='Preparando…'; }
+    var volta=function(msg){ if(bt){ bt.disabled=false; bt.textContent=msg||'WhatsApp'; } };
+    baixarArq(t, id, nome).then(function(f){
+      if(navigator.canShare && navigator.canShare({files:[f]})){
+        return navigator.share({files:[f]}).then(function(){ volta(); }).catch(function(e){
+          if(e && e.name==='NotAllowedError') volta('Toque de novo p/ enviar'); else volta();
+        });
+      }
+      // computador sem compartilhamento: baixa o PDF para anexar no WhatsApp Web
+      var a=document.createElement('a'); a.href=URL.createObjectURL(f); a.download=f.name; document.body.appendChild(a); a.click(); a.remove();
+      volta();
+      alert('O PDF foi baixado. No WhatsApp, toque no clipe (anexar) e escolha o arquivo '+f.name+'.');
+    }).catch(function(){ volta(); alert('Não foi possível pegar o PDF agora. Tente de novo.'); });
   }
   function sair(){ fetch('/api/logout',{method:'POST'}).then(function(){ location.reload(); }); }
   var PEDIDO_INSTALAR=null;

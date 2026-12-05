@@ -253,7 +253,7 @@ def _registrar_tipo(app, db, login_required, tipo, C):
                     pdf = _pdf_do_print(res["print_b64"])
                     desc = "Sem débitos em aberto no Detran-GO"
                 falt = [TECNICO_RE.sub("", _s(a)).strip() for a in (res.get("avisos") or [])
-                        if _s(a).strip() and "Nenhum débito" not in _s(a)]
+                        if _s(a).strip() and not re.search(r"Nenhum débito|já consta", _s(a))]
                 chave, b64 = _guardar_pdf(id_, r["placa"], pdf)
                 _atualiza(id_, status="ok", erro="", veiculo=desc[:300], r2_chave=chave, pdf_b64=b64,
                           faltou="\n".join(dict.fromkeys(falt))[:2000])
