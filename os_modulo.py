@@ -3722,6 +3722,8 @@ def registrar(app, db, login_required):
         # o valor é decidido em cada ATPV; cortesia já fica concluída sem cobrança (motivo CORTESIA);
         # sem valor a OS fica em andamento (honorário zero pede motivo ao concluir)
         st_os = 'concluida' if (valor > 0 or cortesia) else 'andamento'
+        if snap.get('_link'):      # veio do link do cliente: ainda falta a assinatura → em andamento
+            st_os = 'andamento'
         numero = _proximo_numero(cur)
         cur.execute("""INSERT INTO ordens_servico (numero, tipo, cliente_id, responsavel_id, veiculo_id, user_id, user_nome, status,
                            honorario, obs, empresa_id, atendimento_id, processo_tipo_id, hon_zero_motivo, pedido_por)
@@ -3736,7 +3738,7 @@ def registrar(app, db, login_required):
                         (sol[0], sol[1], sol[2], oid))
             _contato_placa(cur, vid, *sol)
         if cortesia:
-            _ocorrencia(cur, oid, 'outras', 'ATPV feito como CORTESIA (sem cobrança) — OS concluída com honorário R$ 0,00')
+            _ocorrencia(cur, oid, 'outras', 'ATPV feito como CORTESIA (sem cobrança) — honorário R$ 0,00' + ('' if st_os == 'andamento' else ' — OS concluída'))
         _add_item(cur, oid, {"descricao": "ATPV-E — PROCURAÇÃO / AUTORIZAÇÃO DE TRANSFERÊNCIA", "valor": str(valor), "natureza": "honorario"})
         _ocorrencia(cur, oid, 'outras', 'OS criada pelo ATPV-e (atendimento nº %s)' % aid)
         _sync_atpv(cur, oid)
