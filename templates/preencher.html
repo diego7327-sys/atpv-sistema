@@ -232,6 +232,10 @@ function prepararAssinatura(){
     var msgZap='Olá! Preenchi a procuração de venda do veículo '+g('ve_placa')+'. Falta a sua assinatura (vendedor). Toque no link para assinar pelo celular:\n'+url;
     $('assin-box').innerHTML=
       '<h2>Agora falta a assinatura</h2><p class="sub">Quem assina é o <b>vendedor (proprietário)</b>: '+esc(nome)+'.</p>'+
+      '<div style="background:#fff3cd;border:2px solid #e0a800;border-left:8px solid #c0392b;border-radius:12px;padding:14px 14px;margin:10px 0 14px;'+
+        'font-size:16px;line-height:1.45;color:#5a1a0e"><b style="font-size:17px;color:#c0392b">⚠️ ATENÇÃO</b><br>'+
+        'Se você <b>NÃO é o vendedor</b> ('+esc(nome)+'), <b>NÃO ASSINE</b>.<br>'+
+        'Encaminhe o link para ele pelo <b>WhatsApp</b> (botão verde abaixo) e <b>nos avise quando ele assinar</b>.</div>'+
       '<a class="btn" style="display:block;text-align:center;text-decoration:none;margin-top:6px" href="'+esc(url)+'">✍️ Assinar agora</a>'+
       '<div style="font-size:13px;color:#36415a;margin-top:12px;line-height:1.55">Como assinar: toque em <b>Assinar agora</b> → <b>Continuar</b> → se pedir, <b>Permitir</b> a localização → tire uma <b>selfie</b> → assine com o dedo e toque em <b>Assinar</b>. Vai chegar um código no WhatsApp do vendedor.</div>'+
       '<div style="margin-top:14px;padding-top:12px;border-top:1px solid #e3e8f0;font-size:13px;color:#5b6474">Não é o vendedor? Envie o link para ele assinar:</div>'+
