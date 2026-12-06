@@ -115,7 +115,7 @@ function carregar(){
          '<td>'+br(i.vence)+'</td><td>'+tag(i)+'</td>'+
          (ADMIN?'<td class="senha-cel">'+(i.tem_senha?'<span id="s-'+i.id+'">••••••</span> <button title="Mostrar/esconder" onclick="verSenha(\''+i.id+'\')">👁</button>':'<small>—</small>')+'</td>':'')+
          '<td>'+
-         (i.robo?(ADMIN?'<button class="acao" onclick="editar(\''+i.id+'\')">'+(i.tem_senha?'Trocar senha':'Guardar senha')+'</button><br>':'')+'<small>troca no Render<br>(CERT'+(i.id==='robo1'?'':'2')+'_PFX_B64)</small>':
+         (i.robo?(ADMIN?'<button class="acao" onclick="editar(\''+i.id+'\')">'+(i.tem_senha?'Trocar senha':'Guardar senha')+'</button><br>':'')+'<small>troca no Render<br>(CERT'+(i.id==='robo1'?'':i.id.replace('robo',''))+'_PFX_B64)</small>':
           '<button class="acao" onclick="editar('+i.id+')">Editar</button> <button class="acao" onclick="apagar('+i.id+')">Apagar</button>')+
          '</td></tr>';
     });

@@ -17,7 +17,7 @@ Rotas:
   POST   /api/certificados          -> cadastra   {titular, tipo, vence (AAAA-MM-DD), uso, obs}
   PUT    /api/certificados/<id>     -> altera
   DELETE /api/certificados/<id>     -> apaga
-  GET    /api/certificados/<id>/senha  -> (só admin) mostra a senha   (<id> pode ser "robo1"/"robo2")
+  GET    /api/certificados/<id>/senha  -> (só admin) mostra a senha   (<id> pode ser "robo1", "robo2", "robo3"...)
   PUT    /api/certificados/<id>/senha  -> (só admin) grava/troca a senha {senha}
 """
 import json
@@ -48,7 +48,8 @@ CREATE TABLE IF NOT EXISTS certificados_senha (
 );
 """
 ROBO_URL = (os.environ.get("ROBO_URL") or "https://robo-detran.onrender.com").rstrip("/")
-NOME_ROBO = {1: "Robô do SNA — certificado 1 (principal)", 2: "Robô do SNA — certificado 2 (reserva)"}
+NOME_ROBO = {1: "Robô do SNA — certificado 1 (principal)", 2: "Robô do SNA — certificado 2 (reserva)",
+             3: "Robô do SNA — certificado 3 (reserva)", 4: "Robô do SNA — certificado 4 (reserva)"}
 
 
 def _fernet():
