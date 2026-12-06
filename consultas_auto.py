@@ -24,6 +24,15 @@ def _so_dig(s):
     return re.sub(r"\D", "", str(s or ""))
 
 
+def _uf(d):
+    """UF do veículo, quando a consulta traz (vazio se não vier)."""
+    v = _achar(d, "uf", "ufPlaca", "uf_placa", "ufJurisdicao", "uf_jurisdicao", "ufEmplacamento")
+    if isinstance(v, dict):
+        v = v.get("sigla") or v.get("uf") or v.get("descricao") or ""
+    v = str(v or "").strip().upper()
+    return v if re.fullmatch(r"[A-Z]{2}", v) else ""
+
+
 def _achar(obj, *nomes):
     """Procura a primeira chave com um destes nomes em qualquer nível do JSON."""
     alvo = {n.lower() for n in nomes}
@@ -88,6 +97,7 @@ def registrar(app, login_required):
             "cor": _desc(d.get("cor")) or _desc(_achar(d, "cor")),
             "ano_fab": str(modelo.get("anoFabricacao") or _achar(d, "anoFabricacao") or ""),
             "ano_mod": str(modelo.get("anoModelo") or _achar(d, "anoModelo") or ""),
+            "uf": _uf(d),
         }, None
 
     app.config['AUTO_PLACA'] = consultar_placa

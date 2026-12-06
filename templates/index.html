@@ -1920,7 +1920,7 @@ function linkCliLista(){
     var it=(j.itens||[]).slice(0,15);
     document.getElementById('lc-lista').innerHTML=it.length?it.map(function(x){
       return '<div style="display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px solid var(--bord)">'+
-        '<span>'+(x.placa?'<b>'+x.placa+'</b> · '+x.modelo:'<span style="color:var(--mut)">placa a preencher pelo cliente</span>')+'<br><span style="color:var(--mut);font-size:11.5px">'+x.criado+' · '+(x.por||'')+'</span></span>'+
+        '<span>'+(x.placa?'<b>'+x.placa+'</b> · '+x.modelo:'<span style="color:var(--mut)">placa a preencher pelo cliente</span>')+'<br><span style="color:var(--mut);font-size:11.5px">'+x.criado+' · '+(x.por==='IA do WhatsApp'?'🤖 Link gerado pela IA do WhatsApp':(x.por||''))+(x.telefone?' · 📱 '+x.telefone:'')+'</span></span>'+
         '<span style="color:'+cor[x.situacao]+';white-space:nowrap;font-weight:600">'+txt[x.situacao]+'</span></div>';
     }).join(''):'<div style="color:var(--mut);padding:6px 0">Nenhum link ainda.</div>';
   }).catch(function(){});
@@ -2140,7 +2140,7 @@ function lcConfQuadro(d){
   var L=(d.snap&&d.snap._link)||{}, h='';
   var esc=function(t){ return String(t==null?'':t).replace(/[&<>]/g,function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;'}[c]; }); };
   if(d.conferencia==='aguardando'){
-    h='<b style="color:var(--warn)">📩 Preenchido pelo cliente'+(L.enviado?' em '+esc(L.enviado):'')+(L.gerado_por?' (link gerado por '+esc(L.gerado_por)+')':'')+' — aguardando conferência.</b><br>'+
+    h='<b style="color:var(--warn)">📩 Preenchido pelo cliente'+(L.enviado?' em '+esc(L.enviado):'')+(L.gerado_por?' (link gerado por '+esc(L.gerado_por)+(L.telefone?' · 📱 '+esc(L.telefone):'')+')':'')+' — aguardando conferência.</b><br>'+
       'Confira as abas Vendedor, Veículo e Comprador, corrija o que precisar'+(MEU_PERFIL==='empresa'?'':', coloque o valor em ★ Contratante')+' e clique em <b>Salvar histórico</b>'+
       (MEU_PERFIL==='empresa'?'.':' — a OS é criada nessa hora.')+' Depois mande para assinatura.';
   } else {

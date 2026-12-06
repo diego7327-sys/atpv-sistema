@@ -18,6 +18,8 @@ link_cliente.py - link para o CLIENTE preencher a procuração ATPV-e
 
 Nada do que já existe é alterado: só a tabela nova atpv_links.
 """
+import hmac
+import os
 import re
 import secrets
 from datetime import datetime, timedelta, timezone
@@ -50,6 +52,7 @@ CREATE TABLE IF NOT EXISTS atpv_links (
 CREATE INDEX IF NOT EXISTS atpv_links_criado_idx ON atpv_links (criado DESC);
 ALTER TABLE atpv_links ADD COLUMN IF NOT EXISTS consultas_cpf INTEGER DEFAULT 0;
 ALTER TABLE atpv_links ADD COLUMN IF NOT EXISTS consultas_placa INTEGER DEFAULT 0;
+ALTER TABLE atpv_links ADD COLUMN IF NOT EXISTS cliente_tel TEXT DEFAULT '';
 CREATE TABLE IF NOT EXISTS atpv_correcoes (
     id             BIGSERIAL PRIMARY KEY,
     atendimento_id BIGINT NOT NULL,
@@ -74,6 +77,14 @@ def _ano(d):
     return f + "/" + m if f and m else (f or m)
 
 
+def _base():
+    """Endereço do site (https no Render, que fica atrás de um proxy)."""
+    b = request.host_url
+    if (request.headers.get("X-Forwarded-Proto") or "").lower() == "https" and b.startswith("http://"):
+        b = "https://" + b[7:]
+    return b
+
+
 def registrar(app, db, login_required):
     with db(commit=True) as cur:
         cur.execute(SCHEMA)
@@ -92,7 +103,7 @@ def registrar(app, db, login_required):
                 "link": base + "preencher/" + r["token"], "situacao": _situacao(r),
                 "criado": r["criado"].astimezone(BR).strftime("%d/%m/%Y %H:%M"),
                 "expira": r["expira"].astimezone(BR).strftime("%d/%m/%Y %H:%M"),
-                "por": r["user_nome"], "atendimento_id": r.get("atendimento_id")}
+                "por": r["user_nome"], "atendimento_id": r.get("atendimento_id"), "telefone": r.get("cliente_tel") or ""}
 
     @app.route("/api/link-cliente/placa/<placa>", methods=["GET"])
     @login_required
@@ -125,7 +136,7 @@ def registrar(app, db, login_required):
                         (token, placa, modelo, chassi, ano, str(session.get("user_id") or ""), session.get("user_nome") or "",
                          session.get("perfil") or "", session.get("empresa_id"), expira))
             r = cur.fetchone()
-        return jsonify(ok=True, **_saida(r, request.host_url))
+        return jsonify(ok=True, **_saida(r, _base()))
 
     @app.route("/api/link-cliente", methods=["GET"])
     @login_required
@@ -136,7 +147,7 @@ def registrar(app, db, login_required):
                             (session.get("empresa_id"),))
             else:
                 cur.execute("SELECT * FROM atpv_links ORDER BY id DESC LIMIT 50")
-            itens = [_saida(r, request.host_url) for r in cur.fetchall()]
+            itens = [_saida(r, _base()) for r in cur.fetchall()]
         return jsonify(itens=itens)
 
     # ── PASSO 2: página do cliente (pública, só aquele link) ──────────────────
@@ -287,7 +298,7 @@ def registrar(app, db, login_required):
                 "c_email": (str(c.get("email") or "").strip().lower()[:120] or email_pad),
                 "ve_placa": lk["placa"], "ve_modelo": lk["modelo"], "ve_chassi": lk["chassi"], "ve_ano": lk["ano"],
                 "_quem_assina": "dono",
-                "_link": {"id": lk["id"], "gerado_por": lk["user_nome"], "aceite": True, "ip": ip,
+                "_link": {"id": lk["id"], "gerado_por": lk["user_nome"], "telefone": lk.get("cliente_tel") or "", "aceite": True, "ip": ip,
                           "enviado": datetime.now(BR).strftime("%d/%m/%Y %H:%M")},
             }
             ct_nome = ct_cpf = ct_tipo = ""
@@ -303,7 +314,8 @@ def registrar(app, db, login_required):
                 VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,'pendente',%s,%s,%s,%s,%s,%s,'link_cliente','aguardando') RETURNING id""",
                 (datetime.now(BR).strftime("%d/%m/%Y %H:%M"), snap["v_nome"], lk["placa"], lk["modelo"], snap["v_nome"],
                  lk["chassi"], ct_nome, ct_cpf, ct_tipo,
-                 "Preenchido pelo cliente pelo link (gerado por %s)" % (lk["user_nome"] or "—"),
+                 "Preenchido pelo cliente pelo link (gerado por %s%s)" % (lk["user_nome"] or "—",
+                                                                         (" · tel. " + lk["cliente_tel"]) if lk.get("cliente_tel") else ""),
                  lk["user_id"], "Cliente (link)", lk["perfil"], lk.get("empresa_id"), Json(snap)))
             aid = cur.fetchone()["id"]
             cur.execute("UPDATE atpv_links SET usado_em = NOW(), atendimento_id = %s WHERE id = %s", (aid, lk["id"]))
@@ -391,3 +403,38 @@ def registrar(app, db, login_required):
                         " ORDER BY id DESC LIMIT 30", par)
             itens = [dict(r) for r in cur.fetchall()]
         return jsonify(itens=itens)
+
+    # ── INTEGRAÇÃO: a IA do WhatsApp do escritório (claude-whatsapp-diego) gera o link sozinha ──
+    #   POST /api/integracao/link-cliente   cabeçalho X-Api-Key: <ATPV_LINK_API_KEY>
+    #   corpo {"placa": "ABC1D23", "telefone": "62999998888"}
+    @app.route("/api/integracao/link-cliente", methods=["POST"])
+    def link_cli_integracao():
+        chave = (os.environ.get("ATPV_LINK_API_KEY") or "").strip()
+        if not chave:
+            return jsonify(ok=False, erro="integração desligada: falta a variável ATPV_LINK_API_KEY no Render do ATPV Sistema"), 503
+        if not hmac.compare_digest((request.headers.get("X-Api-Key") or "").strip(), chave):
+            return jsonify(ok=False, erro="chave inválida"), 401
+        d = request.get_json(silent=True) or {}
+        placa = _placa(d.get("placa"))
+        tel = re.sub(r"\D", "", str(d.get("telefone") or ""))[-13:]
+        if not re.fullmatch(r"[A-Z]{3}[0-9][A-Z0-9][0-9]{2}", placa):
+            return jsonify(ok=False, erro="placa inválida", placa=placa), 400
+        f = app.config.get("AUTO_PLACA")
+        if not f:
+            return jsonify(ok=False, erro="consulta de placa indisponível"), 503
+        dados, erro = f(placa)
+        if erro or not dados or not dados.get("modelo"):
+            return jsonify(ok=False, erro="placa não encontrada", placa=placa), 404
+        uf = (dados.get("uf") or "").upper()
+        if uf and uf != "GO":
+            return jsonify(ok=False, erro="veículo de outro estado", placa=placa, uf=uf), 422
+        token = secrets.token_urlsafe(24)
+        expira = datetime.now(timezone.utc) + timedelta(hours=VALIDADE_HORAS)
+        with db(commit=True) as cur:
+            cur.execute("""INSERT INTO atpv_links (token, placa, modelo, chassi, ano, user_id, user_nome, perfil, empresa_id, expira, cliente_tel)
+                           VALUES (%s,%s,%s,%s,%s,'','IA do WhatsApp','ia_whatsapp',NULL,%s,%s) RETURNING *""",
+                        (token, placa, (dados.get("modelo") or "").upper()[:120], _placa(dados.get("chassi"))[:30],
+                         _ano(dados)[:20], expira, tel))
+            r = cur.fetchone()
+        return jsonify(ok=True, link=_base() + "preencher/" + token, placa=r["placa"], modelo=r["modelo"],
+                       ano=r["ano"], expira=r["expira"].astimezone(BR).strftime("%d/%m/%Y %H:%M"), validade_horas=VALIDADE_HORAS)
