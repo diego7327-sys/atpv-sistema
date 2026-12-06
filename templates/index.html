@@ -1172,7 +1172,7 @@ body.loja #ag-faixa,body.loja #doe-faixa,body.loja #cert-faixa,body.loja #cofre-
     <button class="btn-sec" onclick="linkCliAbrir()" style="border-color:rgba(84,160,255,.5);color:#7ab8ff">🔗 Gerar link para o cliente preencher</button>
     <button class="btn-main" onclick="gerarPDF()">⬇ Baixar Procuração PDF</button>
     <button class="btn-sec" id="btn-assin" onclick="enviarAssinatura()" style="border-color:rgba(0,212,170,.45);color:var(--acc)">✍ Enviar para assinatura</button>
-    <button class="btn-sec" onclick="salvar()">Salvar histórico</button>
+    <button class="btn-sec" id="btn-salvar-hist" onclick="salvar()">Salvar histórico</button>
     <button class="btn-sec" onclick="limparTudo()">Próximo atendimento</button>
     <button class="btn-danger" onclick="limparAba()">Limpar aba</button>
   </div>
@@ -2127,6 +2127,13 @@ function lcPendentes(){
     el.style.display='';
   }).catch(function(){});
 }
+// conferência salva: quadro verde fixo com o número da OS (não some como o aviso)
+function lcConferidoOK(n){
+  var el=document.getElementById('lc-conf'); if(!el) return;
+  el.innerHTML='<b style="color:var(--acc)">✓ Conferido e salvo'+(n?' — OS '+n+' criada (Em andamento)':'')+'.</b> '+
+    (n?'<button class="btn-fin" style="margin-left:6px;color:var(--acc);border-color:rgba(0,212,170,.5)" onclick="alfaIrOS('+n+')">Abrir OS '+n+'</button>':'');
+  el.style.display='';
+}
 function lcConfQuadro(d){
   var el=document.getElementById('lc-conf'); if(!el) return;
   if(!d || d.origem!=='link_cliente'){ el.style.display='none'; el.innerHTML=''; return; }
@@ -2557,6 +2564,13 @@ function salvar(cb){
     showAlert('Falta o valor deste ATPV: digite em ★ Contratante → "Valor do serviço" (ou clique em 🎁 Cortesia se não for cobrar) e clique em Salvar histórico de novo.','warn');
     return;
   }
+  // um clique só: o botão mostra que está salvando e não aceita outro clique até terminar
+  var bS=document.getElementById('btn-salvar-hist');
+  if(bS && bS.disabled) return;
+  if(bS){ bS.disabled=true; bS.textContent='⏳ Salvando...'; }
+  var _cbOrig=cb; cb=function(){ if(typeof _cbOrig==='function') _cbOrig(); };
+  setTimeout(function(){ if(bS){ bS.disabled=false; bS.textContent='Salvar histórico'; } },15000);
+  var fimS=function(){ if(bS){ bS.disabled=false; bS.textContent='Salvar histórico'; } };
   var snap={};CAMPOS_TODOS.forEach(function(k){snap[k]=g(k);});
   snap._quem_assina = ehProcurador() ? 'proc' : 'dono';
   // já salvo (aberto do histórico ou acabou de salvar) e é o mesmo atendimento → grava o que mudou
@@ -2575,16 +2589,18 @@ function salvar(cb){
   if(mesmo){
     fetch('/api/historico/'+ATEND_ATUAL,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(corpo)})
     .then(function(r){ return r.json(); }).then(function(d){
+      fimS();
       if(d.erro){ showAlert(d.erro,'err'); return; }
       window.ATEND_CHAVE={nome:nome,placa:placa}; window.ATPV_SALVO=JSON.stringify(snap);
+      if(d.conferido) lcConferidoOK(d.os_numero);
       carregarHist();
       if(d.conferido) showAlert('✓ Conferido!'+(d.os_numero?' OS '+d.os_numero+' criada.':'')+' Agora mande para assinatura.','ok');
       else showAlert('✓ Alterações salvas no atendimento'+(d.os_numero?' — OS '+d.os_numero:'')+'!','ok');
-      fetch('/api/historico/'+ATEND_ATUAL+'/snap').then(function(r){ return r.json(); }).then(lcConfQuadro).catch(function(){});
+      if(!d.conferido) fetch('/api/historico/'+ATEND_ATUAL+'/snap').then(function(r){ return r.json(); }).then(lcConfQuadro).catch(function(){});
       if(typeof cb==='function') cb();
       salvarCadastros();
       if(g('ct_nome')||g('ct_tel')) salvarContratanteAtual(true);
-    }).catch(function(){ showAlert('Falha ao salvar as alterações.','err'); });
+    }).catch(function(){ fimS(); showAlert('Falha ao salvar as alterações.','err'); });
     return;
   }
   fetch('/api/historico',{method:'POST',headers:{'Content-Type':'application/json'},
@@ -2597,6 +2613,7 @@ function salvar(cb){
     })
   }).then(function(r){ return r.json(); })
   .then(function(d){
+    fimS();
     if(!d || !d.id){ showAlert((d&&d.erro)||'Não consegui salvar.','err'); return; }
     ATEND_ATUAL=d.id; window.ATEND_CHAVE={nome:nome,placa:placa}; window.ATPV_SALVO=JSON.stringify(snap);
     var _pp=document.getElementById('ct_pedido_por'); if(_pp) _pp.value='';
@@ -2604,7 +2621,7 @@ function salvar(cb){
     if(typeof cb==='function') cb();
     salvarCadastros();
     if(g('ct_nome')||g('ct_tel')) salvarContratanteAtual(true);
-  });
+  }).catch(function(){ fimS(); showAlert('Falha ao salvar.','err'); });
 }
 function lojaSalvaAntes(seguir){
   if(MEU_PERFIL!=='empresa'){ seguir(); return; }
