@@ -1643,9 +1643,13 @@ def api_assin_niveis():
 @app.route("/api/assinatura", methods=["POST"])
 @login_required
 def api_assinatura():
+    return _assinatura_criar(request.get_json() or {})
+
+
+def _assinatura_criar(data):
+    """Cria o documento na ZapSign e devolve o link (resposta Flask). Usado pelo ATPV e pelo link do cliente."""
     if not ZAPSIGN_TOKEN:
         return jsonify({"erro": "Token da ZapSign não configurado. Adicione a variável ZAPSIGN_TOKEN no Render."}), 400
-    data = request.get_json() or {}
     pdf  = (data.get("pdf_base64") or "").strip()
     nome = (data.get("nome") or "").strip()
     if not pdf:
@@ -1774,6 +1778,9 @@ def api_assinatura():
                     "sign_url": sign_url, "signer_nome": signers[0].get("name", nome),
                     "nivel": nivel, "nivel_rotulo": regra["rotulo"],
                     "aviso": aviso_posicao})
+
+
+app.config['ASSIN_CRIAR'] = _assinatura_criar
 
 @app.route("/api/assinatura/<doc_token>", methods=["GET"])
 @login_required

@@ -3719,11 +3719,9 @@ def registrar(app, db, login_required):
         valor_txt = str(data.get('valor_cobrado') or g('ct_valor_servico') or '')
         cortesia = 'CORTES' in valor_txt.upper()
         valor = 0.0 if cortesia else _num(valor_txt)
-        # o valor é decidido em cada ATPV; cortesia já fica concluída sem cobrança (motivo CORTESIA);
-        # sem valor a OS fica em andamento (honorário zero pede motivo ao concluir)
-        st_os = 'concluida' if (valor > 0 or cortesia) else 'andamento'
-        if snap.get('_link'):      # veio do link do cliente: ainda falta a assinatura → em andamento
-            st_os = 'andamento'
+        # toda OS do ATPV nasce EM ANDAMENTO — quem conclui é o atendente depois de finalizar
+        # (cortesia continua marcada com o motivo CORTESIA e honorário R$ 0,00)
+        st_os = 'andamento'
         numero = _proximo_numero(cur)
         cur.execute("""INSERT INTO ordens_servico (numero, tipo, cliente_id, responsavel_id, veiculo_id, user_id, user_nome, status,
                            honorario, obs, empresa_id, atendimento_id, processo_tipo_id, hon_zero_motivo, pedido_por)

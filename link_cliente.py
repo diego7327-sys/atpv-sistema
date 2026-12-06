@@ -13,6 +13,8 @@ link_cliente.py - link para o CLIENTE preencher a procuração ATPV-e
   GET  /preencher/<token>                 página para o celular
   GET  /api/publico/preencher/<token>     só os dados do veículo daquele link (ou "expirado")
   GET  /api/publico/preencher/<token>/cpf/<cpf>   nome pelo CPF (até 4 consultas por link)
+  POST /api/publico/preencher/<token>             envio → histórico "aguardando conferência"
+  POST /api/publico/preencher/<token>/assinar     logo após o envio: link de assinatura do vendedor (ZapSign)
 
 Nada do que já existe é alterado: só a tabela nova atpv_links.
 """
@@ -305,7 +307,47 @@ def registrar(app, db, login_required):
                  lk["user_id"], "Cliente (link)", lk["perfil"], lk.get("empresa_id"), Json(snap)))
             aid = cur.fetchone()["id"]
             cur.execute("UPDATE atpv_links SET usado_em = NOW(), atendimento_id = %s WHERE id = %s", (aid, lk["id"]))
-        return jsonify(ok=True)
+            cfg = _cfg_procuracao(cur)
+        # devolve o que a página precisa para montar a procuração (mesmo modelo) e mandar para assinatura
+        return jsonify(ok=True, snap={k: v for k, v in snap.items() if not k.startswith("_")}, cfg=cfg)
+
+    def _cfg_procuracao(cur):
+        """Só os dados do escritório que saem impressos na procuração (nome, código, endereço, assinatura)."""
+        cfg = {"nome": "DIEGO DESPACHANTE", "cod": "2670", "end": "AVENIDA BRASIL N.464 VILA JUSSARA ANAPOLIS-GO",
+               "cep": "75123-115", "cidade": "ANÁPOLIS/GO", "cnpj": "", "assinatura": ""}
+        cur.execute("SELECT chave, valor FROM config WHERE chave IN ('nome','cod','end','cep','cidade','cnpj','assinatura')")
+        for r in cur.fetchall():
+            if r["valor"]:
+                cfg[r["chave"]] = r["valor"]
+        return cfg
+
+    @app.route("/api/publico/preencher/<token>/assinar", methods=["POST"])
+    def link_cli_publico_assinar(token):
+        """Logo depois do envio: cria o documento na ZapSign (assinante = vendedor) e devolve o link para assinar."""
+        d = request.get_json() or {}
+        with db() as cur:
+            cur.execute("SELECT * FROM atpv_links WHERE token = %s", (token,))
+            lk = cur.fetchone()
+            if not lk or lk.get("cancelado") or not lk.get("usado_em") or not lk.get("atendimento_id") \
+                    or lk["expira"] < datetime.now(timezone.utc):
+                return jsonify(erro="Link expirado."), 410
+            cur.execute("SELECT snap, assinatura_url FROM atendimentos WHERE id = %s", (lk["atendimento_id"],))
+            at = cur.fetchone()
+        if not at:
+            return jsonify(erro="Não encontrado."), 404
+        if at.get("assinatura_url"):            # já criado: devolve o mesmo link (não gasta outro documento)
+            return jsonify(ok=True, sign_url=at["assinatura_url"], signer_nome=(at["snap"] or {}).get("v_nome", ""))
+        sn = at["snap"] or {}
+        email = (sn.get("v_email") or "").strip()
+        if email.upper() == "NAOINFORMADO@HOTMAIL.COM":
+            email = ""
+        criar = app.config.get("ASSIN_CRIAR")
+        if not criar:
+            return jsonify(erro="Assinatura indisponível."), 503
+        return criar({"pdf_base64": d.get("pdf_base64") or "", "posicao_assinatura": d.get("posicao_assinatura") or {},
+                      "nome": sn.get("v_nome", ""), "email": email, "telefone": sn.get("v_cel", ""), "cpf": sn.get("v_cpf", ""),
+                      "nivel": "selfie", "atendimento_id": lk["atendimento_id"],
+                      "titulo": "Procuração ATPV-e — " + (sn.get("ve_placa") or "")})
 
     # ── PASSO 4: conferência do escritório ──────────────────────────────────────
     ROTULOS = {

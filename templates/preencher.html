@@ -49,8 +49,16 @@
 </div>
 <main id="app"><div class="card aviso"><p>Carregando...</p></div></main>
 
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="/static/procuracao_pdf.js?v=20261205"></script>
 <script>
 var TOKEN = {{ token|tojson }};
+// a procuração sai no MESMO modelo do ATPV (static/procuracao_pdf.js): estas 3 funções entregam os dados a ele
+var SNAP = {}, CFG = {};
+function g(k){ return String(SNAP[k]==null?'':SNAP[k]).trim(); }
+function getCfg(){ return {nome:CFG.nome||'DIEGO DESPACHANTE', cod:CFG.cod||'2670', end:CFG.end||'', cep:CFG.cep||'',
+                           cidade:CFG.cidade||'ANÁPOLIS/GO', cnpj:CFG.cnpj||'', assinatura:CFG.assinatura||''}; }
+function quemAssina(){ return {proc:false, nome:g('v_nome'), cpf:g('v_cpf'), cel:g('v_cel'), email:g('v_email')}; }
 var V = null;
 
 function $(id){ return document.getElementById(id); }
@@ -210,6 +218,36 @@ function pegar(px,comprador){
   if(comprador) o.valor=val('c_valor'); else { o.rg_org=val('v_rg_org'); o.ecivil=val('v_ecivil'); o.cel=val('v_cel'); }
   return o;
 }
+function semAssinatura(){
+  $('assin-box').innerHTML='<p style="margin:0;text-align:center">O escritório vai conferir e te mandar o link para assinar a procuração.</p>';
+}
+function prepararAssinatura(){
+  var b64;
+  try{ b64=montarPDF().output('datauristring').split(',')[1]; }catch(e){ semAssinatura(); return; }
+  fetch('/api/publico/preencher/'+encodeURIComponent(TOKEN)+'/assinar',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({pdf_base64:b64, posicao_assinatura:ASSIN_POS})})
+  .then(function(r){ return r.json(); }).then(function(d){
+    if(!d.sign_url){ semAssinatura(); return; }
+    var nome=g('v_nome'), url=d.sign_url;
+    var msgZap='Olá! Preenchi a procuração de venda do veículo '+g('ve_placa')+'. Falta a sua assinatura (vendedor). Toque no link para assinar pelo celular:\n'+url;
+    $('assin-box').innerHTML=
+      '<h2>Agora falta a assinatura</h2><p class="sub">Quem assina é o <b>vendedor (proprietário)</b>: '+esc(nome)+'.</p>'+
+      '<a class="btn" style="display:block;text-align:center;text-decoration:none;margin-top:6px" href="'+esc(url)+'">✍️ Assinar agora</a>'+
+      '<div style="font-size:13px;color:#36415a;margin-top:12px;line-height:1.55">Como assinar: toque em <b>Assinar agora</b> → <b>Continuar</b> → se pedir, <b>Permitir</b> a localização → tire uma <b>selfie</b> → assine com o dedo e toque em <b>Assinar</b>. Vai chegar um código no WhatsApp do vendedor.</div>'+
+      '<div style="margin-top:14px;padding-top:12px;border-top:1px solid #e3e8f0;font-size:13px;color:#5b6474">Não é o vendedor? Envie o link para ele assinar:</div>'+
+      '<div style="display:flex;gap:8px;margin-top:8px">'+
+        '<a class="btn" style="flex:1;margin:0;background:#25d366;text-align:center;text-decoration:none;font-size:15px" target="_blank" href="https://wa.me/?text='+encodeURIComponent(msgZap)+'">Enviar no WhatsApp</a>'+
+        '<button class="btn" style="flex:1;margin:0;background:#5b6474;font-size:15px" onclick="copiarAssin(this)">Copiar link</button></div>';
+    window.ASSIN_URL=url;
+  }).catch(semAssinatura);
+}
+function copiarAssin(b){
+  var u=window.ASSIN_URL||'';
+  var ok=function(){ b.textContent='✓ Copiado'; };
+  if(navigator.clipboard) navigator.clipboard.writeText(u).then(ok).catch(function(){ prompt('Copie o link:',u); });
+  else prompt('Copie o link:',u);
+}
+
 function enviar(){
   var obr=['v_nome','v_cpf','v_cep','v_rua','v_bairro','v_cidade','v_cel','c_nome','c_cpf','c_cep','c_rua','c_bairro','c_cidade','c_valor'];
   var erros=[], prim=null;
@@ -236,9 +274,12 @@ function enviar(){
   .then(function(r){ return r.json(); }).then(function(j){
     if(j.ok){
       window.scrollTo(0,0);
-      $('app').innerHTML='<div class="card aviso"><div class="ic">✅</div><h1>Recebemos seus dados!</h1>'+
-        '<p>O escritório vai conferir e te mandar o link para assinar a procuração.</p>'+
-        '<p style="margin-top:12px;font-size:13px">Veículo '+esc((V.veiculo||pegarVeiculo()).placa)+' — '+esc((V.veiculo||pegarVeiculo()).modelo)+'</p></div>';
+      var vv=V.veiculo||pegarVeiculo();
+      $('app').innerHTML='<div class="card aviso" style="padding-bottom:20px"><div class="ic">✅</div><h1>Recebemos seus dados!</h1>'+
+        '<p style="font-size:13px">Veículo '+esc(vv.placa)+' — '+esc(vv.modelo)+'</p></div>'+
+        '<div class="card" id="assin-box"><p style="margin:0;text-align:center;color:#5b6474">Preparando a procuração para assinar...</p></div>';
+      SNAP=j.snap||{}; CFG=j.cfg||{};
+      prepararAssinatura();
       return;
     }
     if(j.expirado){ $('app').innerHTML='<div class="card aviso"><div class="ic">⏰</div><h1>Link expirado</h1><p>Peça um novo ao escritório.</p></div>'; return; }
