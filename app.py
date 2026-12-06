@@ -1685,8 +1685,13 @@ def _assinatura_criar(data):
 
     signer = {"name": nome, "auth_mode": regra["auth_mode"],
               "send_automatic_email": False, "send_automatic_whatsapp": False}
+    if email.upper() == "NAOINFORMADO@HOTMAIL.COM":
+        email = ""
     if email:
         signer["email"] = email
+    elif not regra.get("exige_email"):
+        # cliente sem e-mail: a ZapSign não pede o e-mail na hora de assinar (senão o cliente trava nessa tela)
+        signer["blank_email"] = True
     if len(fone) >= 10:
         signer["phone_country"] = "55"
         signer["phone_number"]  = fone[-11:]
@@ -1821,7 +1826,14 @@ STATUS_ASSIN = {
 def _assin_saida(r):
     d = dict(r)
     if d.get('assinatura_em'):
-        d['assinatura_em'] = d['assinatura_em'].strftime('%d/%m/%Y %H:%M')
+        ae = d['assinatura_em']
+        try:
+            if ae.tzinfo is not None:           # gravado em UTC: mostra no horário de Brasília
+                from zoneinfo import ZoneInfo
+                ae = ae.astimezone(ZoneInfo('America/Sao_Paulo'))
+        except Exception:
+            pass
+        d['assinatura_em'] = ae.strftime('%d/%m/%Y %H:%M')
     d['status_label'] = STATUS_ASSIN.get(d.get('assinatura_status'),
                                          d.get('assinatura_status') or 'Aguardando assinatura')
     return d
@@ -1860,6 +1872,8 @@ def api_assinaturas():
     if q:
         cond += " AND (lower(nome) LIKE %s OR lower(placa) LIKE %s)"
         params += ['%'+q+'%', '%'+q+'%']
+    c2, p2 = _assin_periodo()
+    cond += c2; params += p2
 
     with db() as cur:
         cur.execute("""SELECT id, data, nome, placa, modelo, assinatura_token, assinatura_url,
@@ -1876,13 +1890,27 @@ def api_assinaturas():
         resumo = dict(cur.fetchone())
     return jsonify({"itens": itens, "resumo": resumo})
 
+def _assin_periodo():
+    """Filtro de/até (AAAA-MM-DD) pela data do atendimento (coluna 'data' = dd/mm/aaaa hh:mm)."""
+    de = (request.args.get("de") or "").strip()
+    ate = (request.args.get("ate") or "").strip()
+    cond, params = "", []
+    expr = " AND (CASE WHEN data ~ '^\\d{2}/\\d{2}/\\d{4}' THEN to_date(substr(data,1,10),'DD/MM/YYYY') END) "
+    if re.fullmatch(r"\d{4}-\d{2}-\d{2}", de):
+        cond += expr + ">= %s"; params.append(de)
+    if re.fullmatch(r"\d{4}-\d{2}-\d{2}", ate):
+        cond += expr + "<= %s"; params.append(ate)
+    return cond, params
+
 @app.route("/api/assinaturas/sincronizar", methods=["POST"])
 @login_required
 def api_assin_sincronizar():
-    """Pergunta à ZapSign o estado dos documentos que ainda não foram assinados."""
+    """Pergunta à ZapSign o estado dos documentos que ainda não foram assinados (do período escolhido)."""
     if not ZAPSIGN_TOKEN:
         return jsonify({"erro": "Token da ZapSign não configurado."}), 400
     cond, params = _escopo_empresa()
+    c2, p2 = _assin_periodo()
+    cond += c2; params += p2
     with db(commit=True) as cur:
         cur.execute("""SELECT assinatura_token FROM atendimentos
                        WHERE COALESCE(assinatura_token,'') <> ''

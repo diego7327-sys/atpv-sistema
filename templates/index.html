@@ -791,7 +791,17 @@ body.loja #ag-faixa,body.loja #doe-faixa,body.loja #cert-faixa,body.loja #cofre-
 
       <div class="prazo-cards" id="assin-cards"></div>
 
-      <div class="g3" style="margin-top:18px">
+      <div style="margin-top:14px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:13px">
+        <span id="assin-per-txt" style="font-weight:700;color:var(--acc)">Mostrando: hoje</span>
+        <button type="button" class="btn-fin" onclick="assinPerToggle()" id="assin-per-btn">▸ Ver outras datas</button>
+        <span id="assin-per-box" style="display:none;align-items:center;gap:6px">
+          De <input type="date" id="assin-de" style="width:auto;padding:6px 8px">
+          até <input type="date" id="assin-ate" style="width:auto;padding:6px 8px">
+          <button type="button" class="btn-fin" style="color:var(--acc);border-color:rgba(0,212,170,.5)" onclick="assinPerBuscar()">🔍 Buscar</button>
+          <button type="button" class="btn-fin" onclick="assinPerHoje()">Hoje</button>
+        </span>
+      </div>
+      <div class="g3" style="margin-top:12px">
         <div class="fg"><label>Buscar</label>
           <input id="assin-busca" placeholder="Nome do cliente ou placa" oninput="filtrarAssin()"></div>
         <div class="fg"><label>Situação</label>
@@ -1483,7 +1493,7 @@ function ftab(t){
   var alvo=document.getElementById('fc-'+t);
   if(alvo) alvo.classList.add('active');
   if(t==='preview') gerarPreview();
-  if(t==='assinaturas') carregarAssinaturas();
+  if(t==='assinaturas'){ carregarAssinaturas(); sincronizarAssinaturas(true); }   // abre no dia de hoje e já confere com a ZapSign
   // a barra do ATPV nao faz sentido na lista de assinaturas
   var barra=document.getElementById('action-bar-atpv');
   if(barra) barra.style.display = (t==='assinaturas') ? 'none' : '';
@@ -3056,9 +3066,35 @@ function delEmpresa(id){
 
 // ═══ ACOMPANHAMENTO DAS ASSINATURAS ══════════════════════════
 var ASSIN_LISTA = [], _assinT = null;
+// período da aba Assinaturas: por padrão só o dia de hoje (abre rápido); "▸ Ver outras datas" escolhe outro período
+var ASSIN_PER = null;
+function assinHojeISO(){ var d=new Date(); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
+function assinBr(i){ return i?i.split('-').reverse().join('/'):''; }
+function assinPer(){ if(!ASSIN_PER){ var h=assinHojeISO(); ASSIN_PER={de:h,ate:h}; } return ASSIN_PER; }
+function assinPerQS(){ var p=assinPer(); return 'de='+p.de+'&ate='+p.ate; }
+function assinPerTxt(){
+  var p=assinPer(), h=assinHojeISO(), t=document.getElementById('assin-per-txt'); if(!t) return;
+  t.textContent = (p.de===h && p.ate===h) ? 'Mostrando: hoje ('+assinBr(h)+')' :
+                  (p.de===p.ate ? 'Mostrando: '+assinBr(p.de) : 'Mostrando: de '+assinBr(p.de)+' até '+assinBr(p.ate));
+}
+function assinPerToggle(){
+  var b=document.getElementById('assin-per-box'), ab=b.style.display==='none';
+  b.style.display=ab?'inline-flex':'none';
+  document.getElementById('assin-per-btn').textContent=ab?'▾ Outras datas':'▸ Ver outras datas';
+  if(ab){ var p=assinPer(); document.getElementById('assin-de').value=p.de; document.getElementById('assin-ate').value=p.ate; }
+}
+function assinPerBuscar(){
+  var de=document.getElementById('assin-de').value, ate=document.getElementById('assin-ate').value||de;
+  if(!de){ showAlert('Escolha a data inicial.','warn'); return; }
+  if(ate<de){ var x=de; de=ate; ate=x; }
+  ASSIN_PER={de:de,ate:ate}; carregarAssinaturas(); sincronizarAssinaturas(true);
+}
+function assinPerHoje(){ ASSIN_PER=null; var b=document.getElementById('assin-per-box'); b.style.display='none';
+  document.getElementById('assin-per-btn').textContent='▸ Ver outras datas'; carregarAssinaturas(); sincronizarAssinaturas(true); }
 
 function carregarAssinaturas(){
-  var url='/api/assinaturas?status='+encodeURIComponent((document.getElementById('assin-filtro')||{}).value||'')+
+  assinPerTxt();
+  var url='/api/assinaturas?'+assinPerQS()+'&status='+encodeURIComponent((document.getElementById('assin-filtro')||{}).value||'')+
           '&q='+encodeURIComponent((document.getElementById('assin-busca')||{}).value||'');
   fetch(url).then(function(r){return r.json();}).then(function(d){
     ASSIN_LISTA=d.itens||[];
@@ -3081,7 +3117,7 @@ function renderAssinaturas(){
   var tb=document.querySelector('#tbl-assin tbody');
   if(!ASSIN_LISTA.length){
     tb.innerHTML='<tr><td colspan="6" style="text-align:center;color:var(--mut);padding:24px">'+
-      'Nenhum documento enviado para assinatura ainda</td></tr>';
+      'Nenhum documento enviado para assinatura neste período. Use "▸ Ver outras datas" para procurar outros dias.</td></tr>';
     return;
   }
   tb.innerHTML=ASSIN_LISTA.map(function(a){
@@ -3130,17 +3166,17 @@ function atualizarUm(id){
   }).catch(function(){ showAlert('Falha ao consultar.','err'); });
 }
 
-function sincronizarAssinaturas(){
-  var b=document.getElementById('btn-sinc'); var t=b?b.textContent:'';
+function sincronizarAssinaturas(quieto){
+  var b=document.getElementById('btn-sinc'); var t='🔄 Atualizar status';
   if(b){ b.disabled=true; b.textContent='Consultando...'; }
-  fetch('/api/assinaturas/sincronizar',{method:'POST'})
+  fetch('/api/assinaturas/sincronizar?'+assinPerQS(),{method:'POST'})
   .then(function(r){return r.json();}).then(function(d){
     if(b){ b.disabled=false; b.textContent=t; }
-    if(d.erro){ showAlert(d.erro,'err'); return; }
-    showAlert(d.assinados_agora ? '✓ '+d.assinados_agora+' documento(s) assinado(s)!'
-                                : 'Nenhuma novidade — '+d.consultados+' conferido(s).', 'ok');
+    if(d.erro){ if(!quieto) showAlert(d.erro,'err'); return; }
+    if(d.assinados_agora) showAlert('✓ '+d.assinados_agora+' documento(s) assinado(s)!','ok');
+    else if(!quieto) showAlert('Nenhuma novidade — '+d.consultados+' conferido(s).','ok');
     carregarAssinaturas();
-  }).catch(function(){ if(b){ b.disabled=false; b.textContent=t; } showAlert('Falha ao consultar.','err'); });
+  }).catch(function(){ if(b){ b.disabled=false; b.textContent=t; } if(!quieto) showAlert('Falha ao consultar.','err'); });
 }
 
 function registrarWebhookZapsign(){
