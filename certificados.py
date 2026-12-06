@@ -226,7 +226,7 @@ def registrar(app, db, login_required):
         return jsonify(ok=True)
 
     def _chave_ok(cid):
-        return bool(re.fullmatch(r"robo[12]|\d{1,12}", cid))
+        return bool(re.fullmatch(r"robo[1-9]|\d{1,12}", cid))
 
     @app.route("/api/certificados/<cid>/senha", methods=["GET"])
     @login_required
