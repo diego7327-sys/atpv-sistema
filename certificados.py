@@ -41,6 +41,13 @@ CREATE TABLE IF NOT EXISTS certificados (
     atualizado  TEXT DEFAULT '',
     quem        TEXT DEFAULT ''
 );
+CREATE TABLE IF NOT EXISTS certificados_robo_info (
+    chave       TEXT PRIMARY KEY,
+    uso         TEXT DEFAULT '',
+    obs         TEXT DEFAULT '',
+    atualizado  TEXT DEFAULT '',
+    quem        TEXT DEFAULT ''
+);
 CREATE TABLE IF NOT EXISTS certificados_senha (
     chave       TEXT PRIMARY KEY,
     cifrada     TEXT NOT NULL,
@@ -48,8 +55,10 @@ CREATE TABLE IF NOT EXISTS certificados_senha (
 );
 """
 ROBO_URL = (os.environ.get("ROBO_URL") or "https://robo-detran.onrender.com").rstrip("/")
-NOME_ROBO = {1: "Robô do SNA — certificado 1 (principal)", 2: "Robô do SNA — certificado 2 (reserva)",
-             3: "Robô do SNA — certificado 3 (reserva)", 4: "Robô do SNA — certificado 4 (reserva)"}
+NOME_ROBO = {1: "Robô do SNA — certificado 1: pedidos do WhatsApp; guardado para as próximas consultas",
+             2: "Robô do SNA — certificado 2: Boletos e Consulta detalhada (reserva de CRLV e Multas)",
+             3: "Robô do SNA — certificado 3: CRLV e Multas (reserva de Boletos e Consulta detalhada)",
+             4: "Robô do SNA — certificado 4: reserva do WhatsApp; guardado para as próximas consultas"}
 
 
 def _fernet():
@@ -167,6 +176,15 @@ def registrar(app, db, login_required):
         aviso_robo = ""
         if request.args.get("robo", "1") != "0":
             robo, aviso_robo = certificados_do_robo()
+            robo = [dict(r) for r in robo]
+            with db() as cur:
+                cur.execute("SELECT chave, uso, obs FROM certificados_robo_info")
+                info = {r["chave"]: r for r in cur.fetchall()}
+            for r in robo:
+                x = info.get(r["id"])
+                if x:
+                    r["uso"] = x["uso"] or r["uso"]
+                    r["obs"] = x["obs"] or r["obs"]
             itens = robo + itens
         with db() as cur:
             cur.execute("SELECT chave FROM certificados_senha")
@@ -270,6 +288,23 @@ def registrar(app, db, login_required):
                                ON CONFLICT (chave) DO UPDATE SET cifrada=EXCLUDED.cifrada, atualizado=EXCLUDED.atualizado""",
                             (cid, f.encrypt(senha.encode("utf-8")).decode(), _agora()))
         return jsonify(ok=True)
+
+    @app.route("/api/certificados/<cid>/info", methods=["PUT"])
+    @login_required
+    def cert_robo_info(cid):
+        """Anotação de para que serve cada certificado do robô (Usado para / Observação)."""
+        if not _so_escritorio():
+            return jsonify(ok=False, erro="Sem permissão"), 403
+        if not re.fullmatch(r"robo[1-9]", cid):
+            return jsonify(ok=False, erro="certificado inválido"), 400
+        b = request.get_json(silent=True) or {}
+        uso, obs = _s(b.get("uso"))[:300], _s(b.get("obs"))[:400]
+        with db(commit=True) as cur:
+            cur.execute("""INSERT INTO certificados_robo_info (chave, uso, obs, atualizado, quem) VALUES (%s,%s,%s,%s,%s)
+                           ON CONFLICT (chave) DO UPDATE SET uso=EXCLUDED.uso, obs=EXCLUDED.obs,
+                           atualizado=EXCLUDED.atualizado, quem=EXCLUDED.quem""",
+                        (cid, uso, obs, _agora(), _s(session.get("user_nome"))))
+        return jsonify(ok=True, id=cid)
 
     @app.route("/api/certificados/<int:id_>", methods=["DELETE"])
     @login_required

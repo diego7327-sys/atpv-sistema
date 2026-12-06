@@ -64,7 +64,7 @@ td small{color:var(--mut)}
       <div><label>Titular</label><input id="f-titular" placeholder="Nome de quem é o certificado"></div>
       <div><label>Tipo</label><select id="f-tipo"><option>A1</option><option>A3</option><option>e-CNPJ</option></select></div>
       <div><label>Vence em</label><input id="f-vence" type="date"></div>
-      <div class="full"><label>Usado para</label><input id="f-uso" placeholder="Ex.: SNA / Detran, ATPV-e, NFS-e, banco…"></div>
+      <div class="full"><label>Usado para (o que esse certificado faz)</label><input id="f-uso" maxlength="300" placeholder="Ex.: SNA / Detran, ATPV-e, NFS-e, banco… ou no robô: CRLV e Multas"></div>
       <div class="full"><label>Observação</label><input id="f-obs" placeholder="Ex.: renovar na Certisign"></div>
       <div class="full so-admin" style="display:none"><label>Senha do certificado (só você vê)</label>
         <div class="senha-box"><input id="f-senha" type="password" autocomplete="new-password" placeholder="Senha do certificado">
@@ -73,7 +73,8 @@ td small{color:var(--mut)}
     <div class="bts"><button class="btn" id="bt-salvar" onclick="salvar()">Salvar</button>
       <button class="btn sec" id="bt-cancelar" style="display:none" onclick="limpar()">Cancelar</button></div>
     <div class="msg" id="msg"></div>
-    <p class="dica">Os certificados do robô do SNA aparecem sozinhos na lista (o sistema pergunta ao robô).
+    <p class="dica">Os certificados do robô do SNA aparecem sozinhos na lista (o sistema pergunta ao robô). No certificado do
+      robô, o <b>Usado para</b> e a <b>Observação</b> são anotações para você não se perder: mudar aqui não muda o que o robô faz.
       <span class="so-admin" style="display:none">A senha fica guardada criptografada e só aparece para você (admin), no 👁.</span></p>
     <p class="dica" id="aviso-cripto" style="display:none;color:var(--warn)">⚠ Para guardar senhas falta a variável <b>CERT_CHAVE</b> no Render do atpv-sistema.</p>
   </div>
@@ -115,7 +116,7 @@ function carregar(){
          '<td>'+br(i.vence)+'</td><td>'+tag(i)+'</td>'+
          (ADMIN?'<td class="senha-cel">'+(i.tem_senha?'<span id="s-'+i.id+'">••••••</span> <button title="Mostrar/esconder" onclick="verSenha(\''+i.id+'\')">👁</button>':'<small>—</small>')+'</td>':'')+
          '<td>'+
-         (i.robo?(ADMIN?'<button class="acao" onclick="editar(\''+i.id+'\')">'+(i.tem_senha?'Trocar senha':'Guardar senha')+'</button><br>':'')+'<small>troca no Render<br>(CERT'+(i.id==='robo1'?'':i.id.replace('robo',''))+'_PFX_B64)</small>':
+         (i.robo?'<button class="acao" onclick="editar(\''+i.id+'\')">Editar'+(ADMIN?(i.tem_senha?' / senha':' / guardar senha'):'')+'</button><br>'+'<small>troca no Render<br>(CERT'+(i.id==='robo1'?'':i.id.replace('robo',''))+'_PFX_B64)</small>':
           '<button class="acao" onclick="editar('+i.id+')">Editar</button> <button class="acao" onclick="apagar('+i.id+')">Apagar</button>')+
          '</td></tr>';
     });
@@ -132,7 +133,7 @@ function editar(id){
   EDITANDO=id; $('f-titular').value=i.titular; $('f-tipo').value=i.tipo||'A1'; $('f-vence').value=i.vence||'';
   $('f-uso').value=i.uso||''; $('f-obs').value=i.obs||''; $('f-senha').value='';
   $('f-senha').placeholder = i.tem_senha ? 'Deixe em branco para não mudar a senha' : 'Senha do certificado';
-  ['titular','tipo','vence','uso','obs'].forEach(function(k){ $('f-'+k).disabled = !!i.robo; });
+  ['titular','tipo','vence'].forEach(function(k){ $('f-'+k).disabled = !!i.robo; });
   $('form-tit').textContent='Editando: '+i.titular; $('bt-cancelar').style.display='';
   window.scrollTo({top:0,behavior:'smooth'});
 }
@@ -140,7 +141,9 @@ function salvar(){
   var corpo={titular:$('f-titular').value, tipo:$('f-tipo').value, vence:$('f-vence').value, uso:$('f-uso').value, obs:$('f-obs').value};
   var senha=$('f-senha').value, ehRobo=(typeof EDITANDO==='string');
   $('bt-salvar').disabled=true;
-  var passo1 = ehRobo ? Promise.resolve({ok:true,id:EDITANDO}) :
+  var passo1 = ehRobo ?
+    fetch('/api/certificados/'+EDITANDO+'/info',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({uso:corpo.uso, obs:corpo.obs})})
+    .then(function(r){ return r.json(); }) :
     fetch('/api/certificados'+(EDITANDO?('/'+EDITANDO):''),{method:EDITANDO?'PUT':'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(corpo)})
     .then(function(r){ return r.json(); });
   passo1.then(function(d){
