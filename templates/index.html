@@ -367,7 +367,9 @@ body.loja #ag-faixa,body.loja #doe-faixa,body.loja #cert-faixa,body.loja #cofre-
     </div>
   </div>
   <div class="psec" style="flex:1">
-    <div class="sec-l">Histórico compartilhado</div>
+    <div class="sec-l" style="display:flex;align-items:center;gap:8px">Histórico compartilhado
+      <button type="button" id="hist-atualizar" onclick="histAtualizar()" title="Atualizar o histórico (também atualiza sozinho a cada 5 minutos)"
+        style="margin-left:auto;padding:3px 10px;font-size:11px;border-radius:7px;border:1px solid var(--bord);background:var(--surf2);color:var(--txt);cursor:pointer">🔄 Atualizar</button></div>
     <input class="hist-search" placeholder="Buscar por nome ou placa..." oninput="filtrarHist(this.value)">
     <div class="hist-list" id="hist-list"><div class="hist-empty">Carregando...</div></div>
   </div>
@@ -2318,14 +2320,21 @@ function lcConfQuadro(d){
   el.innerHTML=h; el.style.display='';
 }
 
-function carregarHist(){
+function histAtualizar(){
+  var b=document.getElementById('hist-atualizar'); if(b){ b.disabled=true; b.textContent='⏳ Atualizando...'; }
+  carregarHist(function(){ if(b){ b.disabled=false; b.textContent='🔄 Atualizar'; } });
+}
+setInterval(function(){ if(document.visibilityState==='visible') carregarHist(); }, 5*60*1000);   // atualiza sozinho a cada 5 minutos
+
+function carregarHist(fim){
   var url='/api/historico?limite=100'+(HIST_BUSCA?'&q='+encodeURIComponent(HIST_BUSCA):'');
   fetch(url).then(function(r){return r.json();}).then(function(d){
     var itens=(d&&d.itens)?d.itens:[];
     todosHist=itens;
     document.getElementById('st-total').textContent=(d&&typeof d.total==='number')?d.total:itens.length;
     renderHist(itens);
-  }).catch(function(){});
+    if(typeof fim==='function') fim();
+  }).catch(function(){ if(typeof fim==='function') fim(); });
   lcPendentes();
 }
 function ctCortesia(){
