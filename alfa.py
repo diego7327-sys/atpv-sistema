@@ -94,7 +94,8 @@ FERRAMENTAS = [
      "input_schema": {"type": "object", "properties": {
          "numero": {"type": "integer", "description": "número da OS"},
          "texto": {"type": "string", "description": "o que anotar, exatamente como a pessoa pediu"},
-         "campo": {"type": "string", "enum": ["obs", "protocolo"], "description": "padrão: obs"}},
+         "campo": {"type": "string", "enum": ["obs", "protocolo"], "description": "padrão: obs"},
+         "so_na_os": {"type": "boolean", "description": "true só se pediram a observação interna da OS mesmo com processo em Recursos ligado"}},
          "required": ["numero", "texto"]}},
     {"name": "remarcar_processo",
      "description": "PREPARA mudanças num processo que JÁ EXISTE no módulo Recursos (recurso de multa, suspensão, cassação, judicial): "
@@ -671,6 +672,15 @@ def registrar(app, db, login_required):
         if st != 200:
             return {"erro": j.get('erro') or 'Não consegui abrir a OS.'}
         o = j.get('os') or {}
+        if campo == 'obs' and not a.get('so_na_os'):
+            # OS ligada a um processo em Recursos (multa/suspensão): a observação que a equipe olha é a do processo
+            st2, b = _interno('GET', '/api/agenda/busca', {"q": str(num), "situacao": "todos"})
+            lig = [x for x in (b.get('itens') or []) if str(x.get('os_numero') or '') == str(num)]
+            if lig:
+                return {"erro": "A OS %d está ligada ao processo '%s' de %s em Recursos — a observação que a equipe vê é a do processo. "
+                                "Use remarcar_processo com busca='%d' e nota=<o texto pedido> (mande os AITs na nota, NÃO no campo AIT). "
+                                "Só use anotar_os com so_na_os=true se pedirem explicitamente a observação interna da OS."
+                                % (num, lig[0].get('tipo') or '', lig[0].get('cliente_nome') or '', num)}
         atual = (o.get(campo) or '').strip()
         resumo = {"numero": num, "cliente": (j.get('cliente') or {}).get('nome') or '', "placa": (j.get('veiculo') or {}).get('placa') or '',
                   "campo": campo, "texto": texto[:500], "atual": atual[-300:]}

@@ -4795,7 +4795,7 @@ setInterval(carregarHist,300000);
   <div class="alfa-anx" id="alfa-anx"></div>
   <div class="alfa-pe"><input type="file" id="alfa-arq" accept="application/pdf,image/*" multiple style="display:none" onchange="alfaArquivos(this.files);this.value=''">
     <button id="alfa-clipbt" onclick="document.getElementById('alfa-arq').click()" title="Anexar PDF ou foto (tela do DETRAN, CRLV, documento)">📎</button>
-    <textarea id="alfa-in" rows="1" placeholder="Pergunte ao Alfa… (📎 anexa PDF/foto)" onkeydown="alfaTecla(event)" onpaste="alfaColar(event)" oninput="this.style.height='auto';this.style.height=Math.min(this.scrollHeight,110)+'px'"></textarea>
+    <textarea id="alfa-in" rows="1" placeholder="Pergunte ao Alfa… (📎 anexa PDF/foto · Ctrl+V cola print)" onkeydown="alfaTecla(event)" onpaste="alfaColar(event)" oninput="this.style.height='auto';this.style.height=Math.min(this.scrollHeight,110)+'px'"></textarea>
     <button id="alfa-mic" onclick="alfaMic()" title="Falar">🎤</button><button id="alfa-env" onclick="alfaEnviar()" title="Enviar">➤</button></div>
   <div class="alfa-rod">O Alfa consulta, prepara OS e anota — só grava quando você clica em Confirmar.</div>
 </div>
@@ -4833,6 +4833,13 @@ function alfaColar(e){
 }
 document.addEventListener('DOMContentLoaded',function(){
   var pn=document.getElementById('alfa-pn'); if(!pn) return;
+  // print (Ctrl+V) cola em qualquer lugar do Alfa, não só dentro da caixa de texto
+  document.addEventListener('paste',function(e){
+    if(!pn.classList.contains('open')) return;                     // Alfa fechado
+    var t=e.target||{}; if(t.id==='alfa-in') return;               // a caixa do Alfa já trata
+    if(/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName||'') || t.isContentEditable) return;   // colando em outro campo da tela
+    alfaColar(e);
+  });
   pn.addEventListener('dragover',function(e){ e.preventDefault(); pn.classList.add('alfa-solte'); });
   pn.addEventListener('dragleave',function(){ pn.classList.remove('alfa-solte'); });
   pn.addEventListener('drop',function(e){ e.preventDefault(); pn.classList.remove('alfa-solte'); alfaArquivos(e.dataTransfer.files); });
