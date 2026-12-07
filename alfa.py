@@ -547,9 +547,12 @@ def registrar(app, db, login_required):
         with db(commit=True) as cur:
             cur.execute("INSERT INTO alfa_propostas (id, user_id, tipo, dados, resumo) VALUES (%s,%s,'criar_os',%s,%s)",
                         (pid, str(session.get('user_id')), json.dumps(dados, ensure_ascii=False), json.dumps(resumo, ensure_ascii=False)))
+        # se a IA refez a OS na mesma resposta (ex.: corrigiu o serviço), fica só o cartão novo
+        g.alfa_prop = [p for p in PROPOSTAS_TURNO.lista() if p.get('tipo') != 'criar_os']
         PROPOSTAS_TURNO.append({"id": pid, "tipo": "criar_os", "resumo": resumo})
         return {"ok": True, "proposta_id": pid, "resumo": resumo,
                 "aviso": "AINDA NÃO FOI CRIADA. Aparece um cartão com o botão Confirmar para a pessoa conferir. "
+                         "Confira se os itens do resumo são os serviços pedidos (se não forem, chame preparar_os de novo com o servico_id certo). "
                          "Diga em 1-2 linhas o que preparou e peça para conferir e clicar em Confirmar."}
 
     def _preparar_processo(a):
