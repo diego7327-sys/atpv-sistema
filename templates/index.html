@@ -1946,7 +1946,7 @@ function abrirNivel(nome){
     (A.proc ? '<b style="color:var(--acc)">Procurador de '+(g('v_nome')||'—')+'</b><br>' : '')+
     'CPF: '+(cpf||'<span style="color:var(--red)">não preenchido</span>')+'<br>'+
     'Celular: '+(cel||'<span style="color:var(--red)">não preenchido</span>')+'<br>'+
-    'E-mail: '+(email||'<span style="color:var(--red)">não preenchido</span>');
+    'E-mail: '+(email && email.toUpperCase()!=='NAOINFORMADO@HOTMAIL.COM' ? email : '<span style="color:var(--mut)">sem e-mail — não precisa (o cliente não digita e-mail na assinatura)</span>');
   var sel=document.getElementById('niv-escolha');
   // Chave nova de propósito: a escolha guardada antes da selfie virar padrão
   // é descartada, para o navegador não continuar pedindo foto do documento.
