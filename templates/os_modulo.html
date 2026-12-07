@@ -994,10 +994,11 @@ function nvNomeDigitou(pfx){
     }).catch(osErr);
   });
 }
-function nvCnpj(pfx,d){
+function nvCnpj(pfx,d,feito){
   fetch('https://brasilapi.com.br/api/cnpj/v1/'+d).then(function(r){return r.json();}).then(function(j){
     if(!j.razao_social) return;
-    var set=function(k,v){ var e=osE(pfx+k); if(e && !e.value.trim() && v) e.value=String(v).toUpperCase(); };
+    if(feito) setTimeout(feito,0);
+    var set=function(k,v){ var e=osE(pfx+k); if(e && !e.value.trim() && v) e.value=k==='email'?String(v).toLowerCase():String(v).toUpperCase(); };
     set('nome',j.razao_social);
     if(pfx==='nc-'){
       set('cep',j.cep?String(j.cep).replace(/(\d{5})(\d{3})/,'$1-$2'):''); set('endereco',((j.descricao_tipo_de_logradouro?j.descricao_tipo_de_logradouro+' ':'')+(j.logradouro||'')));
@@ -1546,6 +1547,10 @@ function osAbaCadastro(){
   if(d.veiculo){ nvPreencher('nv-',NV_VEI,d.veiculo); nvSt('nv-','✓ pode completar aqui','var(--acc)'); }
   if(d.cliente){ nvPreencher('nc-',NV_CLI,d.cliente); nvSt('nc-','✓ pode completar aqui','var(--acc)'); }
   if(d.responsavel){ nvPreencher('nr-',NV_RESP,d.responsavel); nvSt('nr-','✓ responsável desta OS','var(--acc)'); }
+  if(!ro && d.cliente){   // CNPJ sem endereço: puxa da Receita (só campos vazios) — falta clicar Salvar
+    var cnd=String(d.cliente.cpf_cnpj||'').replace(/\D/g,'');
+    if(cnd.length===14 && !String(d.cliente.endereco||'').trim()) nvCnpj('nc-',cnd,function(){ nvSt('nc-','✓ endereço puxado da Receita — confira e clique em Salvar','#f0b429'); });
+  }
   if(ro) document.querySelectorAll('#osc-form input,#osc-form select,#osc-form textarea').forEach(function(x){ x.disabled=true; });
   else setTimeout(function(){ var v=[].slice.call(document.querySelectorAll('#osc-form .ocx-bloco input')).filter(function(x){ return !x.value.trim(); })[0]; if(v) v.focus(); },60);
 }

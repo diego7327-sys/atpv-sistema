@@ -369,6 +369,27 @@ def registrar(app, db, login_required):
         c = ''.join(ch for ch in str(c or '').upper() if ch.isalnum())
         return c.replace('I', '1').replace('O', '0').replace('Q', '0')
 
+    def _cnpj_receita(cnpj):
+        """Dados públicos do CNPJ (BrasilAPI): razão social e endereço. {} se não achar."""
+        try:
+            r = requests.get("https://brasilapi.com.br/api/cnpj/v1/" + cnpj, timeout=8)
+            if r.status_code != 200:
+                return {}
+            j = r.json()
+        except Exception:
+            return {}
+        if not j.get('razao_social'):
+            return {}
+        cep = re.sub(r'\D', '', str(j.get('cep') or ''))
+        log = ((j.get('descricao_tipo_de_logradouro') or '') + ' ' + (j.get('logradouro') or '')).strip()
+        out = {"nome": j['razao_social'].upper(),
+               "cep": (cep[:5] + '-' + cep[5:]) if len(cep) == 8 else '',
+               "endereco": log.upper(), "numero": str(j.get('numero') or '').upper(),
+               "complemento": str(j.get('complemento') or '').upper(), "bairro": str(j.get('bairro') or '').upper(),
+               "cidade": ((j.get('municipio') or '') + ('/' + j['uf'] if j.get('uf') else '')).upper(),
+               "fone": str(j.get('ddd_telefone_1') or ''), "email": str(j.get('email') or '').lower()}
+        return {k: v for k, v in out.items() if v}
+
     def _cliente(a):
         """Resolve o cliente: id, CPF já cadastrado ou cliente novo (puxa nome/nasc. da Receita). Devolve (cli, novo_cli, avisos, erro)."""
         dig = lambda x: ''.join(ch for ch in str(x or '') if ch.isdigit())
@@ -405,14 +426,26 @@ def registrar(app, db, login_required):
                         avisos.append("⚠ Situação do CPF na Receita: %s." % dd['situacao'])
                 elif not nome:
                     return None, None, [], "Não achei esse CPF na consulta automática. Peça o nome completo do cliente."
+            rec = _cnpj_receita(cpf) if len(cpf) == 14 else {}   # cliente novo com CNPJ: razão social + endereço da Receita
+            if rec and not nome:
+                nome = rec.get('nome', '')
             if not nome:
                 return None, None, [], "Falta o cliente: peça o CPF (o sistema puxa o nome) ou o nome completo, ou busque um cliente existente."
             novo_cli = {"nome": nome, "cpf_cnpj": a.get('cliente_cpf') or '', "cel": a.get('cliente_cel') or ''}
             if nasc:
                 novo_cli["nasc"] = nasc
+            if len(cpf) == 14:
+                novo_cli["tipo"] = "pj"
+            for k, v in rec.items():
+                if k != 'nome' and v:
+                    novo_cli[k] = v
             novo_cli.update(_cli_doc(a))
         if cli and cli.get('id'):
-            completar = {k: v for k, v in _cli_doc(a).items() if not str(cli.get(k) or '').strip()}
+            doc = _cli_doc(a)
+            cd = dig(cli.get('cpf_cnpj'))
+            if len(cd) == 14 and not str(cli.get('endereco') or '').strip() and not doc.get('endereco'):
+                doc = dict({k: v for k, v in _cnpj_receita(cd).items() if k != 'nome'}, **doc)   # CNPJ sem endereço: completa pela Receita
+            completar = {k: v for k, v in doc.items() if not str(cli.get(k) or '').strip()}
             if completar:
                 cli['_completar'] = completar
         return cli, novo_cli, avisos, None
