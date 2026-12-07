@@ -1057,7 +1057,7 @@ function osNova(tipo){
     '</div><div class="nv-dir"><div class="nv-cel"><div class="nv-cel-top"><span class="nv-av">'+osEsc((emp.empresa_nome||'D').slice(0,1))+'</span><div><b>'+osEsc(emp.empresa_nome||'Diego Despachante')+'</b><small>prévia da mensagem</small></div></div>'+
       '<div class="nv-chat"><div class="nv-bolha" id="nv-msg"></div></div></div>'+
       '<p class="os-small" style="margin:0 2px 4px">🔒 O cliente vê só os serviços e o total — nunca custo, taxa por dentro ou lucro.</p>'+
-      '<label class="nv-op"><input type="checkbox" id="nv-inpix" checked onchange="nvAtualizar()"> Incluir PIX (copia e cola)</label>'+
+      '<label class="nv-op"><input type="checkbox" id="nv-inpix"'+(OS.nova.tipo==='os'?' checked':'')+' onchange="nvAtualizar()"> Incluir PIX (copia e cola)</label>'+
       '<button class="nv-bt nv-whats" onclick="osNovaSalvar(\'whats\')">Salvar e enviar no WhatsApp</button>'+
       '<div class="nv-bts"><button class="nv-bt" onclick="osNovaSalvar(\'imagem\')">Salvar e gerar imagem</button><button class="nv-bt" onclick="nvCopiarMsg()">Copiar mensagem</button></div>'+
       '<button class="nv-bt" id="osn-salvar" onclick="osNovaSalvar(\'salvar\')">Salvar sem enviar</button>'+
@@ -1072,6 +1072,7 @@ function osNova(tipo){
 }
 function nvModo(t){
   OS.nova.tipo=t;
+  if(osE('nv-inpix')) osE('nv-inpix').checked=(t==='os');   // orçamento sai sem PIX (pode marcar se quiser)
   osE('nvm-orc').classList.toggle('on',t==='orcamento'); osE('nvm-os').classList.toggle('on',t==='os');
   document.querySelectorAll('#osv-nova .nv-so-orc').forEach(function(e){ e.style.display=t==='orcamento'?'':'none'; });
   document.querySelectorAll('#osv-nova .nv-so-os').forEach(function(e){ e.style.display=t==='os'?'':'none'; });
@@ -1184,7 +1185,7 @@ function osDadosDaOS(){
     cliente:(d.cliente||{}).nome||'', placa:v.placa||'', modelo:v.modelo||'',
     itens:d.itens.map(function(i){ return {descricao:i.descricao,qtd:i.qtd,valor:i.valor}; }),
     honorario:o.honorario, desconto:o.desconto||0, subtotal:o.itens_valor+o.honorario, total:o.total,
-    obs:o.obs_cliente||'', sep:false, pix:true, pago:o.pago, devedor:o.devedor};
+    obs:o.obs_cliente||'', sep:false, pix:o.status!=='orcamento', pago:o.pago, devedor:o.devedor};
 }
 function osMsgTexto(x){
   var emp=(OS.cad||{}).empresa||{}, L=[];
