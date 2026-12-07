@@ -2213,14 +2213,27 @@ def registrar(app, db, login_required):
         de = _data(a.get("de")) or _hoje().replace(day=1)
         ate = _data(a.get("ate")) or _hoje()
         dq = lambda c: "(%s AT TIME ZONE 'America/Sao_Paulo')::date" % c
+        q = (a.get("q") or "").strip()
+        if q:   # busca por placa, nome, CPF/CNPJ ou nº — em qualquer data
+            qd = re.sub(r'\D', '', q); qp = re.sub(r'[^A-Za-z0-9]', '', q).upper()
+            conds = ["c.nome ILIKE %s"]; params = ['%' + q + '%']
+            if len(qp) >= 3:
+                conds.append("REPLACE(UPPER(v.placa),'-','') LIKE %s"); params.append('%' + qp + '%')
+            if len(qd) >= 5:
+                conds.append("REGEXP_REPLACE(COALESCE(c.cpf_cnpj,''),'\\D','','g') LIKE %s"); params.append('%' + qd + '%')
+            if qd and qd == q:
+                conds.append("o.numero = %s"); params.append(int(qd[:9]))
+            filtro = "(" + " OR ".join(conds) + ")"
+        else:
+            filtro = dq('o.criado') + " BETWEEN %s AND %s"; params = [de, ate]
         with db() as cur:
             cur.execute("""SELECT o.*, COALESCE(NULLIF(o.user_nome,''),'—') AS quem, """ + dq('o.criado') + """ AS dia_cr, """ + dq('o.data_abertura') + """ AS dia_ab,
                                   c.nome AS cliente_nome, v.placa, pt.nome AS tipo_nome,
                                   (SELECT string_agg(i.descricao, ' + ' ORDER BY i.id) FROM os_itens i WHERE i.os_id = o.id) AS servicos, """ + SQL_TOTAIS + """
                            FROM ordens_servico o LEFT JOIN clientes c ON c.id = o.cliente_id LEFT JOIN veiculos v ON v.id = o.veiculo_id
                            LEFT JOIN processo_tipos pt ON pt.id = o.processo_tipo_id
-                           WHERE o.excluida_em IS NULL AND o.foi_orcamento AND """ + dq('o.criado') + """ BETWEEN %s AND %s
-                           ORDER BY o.numero DESC""", (de, ate))
+                           WHERE o.excluida_em IS NULL AND o.foi_orcamento AND """ + filtro + """
+                           ORDER BY o.numero DESC""", params)
             hoje = _hoje()
             itens = []
             for r in cur.fetchall():
@@ -2238,7 +2251,7 @@ def registrar(app, db, login_required):
                "valor": round(sum(x['total'] for x in itens), 2), "valor_viraram": round(sum(x['total'] for x in v), 2),
                "valor_nao": round(sum(x['total'] for x in n), 2),
                "taxa": round(100.0 * len(v) / len(itens), 1) if itens else 0}
-        return jsonify({"de": _d(de), "ate": _d(ate), "itens": itens, "resumo": res})
+        return jsonify({"de": _d(de), "ate": _d(ate), "q": q, "itens": itens, "resumo": res})
 
     @app.route("/api/os/<int:numero>/converter", methods=["POST"])
     @equipe

@@ -740,15 +740,18 @@ function osOrcExtrato(pre){
     '<div class="os-linha" style="align-items:flex-end;flex-wrap:wrap">'+
     '<div class="fg"><label>Orçamentos feitos de</label><input type="date" id="oex-de" value="'+(pre.de||h.slice(0,8)+'01')+'"></div>'+
     '<div class="fg"><label>Até</label><input type="date" id="oex-ate" value="'+(pre.ate||h)+'"></div>'+
+    '<div class="fg" style="flex:1.4"><label>Placa, nome, CPF/CNPJ ou nº</label><input id="oex-q" placeholder="ex.: NDD4994 ou LORRAINE — busca em qualquer data" onkeydown="if(event.key===\'Enter\')osOrcExtBuscar()"></div>'+
     '<div class="fg"><label>Mostrar</label><select id="oex-f" onchange="osOrcExtRender()"><option value="">Todos</option><option value="sim">Viraram OS</option><option value="nao">Não viraram</option></select></div>'+
     '<div class="fg" style="flex:0 0 auto"><button class="os-b pri" onclick="osOrcExtBuscar()">🔍 Buscar</button></div>'+
     '<div class="fg" style="flex:0 0 auto"><button class="os-b" onclick="osOrcExtImprimir()">🖨 Imprimir / PDF</button></div></div>'+
     '<div id="oex-corpo" class="os-small" style="margin-top:10px">Carregando...</div>', true);
   if(pre.f) osE('oex-f').value=pre.f;
+  if(pre.q) osE('oex-q').value=pre.q;
   osOrcExtBuscar(pre.osn);
 }
 function osOrcExtBuscar(osn){
-  osApi('/api/os/orcamentos-extrato?de='+osE('oex-de').value+'&ate='+osE('oex-ate').value).then(function(r){ OS.orcExt=r; osOrcExtRender();
+  var q=osE('oex-q').value.trim();
+  osApi('/api/os/orcamentos-extrato?de='+osE('oex-de').value+'&ate='+osE('oex-ate').value+(q?'&q='+encodeURIComponent(q):'')).then(function(r){ OS.orcExt=r; osOrcExtRender();
     var tr=osn&&document.querySelector('#oex-corpo tr[data-osn="'+osn+'"]'); if(tr){ tr.style.background='rgba(0,229,160,.14)'; tr.scrollIntoView({block:'center'}); } })
     .catch(function(e){ osE('oex-corpo').textContent=e.message; });
 }
@@ -769,16 +772,17 @@ function osOrcExtRender(){
     return '<tr style="cursor:pointer" data-osn="'+x.numero+'" onclick="osOrcExtAbrir('+x.numero+')"><td class="os-num">'+x.numero+'</td><td>'+osBr(x.feito)+'</td><td>'+osEsc(x.quem)+'</td>'+
       '<td>'+osEsc(x.cliente)+(x.placa?'<div class="os-small">'+osEsc(x.placa)+'</div>':'')+'</td><td class="os-small">'+osEsc(x.servicos||x.tipo)+'</td>'+
       '<td class="os-money">'+osN(x.total)+'</td><td>'+sit+'</td></tr>'; }).join('');
-  if(!l.length) h+='<tr><td colspan="7" class="os-vazio">Nenhum orçamento nesse período.</td></tr>';
+  if(!l.length) h+='<tr><td colspan="7" class="os-vazio">'+(r.q?'Nenhum orçamento encontrado para "'+osEsc(r.q)+'".':'Nenhum orçamento nesse período.')+'</td></tr>';
+  if(r.q) h='<div class="os-small" style="margin-bottom:8px">🔍 Buscando <b>'+osEsc(r.q)+'</b> em todos os orçamentos (qualquer data). Apague a busca para voltar ao período.</div>'+h;
   osE('oex-corpo').innerHTML=h+'</tbody></table></div>';
 }
 function osOrcExtAbrir(n){
-  OS.voltaProx={v:'orcext', de:osE('oex-de').value, ate:osE('oex-ate').value, f:osE('oex-f').value, osn:n};
+  OS.voltaProx={v:'orcext', de:osE('oex-de').value, ate:osE('oex-ate').value, f:osE('oex-f').value, q:osE('oex-q').value, osn:n};
   osFechar(); osAbrir(n);
 }
 function osOrcExtImprimir(){
   var r=OS.orcExt; if(!r) return; var s=r.resumo, l=osOrcExtLista(), f=osE('oex-f').value;
-  var c=osCabecalho()+'<div style="text-align:right"><b>EXTRATO DE ORÇAMENTOS</b><br>'+osBr(r.de)+' a '+osBr(r.ate)+(f?'<br>'+(f==='sim'?'Só os que viraram OS':'Só os que não viraram'):'')+'</div></div>'+
+  var c=osCabecalho()+'<div style="text-align:right"><b>EXTRATO DE ORÇAMENTOS</b><br>'+(r.q?'Busca: '+osEsc(r.q):osBr(r.de)+' a '+osBr(r.ate))+(f?'<br>'+(f==='sim'?'Só os que viraram OS':'Só os que não viraram'):'')+'</div></div>'+
     '<h2>Resumo</h2><table><tr><th>Feitos</th><th>Viraram OS</th><th>Não viraram</th><th>Conversão</th></tr><tr><td>'+s.qtd+' · '+osR(s.valor)+'</td><td>'+s.viraram+' · '+osR(s.valor_viraram)+'</td><td>'+s.nao_viraram+' · '+osR(s.valor_nao)+'</td><td>'+String(s.taxa).replace('.',',')+'%</td></tr></table>'+
     '<h2>Orçamentos</h2><table><tr><th>Nº</th><th>Feito em</th><th>Quem fez</th><th>Cliente</th><th>Placa</th><th>Serviços</th><th class="r">Total</th><th>Situação</th></tr>'+
     l.map(function(x){ return '<tr><td>'+x.numero+'</td><td>'+osBr(x.feito)+'</td><td>'+osEsc(x.quem)+'</td><td>'+osEsc(x.cliente)+'</td><td>'+osEsc(x.placa)+'</td><td>'+osEsc(x.servicos||x.tipo)+'</td><td class="r">'+osN(x.total)+'</td><td>'+
