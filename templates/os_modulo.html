@@ -3253,14 +3253,37 @@ function osDocHtml(d){
     '<div class="bd-sec"><div class="bd-tit">OBSERVAÇÕES</div><div class="bd-obs">'+osEsc(o.obs_cliente||'')+'</div></div>'+
   '</div>';
 }
+// Copia a OS (como aparece na tela) como imagem, para colar no WhatsApp do cliente
+function osDocCopiarImg(){
+  var el=osE('os-doc-img'), b=osE('os-doc-copiar'); if(!el) return;
+  var alvo=el.firstElementChild||el, nome='os-'+((OS.atual&&OS.atual.os&&OS.atual.os.numero)||'')+'.png';
+  if(b){ b.disabled=true; b.textContent='⏳ Gerando...'; }
+  var volta=function(){ if(b){ b.disabled=false; b.textContent='📋 Copiar imagem'; } };
+  var gera=osLib(OS_LIB_H2C).then(function(){ return html2canvas(alvo,{scale:2,backgroundColor:'#ffffff',useCORS:true}); });
+  var blob=gera.then(function(cv){ OS.imgCanvas=cv; return new Promise(function(ok){ cv.toBlob(ok,'image/png'); }); });
+  var plano_b=function(){   // navegador não deixou copiar: mostra a imagem para salvar/copiar
+    gera.then(function(cv){ var url=cv.toDataURL('image/png');
+      osModal('Imagem da OS','<div style="text-align:center"><img src="'+url+'" style="max-width:100%;max-height:62vh;border-radius:8px"></div>'+
+        '<div style="display:flex;gap:8px;justify-content:center;margin-top:14px"><a class="btn-main" style="text-decoration:none;display:inline-block" href="'+url+'" download="'+nome+'">Salvar imagem</a>'+
+        '<button class="btn-sec" onclick="osCopiarImagem()">Copiar imagem</button></div>');
+    }).catch(osErr);
+  };
+  if(navigator.clipboard && window.ClipboardItem){
+    // o ClipboardItem recebe a promessa já no clique (o Chrome exige isso para copiar depois de gerar)
+    navigator.clipboard.write([new ClipboardItem({'image/png':blob})]).then(function(){
+      volta(); osMsg('✓ Imagem da OS copiada. Cole (Ctrl+V) na conversa do cliente no WhatsApp.');
+    },function(){ volta(); plano_b(); });
+  } else { blob.then(function(){ volta(); plano_b(); },function(e){ volta(); osErr(e); }); }
+}
 function osAbaDoc(){
   var d=OS.atual, o=d.os;
   if(!osE('bd-css')){ var st=document.createElement('style'); st.id='bd-css'; st.textContent=BD_CSS; document.head.appendChild(st); }
   var h='<div style="display:flex;gap:8px;justify-content:flex-end;margin-bottom:10px;flex-wrap:wrap">'+
     '<span class="os-small" style="margin-right:auto;align-self:center">É assim que sai impresso para o cliente assinar. Para alterar algo, use as abas Cadastro, Itens e Recebimentos.</span>'+
     '<button class="os-b" onclick="OS.aba=\'cadastro\';osRender()">✎ Editar cadastro</button>'+
+    '<button class="os-b" id="os-doc-copiar" onclick="osDocCopiarImg()">📋 Copiar imagem</button>'+
     '<button class="os-b pri" onclick="osImprimir()">🖨 Imprimir / salvar PDF</button></div>'+
-    '<div style="background:#0b1016;padding:18px;border-radius:10px;overflow-x:auto">'+osDocHtml(d)+'</div>';
+    '<div style="background:#0b1016;padding:18px;border-radius:10px;overflow-x:auto"><div id="os-doc-img" style="display:inline-block;min-width:100%">'+osDocHtml(d)+'</div></div>';
   if(o.obs) h+='<div class="os-box" style="margin-top:12px"><h4>Observação interna (não sai na impressão)</h4><div style="white-space:pre-wrap">'+osEsc(o.obs)+'</div></div>';
   osE('os-aba-corpo').innerHTML=h;
 }
