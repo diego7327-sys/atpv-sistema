@@ -375,6 +375,7 @@ body.loja #ag-faixa,body.loja #doe-faixa,body.loja #cert-faixa,body.loja #cofre-
   </div>
 </div>
 <div class="right">
+  <div id="atpv-osvinc" style="display:none;margin:10px 16px 0;padding:10px 12px;border-radius:10px;background:rgba(0,212,170,.10);border:1px solid rgba(0,212,170,.5);font-size:13px"></div>
   <div id="lc-pend" style="display:none;margin:10px 16px 0;padding:10px 12px;border-radius:10px;background:rgba(84,160,255,.12);border:1px solid rgba(84,160,255,.45);font-size:13px"></div>
   <div id="lc-conf" style="display:none;margin:10px 16px 0;padding:10px 12px;border-radius:10px;background:rgba(255,165,2,.10);border:1px solid rgba(255,165,2,.5);font-size:13px"></div>
   <div class="ftabs">
@@ -2557,7 +2558,7 @@ function salvar(cb){
   var nome=g('v_nome'),placa=g('ve_placa');
   if(!nome&&!placa){showAlert('Preencha nome ou placa.','warn');return;}
   // o valor é decidido em cada ATPV (vai para a OS)
-  if(MEU_PERFIL!=='empresa' && !g('ct_valor_servico')){
+  if(MEU_PERFIL!=='empresa' && !g('ct_valor_servico') && !window.ATPV_OS_VINC){
     ftab('contratante');
     var cv=document.getElementById('ct_valor_servico');
     setTimeout(function(){ cv.scrollIntoView({behavior:'smooth',block:'center'}); cv.focus(); cv.style.boxShadow='0 0 0 3px rgba(255,165,2,.7)'; setTimeout(function(){ cv.style.boxShadow=''; },4000); },80);
@@ -2610,6 +2611,7 @@ function salvar(cb){
       contratante_tipo:g('ct_tipo'),ct_pgto:g('ct_pgto'),
       valor_cobrado:g('ct_valor_servico'),status_pgto:g('ct_status_pgto'),obs:g('ct_obs'),
       pedido_por:(document.getElementById('ct_pedido_por')||{}).value||'',
+      os_vincular:window.ATPV_OS_VINC||''
     })
   }).then(function(r){ return r.json(); })
   .then(function(d){
@@ -2617,7 +2619,8 @@ function salvar(cb){
     if(!d || !d.id){ showAlert((d&&d.erro)||'Não consegui salvar.','err'); return; }
     ATEND_ATUAL=d.id; window.ATEND_CHAVE={nome:nome,placa:placa}; window.ATPV_SALVO=JSON.stringify(snap);
     var _pp=document.getElementById('ct_pedido_por'); if(_pp) _pp.value='';
-    carregarHist();showAlert(MEU_PERFIL==='empresa'?'✓ ATPV salvo!':(d && d.os_numero?'✓ Atendimento salvo — OS '+d.os_numero+' criada (registre o recebimento pelo 💰 Receber no histórico).':'✓ Atendimento salvo!'),'ok');
+    var vinc=window.ATPV_OS_VINC;
+    carregarHist();showAlert(MEU_PERFIL==='empresa'?'✓ ATPV salvo!':(vinc && d && String(d.os_numero)===String(vinc)?'✓ Procuração salva e ligada na OS '+vinc+'.':(d && d.os_numero?'✓ Atendimento salvo — OS '+d.os_numero+' criada (registre o recebimento pelo 💰 Receber no histórico).':'✓ Atendimento salvo!')),'ok');
     if(typeof cb==='function') cb();
     salvarCadastros();
     if(g('ct_nome')||g('ct_tel')) salvarContratanteAtual(true);
@@ -2656,7 +2659,40 @@ function limparAba(){
   atualizarContadores();
   showAlert('Campos da aba "'+tabAtual+'" limpos!','ok');
 }
+// ── Procuração ATPV-e aberta a partir de uma OS (aba Requerimentos) ──
+window.ATPV_OS_VINC=null;
+function atpvVincBanner(){
+  var b=document.getElementById('atpv-osvinc'); if(!b) return;
+  var n=window.ATPV_OS_VINC;
+  if(!n){ b.style.display='none'; b.innerHTML=''; return; }
+  b.style.display='block';
+  b.innerHTML='🔗 <b>Procuração ATPV-e da OS '+n+'</b> — ao salvar, fica ligada nessa OS (não abre OS nova e não lança valor de novo). '+
+    'Preencha o <b>comprador</b> e confira. <a href="javascript:void 0" onclick="atpvVoltarOS()" style="color:var(--acc)">← voltar para a OS '+n+'</a> · '+
+    '<a href="javascript:void 0" onclick="window.ATPV_OS_VINC=null;atpvVincBanner()" style="color:var(--mut)">desligar da OS</a>';
+}
+function atpvVoltarOS(){ var n=window.ATPV_OS_VINC; if(typeof modulo==='function') modulo('os'); if(n && typeof osAbrir==='function') setTimeout(function(){ osAbrir(n,'req'); },150); }
+function atpvDaOS(x){
+  var c=x.cliente||{}, v=x.veiculo||{}, up=function(t){ return String(t||'').toUpperCase().trim(); };
+  modulo('atpv'); if(typeof ftab==='function') ftab('vendedor');
+  ATEND_ATUAL=null; window.ATEND_CHAVE=null; if(typeof lcConfQuadro==='function') lcConfQuadro(null);
+  CAMPOS_TODOS.forEach(function(k){ var el=document.getElementById(k); if(el){ el.value=''; el.classList.remove('ia'); } });
+  if(typeof voltarParaProprietario==='function') voltarParaProprietario();
+  var nasc=String(c.nasc||''); var m=nasc.match(/^(\d{4})-(\d{2})-(\d{2})/); if(m) nasc=m[3]+'/'+m[2]+'/'+m[1];
+  var end=[c.endereco, c.numero, c.complemento].map(up).filter(Boolean).join(', ');
+  var set=function(id,val){ var el=document.getElementById(id); if(el && val) el.value=val; };
+  set('v_nome',up(c.nome)); set('v_cpf',c.cpf_cnpj||''); set('v_rg',up(c.rg)); set('v_rg_org',up(c.rg_org)); set('v_nasc',nasc);
+  set('v_end',end); set('v_bairro',up(c.bairro)); set('v_cidade',up(c.cidade)); set('v_cep',c.cep||''); set('v_cel',c.cel||c.fone||'');
+  set('v_email',String(c.email||'').toUpperCase()==='NAOINFORMADO@HOTMAIL.COM'?'':(c.email||'').toLowerCase());
+  set('ve_placa',up(v.placa)); set('ve_chassi',up(v.chassi)); set('ve_modelo',up(v.modelo));
+  set('ve_ano',[v.ano_fab,v.ano_mod].filter(Boolean).join('/')||v.ano||'');
+  window.ATPV_OS_VINC=x.os; atpvVincBanner();
+  if(typeof atualizarContadores==='function') atualizarContadores();
+  if(typeof gerarPreview==='function') gerarPreview();
+  if(typeof ftab==='function') ftab('comprador');
+  showAlert('Vendedor e veículo vieram da OS '+x.os+'. Agora preencha o comprador.','ok');
+}
 function limparTudo(){
+  window.ATPV_OS_VINC=null; atpvVincBanner();
   ATEND_ATUAL=null; window.ATEND_CHAVE=null; lcConfQuadro(null);
   CAMPOS_TODOS.forEach(function(k){var el=document.getElementById(k);if(el){el.value='';el.classList.remove('ia');}});
   voltarParaProprietario();

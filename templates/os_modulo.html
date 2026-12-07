@@ -2362,10 +2362,17 @@ function osAbaReq(){
   var d=OS.atual, falta=osReqFalta(d,false), faltaV=osReqFalta(d,true).filter(function(x){ return falta.indexOf(x)<0; });
   var h='<div class="os-box"><h4>Requerimentos, declarações e procuração — saem preenchidos com os dados desta OS</h4>'+
     (falta.length||faltaV.length?'<div class="alert" style="display:block;margin:0 0 12px;background:rgba(255,165,2,.1);border:1px solid rgba(255,165,2,.4);color:var(--warn)">⚠ Falta no cadastro: <b>'+falta.concat(faltaV).join(', ')+'</b>. O DETRAN recusa requerimento incompleto — <a href="#" onclick="OS.aba=\'cadastro\';osRender();return false" style="color:var(--acc2)">completar no Cadastro →</a></div>':'')+
-    '<div class="rq-grid">'+OS_REQS.map(function(m){
+    '<div class="rq-grid">'+(OS.atual.os.atendimento_id?'':'<button type="button" class="rq-card" style="border-left-color:var(--acc)" onclick="osReqAtpv()"><b>Procuração ATPV-e</b><span>Abre o ATPV-e já preenchido com o cliente e o veículo desta OS — ao salvar fica ligado nesta OS (não abre OS nova)</span></button>')+
+    OS_REQS.map(function(m){
       return '<button type="button" class="rq-card" onclick="osReqAbrir(\''+m.id+'\')"><b>'+osEsc(m.nome)+'</b><span>'+osEsc(m.sub)+'</span></button>'; }).join('')+'</div>'+
     '<p class="os-small" style="margin-top:10px">Todos saem com o carimbo do despachante e a sua assinatura (a mesma da procuração ATPV, em Configurações). Em cada documento tem <b>✍ Enviar para assinatura (link)</b>: o cliente assina pelo celular (ZapSign), igual à procuração do ATPV.</p></div><div id="os-req-assin"></div>';
   osE('os-aba-corpo').innerHTML=h; osReqAssinLista();
+}
+// Procuração ATPV-e a partir desta OS: leva cliente (vendedor) e veículo para a tela do ATPV-e
+function osReqAtpv(){
+  var d=OS.atual, c=d.cliente||{}, v=d.veiculo||{};
+  if(typeof atpvDaOS!=='function'){ osErr('Tela do ATPV-e não carregada. Atualize a página.'); return; }
+  atpvDaOS({os:d.os.numero, cliente:c, veiculo:v});
 }
 function osReqFalta(d,vei){
   var c=d.cliente||{}, v=d.veiculo||{}, f=[];

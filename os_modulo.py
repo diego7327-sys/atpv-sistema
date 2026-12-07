@@ -3705,6 +3705,16 @@ def registrar(app, db, login_required):
         ja = cur.fetchone()
         if ja:
             return ja['numero']
+        vinc = _so_dig(str(data.get('os_vincular') or ''))
+        if vinc:
+            # procuração aberta a partir de uma OS (aba Requerimentos): liga nela, sem OS nova e sem item novo
+            cur.execute("SELECT id, numero FROM ordens_servico WHERE numero = %s AND excluida_em IS NULL AND atendimento_id IS NULL LIMIT 1", (int(vinc),))
+            o = cur.fetchone()
+            if o:
+                cur.execute("UPDATE ordens_servico SET atendimento_id = %s WHERE id = %s", (aid, o['id']))
+                _ocorrencia(cur, o['id'], 'outras', 'Procuração ATPV-e feita a partir desta OS (atendimento nº %s)' % aid)
+                _sync_atpv(cur, o['id'])
+                return o['numero']
         g = lambda k: (snap.get(k) or '').strip()
         prop = _cli_achar_criar(cur, g('v_nome'), g('v_cpf'), g('v_cel'),
                                 extra={"email": g('v_email'), "end": g('v_end'), "bairro": g('v_bairro'), "cidade": g('v_cidade'), "cep": g('v_cep')})
