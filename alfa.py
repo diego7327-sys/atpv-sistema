@@ -1031,7 +1031,7 @@ def registrar(app, db, login_required):
         chave = os.environ.get("ANTHROPIC_API_KEY", "").strip()
         r = requests.post(API_URL, timeout=90, headers={
             "x-api-key": chave, "anthropic-version": "2023-06-01", "content-type": "application/json"},
-            json={"model": modelo, "max_tokens": 1500, "system": _sistema(), "tools": FERRAMENTAS, "messages": mensagens})
+            json={"model": modelo, "max_tokens": 4000, "system": _sistema(), "tools": FERRAMENTAS, "messages": mensagens})
         return r
 
     @app.route("/api/alfa/status", methods=["GET"])
@@ -1089,6 +1089,7 @@ def registrar(app, db, login_required):
 
         modelo, t_in, t_out, usadas, erro = MODELO, 0, 0, [], ''
         resposta = ''
+        cutucou = False
         try:
             for _ in range(MAX_VOLTAS + 1):
                 r = _chamar(msgs, modelo)
@@ -1115,7 +1116,16 @@ def registrar(app, db, login_required):
                 u = d.get("usage") or {}
                 t_in += int(u.get("input_tokens") or 0); t_out += int(u.get("output_tokens") or 0)
                 blocos = d.get("content") or []
-                if d.get("stop_reason") == "tool_use":
+                parada = d.get("stop_reason")
+                tem_texto = any(b.get("type") == "text" and (b.get("text") or "").strip() for b in blocos)
+                if parada == "max_tokens" and not tem_texto and not cutucou:
+                    # resposta cortada no meio (ex.: preparar_os com muitos campos) → pede de novo, mais enxuto
+                    cutucou = True
+                    erro = "max_tokens"
+                    msgs.append({"role": "assistant", "content": "(resposta cortada)"})
+                    msgs.append({"role": "user", "content": "Sua resposta anterior foi cortada por ficar longa demais. Refaça o pedido de forma mais enxuta (só os campos necessários) e responda em texto curto."})
+                    continue
+                if parada == "tool_use":
                     msgs.append({"role": "assistant", "content": blocos})
                     res = []
                     for b in blocos:
@@ -1127,6 +1137,13 @@ def registrar(app, db, login_required):
                     msgs.append({"role": "user", "content": res})
                     continue
                 resposta = "".join(b.get("text", "") for b in blocos if b.get("type") == "text").strip()
+                if not resposta and not cutucou:
+                    # a IA terminou sem escrever nada → pede a resposta em texto uma vez
+                    cutucou = True
+                    erro = "resposta vazia (%s)" % parada
+                    msgs.append({"role": "assistant", "content": "(sem resposta)"})
+                    msgs.append({"role": "user", "content": "Você não respondeu. Faça o que foi pedido na mensagem anterior (use as ferramentas se precisar) e responda em texto curto."})
+                    continue
                 break
             else:
                 resposta = "A pergunta ficou grande demais. Tente ser mais específico (ex.: o número da OS ou a placa)."
@@ -1137,8 +1154,11 @@ def registrar(app, db, login_required):
             cur.execute("""INSERT INTO alfa_uso (user_id, user_nome, modelo, tokens_in, tokens_out, ferramentas, erro)
                            VALUES (%s,%s,%s,%s,%s,%s,%s)""",
                         (uid, session.get('user_nome') or '', modelo, t_in, t_out, ",".join(usadas), erro))
-        return jsonify({"resposta": resposta or "Não encontrei nada para responder.", "ferramentas": usadas,
-                        "propostas": PROPOSTAS_TURNO.lista()})
+        props = PROPOSTAS_TURNO.lista()
+        if not resposta:
+            resposta = ("Pronto para conferir — confira o cartão abaixo e clique em Confirmar." if props
+                        else "Não consegui montar a resposta. Repita o pedido numa frase só (ex.: 'abre OS ANTT inclusão, mesmo nome, R$ 350').")
+        return jsonify({"resposta": resposta, "ferramentas": usadas, "propostas": props})
 
     @app.route("/api/alfa/proposta/<pid>", methods=["POST"])
     @login_required
