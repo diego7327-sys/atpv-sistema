@@ -268,6 +268,35 @@ def registrar(app, db, login_required):
         except Exception as e:
             _atualiza(id_, status="erro", erro=str(e)[:400])
 
+    @app.route("/api/datacube/teste-cnh-go", methods=["GET"])
+    @login_required
+    def dc_teste_cnh_go():
+        """Só o admin: consulta de teste da Pontuação CNH Goiás na DataCube (avaliação do fornecedor)."""
+        import urllib.parse
+        if session.get("perfil") != "admin":
+            return jsonify(ok=False, erro="só admin"), 403
+        token = os.environ.get("CONSULTASVEICULOS_TOKEN", "").strip()
+        cnh = _so_dig(request.args.get("cnh"))
+        if not token:
+            return jsonify(ok=False, erro="CONSULTASVEICULOS_TOKEN não configurado no Render")
+        if len(cnh) < 9:
+            return jsonify(ok=False, erro="informe ?cnh=")
+        req = urllib.request.Request(DATACUBE_URL + "/cnh/go-completa",
+                                     data=urllib.parse.urlencode({"auth_token": token, "cnh": cnh}).encode(), method="POST",
+                                     headers={"Content-Type": "application/x-www-form-urlencoded", "Accept": "application/json"})
+        try:
+            with urllib.request.urlopen(req, timeout=240) as r:
+                st, txt = r.status, r.read().decode("utf-8", "ignore")
+        except urllib.error.HTTPError as e:
+            st, txt = e.code, e.read().decode("utf-8", "ignore")
+        except Exception as e:
+            return jsonify(ok=False, erro=f"DataCube não respondeu: {str(e)[:200]}")
+        try:
+            j = json.loads(txt or "{}")
+        except Exception:
+            j = {"bruto": txt[:2000]}
+        return jsonify(ok=True, http=st, resposta=j)
+
     @app.route("/api/emissao/estados", methods=["GET"])
     @login_required
     def emissao_estados():
