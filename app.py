@@ -3225,6 +3225,14 @@ try:
 except Exception as _e_link:
     print("Link do cliente não carregou: %s" % _e_link)
 
+# ── PAINEL DO WHATSAPP (só o Diego): avisos do robô claude-whatsapp-diego ──
+try:
+    from whatsapp_painel import registrar as _registrar_wa
+    if DATABASE_URL:
+        _registrar_wa(app, db, login_required)
+except Exception as _e_wa:
+    print("Painel do WhatsApp não carregou: %s" % _e_wa)
+
 # ── CONSULTAS: laudo de leilão pela placa (APIBrasil + API Full) ──
 try:
     from laudo_leilao import registrar as _registrar_laudo
