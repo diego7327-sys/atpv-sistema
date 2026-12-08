@@ -7,7 +7,8 @@ O robô do WhatsApp (claude-whatsapp-diego) avisa em que pé está a conversa de
      "assunto","ultima_mensagem","resposta_ia","quando": epoch}
 Um registro por telefone (sempre o último aviso). A aba mostra 3 colunas:
     🔥 esperando · 📄 documentos · 💤 orçamento parado há mais de 24h
-"atendido"/"resolvido" (ou o botão ✔ Resolvido) tira da lista; sem aviso novo por 3 dias, some sozinho.
+"atendido"/"resolvido" (ou o botão ✔ Resolvido) tira da lista. Esperando e Documentos só saem assim;
+só o orçamento parado some sozinho depois de 3 dias sem mensagem nova do cliente.
 """
 import hmac
 import os
@@ -96,7 +97,7 @@ def registrar(app, db, login_required):
                          FROM whatsapp_conversas
                         WHERE fechado_em IS NULL
                           AND categoria IN ('esperando','documentos','orcamento')
-                          AND COALESCE(quando, recebido) > NOW() - INTERVAL '%s days'
+                          AND (categoria <> 'orcamento' OR COALESCE(quando, recebido) > NOW() - INTERVAL '%s days')
                         ORDER BY COALESCE(quando, recebido) ASC""" % DIAS_SOME)
         out = {"esperando": [], "documentos": [], "orcamento": []}
         for r in cur.fetchall():
