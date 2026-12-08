@@ -1,6 +1,6 @@
 # SISTEMA ATPV E AJUSTES — Documento do projeto
 
-Atualizado em 30/11/2026. Este arquivo guarda tudo que foi decidido e feito para não se perder entre conversas.
+Atualizado em 07/12/2026. Este arquivo guarda tudo que foi decidido e feito para não se perder entre conversas.
 
 ## 1. O que é
 
@@ -11,14 +11,16 @@ Sistema web do escritório **Diego Despachante / Caetano Despachante Ltda** (An�
 
 ## 2. Regras de trabalho (não quebrar)
 
-1. **Tudo novo é feito só no ramo `teste-os-bitdesp`.** Nunca mexer no `main` nem na produção sem o Diego mandar subir.
+1. **Tudo novo é feito só no ramo `teste-os-bitdesp`** e testado (Postgres local + Playwright, com prints para o Diego). Só sobe para o `main`/produção depois do **"pode subir"** do Diego para aquela mudança.
 2. O site de produção só é olhado (leitura), nunca alterado direto.
 3. Prévia para o Diego testar: artifact "Prévia — Ordens de Serviço" (dados de exemplo em memória; recarregar a página apaga os testes).
 4. Um passo de cada vez, com validação do Diego entre os passos. Respostas em português, curtas e diretas.
 5. Nunca colocar o telefone antigo **(62) 3321-0040** em nenhum material. Celular principal (62) 99110-1506; escritório (62) 99267-3252.
 6. Cliente nunca vê custo/margem. Lucro só o Diego ou quem ele autorizar. Funcionário só **informa** recebimento; **baixa** só quem tem permissão.
-7. Não gravar senhas, tokens ou chaves em arquivos do projeto nem em commits.
+7. Não gravar senhas, tokens ou chaves em arquivos do projeto nem em commits, nem mostrar no chat. Chaves ficam só nas variáveis do Render.
 8. Commits terminam com `Co-Authored-By: Claude ...` e o link da sessão.
+9. **"NÃO PODE PERDER NADA DO QUE JÁ ESTÁ SALVO"**: migrações só aditivas (`ADD COLUMN IF NOT EXISTS`), nada é apagado de verdade.
+10. Lojas/concessionárias (perfil empresa): só ATPV, sem valores, salvam antes de imprimir, nunca excluem. Relatórios e extratos só admin.
 
 ## 3. Numeração e integração (decisões do Diego)
 
@@ -71,10 +73,45 @@ Sistema web do escritório **Diego Despachante / Caetano Despachante Ltda** (An�
 - Qualificação do OUTORGADO da procuração fica em **Configurações → Procuração de recursos** (`rec_outorgado`, `rec_outorgado_end`; `**negrito**`).
 - **Pesquisa automática**: marcar no processo + frequência (dia útil/semana/15 dias/mês) + próxima data. Para o robô: `GET /api/agenda/pesquisa/fila` (o que pesquisar hoje) e `POST /api/agenda/<id>/pesquisa {resultado}` (grava o resultado e agenda a próxima). O robô ainda não foi instalado.
 
+## 4b. Atualizações de 01 a 07/12/2026 (todas já em produção)
+
+**Ordens de Serviço / orçamentos**
+- Orçamento: placa puxa só o veículo; não troca o dono da placa; **não conta como OS** (fora de "OS abertas hoje" e das somas); **Extrato de orçamentos** (viraram / não viraram, conversão, impressão, abrir e voltar) com **busca por placa, nome, CPF/CNPJ ou nº em qualquer data**.
+- Orçamento sai **sem PIX** na imagem/mensagem (checkbox "Incluir PIX" desmarcado; OS continua com PIX).
+- "Quem pediu/contato" fica só na OS (não vem da placa nem grava no veículo).
+- Documentos do cliente: **uso contínuo** (CNH, contrato social, endereço) x **só desta OS**.
+- Botão **📋 Copiar imagem** na aba Ordem de Serviço (copia a OS como imagem para colar no WhatsApp).
+- CNPJ puxa razão social e endereço da Receita (BrasilAPI) — aba Cadastro completa sozinha quando o CNPJ está sem endereço (falta clicar Salvar).
+- Aba Requerimentos: cartão **Procuração ATPV-e** — abre o ATPV-e com vendedor (cliente da OS) e veículo preenchidos; ao salvar liga na **mesma OS** (`os_vincular`), sem OS nova nem item novo. RG não é mais obrigatório no aviso "Falta no cadastro".
+- Tabela de serviços (produção): ANTT INCLUSÃO R$ 320, ANTT 1º CADASTRO (sem valor), TRANSFERÊNCIA NOME R$ 335 (taxa 332), TRANSFERÊNCIA DE MUNICÍPIO R$ 75 (taxa DETRAN).
+- Relatórios: filtro Parceiro, abrir OS e voltar, ficha do parceiro.
+
+**ATPV-e**
+- **Toda OS de ATPV nasce Em andamento** (cortesia mantém motivo CORTESIA). Salvar histórico com um clique (botão "Salvando…"); histórico com 🔄 Atualizar + automático a cada 5 min.
+- **Link para o cliente preencher a procuração** (`link_cliente.py`, `templates/preencher.html`, rotas `/preencher/<token>`): o escritório só gera o link (48h); o cliente digita a placa (até 3 consultas), CPF/CNPJ primeiro com 🔍 Buscar (até 4 consultas), envia; vira "preenchido pelo cliente – aguardando conferência"; a conferência cria a OS e registra quem corrigiu o quê. Depois de enviar, o cliente já assina (ZapSign) com aviso "se não for o vendedor, não assine — encaminhe pelo WhatsApp" e passo a passo com ADICIONAR SELFIE.
+- Assinatura sem e-mail não trava (`blank_email`) — vale para ATPV e requerimentos; na tela aparece "sem e-mail — não precisa".
+- Aba Assinaturas abre no dia, com seta e período; hora de Brasília.
+
+**Integração com a IA do WhatsApp (claude-whatsapp-diego)**
+- `POST /api/integracao/link-cliente` com cabeçalho `X-Api-Key` = variável **`ATPV_LINK_API_KEY`** (no Render, grupo de ambiente **integracao-atpv-whatsapp**, ligado aos dois serviços; valor nunca no chat). Respostas: 401 chave inválida, 400 placa inválida, 404 placa não encontrada, 422 veículo de outro estado, 503 integração desligada; sucesso traz `link`, `placa`, `modelo`, `ano`, `expira`.
+
+**Alfa (assistente do sistema)**
+- Entende OS = O.S. = ordem de serviço = "cadastre este serviço"; ANTT INCLUSÃO x 1º CADASTRO (pergunta se só disserem ANTT).
+- Lê anexos (CRLV-e, ATPV-e, CNH, comprovante) e cria OS completa; cliente CNPJ novo vem com endereço da Receita.
+- Resposta vazia/cortada: pede de novo 1 vez (max_tokens 4000); se refizer a OS na mesma resposta, mostra só o último cartão.
+- Anotação em OS ligada a processo de Recursos vai para a **observação do processo** (AITs como texto, sem mexer no campo AIT).
+- Print com Ctrl+V cola em qualquer lugar do painel do Alfa.
+
+**Outros módulos (de outras conversas, já no ar)**
+- Consultas (laudo de leilão, Compra Segura, Premium, Consulta CPF, histórico, saldo das APIs), emissão de documentos/CRLV-e por estado, Comunicado de venda (Carven), tela /crlv para lojas, Boletos (DUA pelo robô do SNA), Certificados digitais (vencimento e senha criptografada), vendedores das lojas, atendimento avulso.
+
+**Em avaliação:** Asaas (conta PJ; atividade de despachante aceita) para Pix por OS com baixa automática via webhook — integração só depois da conta aprovada e da chave sandbox no Render.
+
 ## 5. Produção
 
 - **30/11/2026: subiu para a produção** (main = 9c45183). Antes: ensaio com cópia do banco (nenhum dado antigo mudou) e cópia de segurança no Neon (projeto atpv-sistema → branch `backup-antes-subida-2026-11-30`, sem apagar automático). Conferido no ar: histórico do ATPV (1186) e agenda (83) preservados, clientes antigos sincronizados nas OS, R2 conectado.
 - 30/11/2026 (tarde): etapa 3 no ar (main = f29956e). Produção = ramo `teste-os-bitdesp` igual ao `main`.
+- 07/12/2026: tudo da seção 4b no ar. Subidas: `git rebase origin/main` + `git push HEAD:main`, esperar ~3 min e conferir no site.
 - Como subir: trabalhar no `teste-os-bitdesp`, testar, pedir o ok do Diego e fazer fast-forward do `main` (o Render publica sozinho em ~1 min).
 - Banco: Neon (conta GitHub do Diego), projeto `atpv-sistema`, branch `production`.
 - Voltar atrás, se precisar: Render → Deploys → Rollback no deploy anterior (o banco novo continua compatível, só tem tabelas/colunas a mais).
@@ -86,10 +123,14 @@ Sistema web do escritório **Diego Despachante / Caetano Despachante Ltda** (An�
 3. ~~Preencher Configurações → Procuração de recursos (OUTORGADO) na produção~~ (feito 30/11). Próximas subidas: conferir `openpyxl` e `boto3` no `requirements.txt`, cópia de segurança no Neon antes, migrações rodam sozinhas (tabela `migracoes`).
 4. Testar o importador de extrato com arquivos reais do banco e das maquininhas.
 5. Instalar o robô da pesquisa automática (consome a fila de pesquisa).
+6. Asaas: quando a conta for aprovada, integrar Pix por OS (cobrança com nº da OS + webhook que lança o recebimento).
+7. Servidor do WhatsApp (claude-whatsapp-diego): conferir que lê `ATPV_LINK_API_KEY` e manda no `X-Api-Key`.
+8. Valor do ANTT 1º CADASTRO na tabela de serviços (Diego vai passar).
 
 ## 7. Observações técnicas
 
 - Migrações controladas pela tabela `migracoes` (ex.: `os_fiscal_v3`, `os_fiscal_v4`, `os_func_v1`, `os_num_40000`).
-- Ganchos entre módulos em `app.config`: `OS_DE_ATPV`, `OS_ATPV_VALOR`, `OS_ATPV_APAGADO`, `OS_DE_AGENDA`.
+- Ganchos entre módulos em `app.config`: `OS_DE_ATPV` (aceita `os_vincular`), `OS_ATPV_VALOR`, `OS_ATPV_APAGADO`, `OS_DE_AGENDA`, `OS_ATPV_ATUALIZA`, `AUTO_PLACA`, `AUTO_CPF`, `ASSIN_CRIAR`.
+- Tabelas novas: `atpv_links` (link do cliente), `atpv_correcoes`; `atendimentos` ganhou `origem`, `conferencia`; `cliente_documentos.so_os`.
 - Tabela `agenda` ganhou `os_id`, `placa`, `cliente_cpf`.
 - Existe no repositório um arquivo `templates/index .html` (com espaço no nome) que não é usado — avaliar remoção junto com a subida.
