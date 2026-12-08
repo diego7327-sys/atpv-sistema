@@ -3021,7 +3021,7 @@ function waCarregar(){
             (c.assunto?'<div class="wa-ass">'+waEsc(c.assunto)+'</div>':'')+
             (c.ultima_mensagem?'<div class="wa-msg">“'+waEsc(c.ultima_mensagem)+'”</div>':'')+
             '<div class="wa-tel">'+waEsc(tel)+'</div>'+
-            '<div class="wa-bts"><a class="wa-abrir" href="https://wa.me/'+tel+'" target="_blank" rel="noopener">Abrir WhatsApp</a>'+
+            '<div class="wa-bts"><a class="wa-abrir" href="https://wa.me/'+tel+'" target="_blank" rel="noopener" onclick="return waAbrir(\''+tel+'\')">Abrir WhatsApp</a>'+
             '<button class="btn-sec" onclick="waResolvido(\''+tel+'\',this)">✔ Resolvido</button></div></div>';
         }).join(''):'<div class="wa-vazio">Ninguém aqui 👍</div>')+'</div>';
     };
@@ -3029,6 +3029,14 @@ function waCarregar(){
     var a=document.getElementById('wa-atualizado'); if(a) a.textContent='atualizado '+new Date().toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})+' · atualiza sozinho a cada 1 min';
     waResumo();
   }).catch(function(){});
+}
+// No computador abre a conversa no WhatsApp Web sempre na MESMA aba (a do sistema); no celular usa o wa.me (abre o app)
+function waAbrir(tel){
+  var cel=/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+  if(cel) return true;
+  var w=window.open('https://web.whatsapp.com/send?phone='+tel,'whatsapp_web');
+  if(w){ try{ w.focus(); }catch(e){} return false; }
+  return true;
 }
 function waResolvido(tel,btn){
   if(btn){ btn.disabled=true; btn.textContent='⏳'; }
