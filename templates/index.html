@@ -286,6 +286,7 @@ tr:hover td{background:var(--surf2)}
 .ag-day.atr .c{background:var(--red);color:#fff}
 .ag-tabs button.atr{background:rgba(255,71,87,.12);color:var(--red);border-color:rgba(255,71,87,.5)}
 .ag-tabs button.atr.on{background:var(--red);color:#fff;border-color:var(--red)}
+.ag-tese{display:inline-block;margin-top:3px;background:rgba(240,180,41,.15);color:#f0b429;border:1px solid rgba(240,180,41,.5);border-radius:6px;padding:1px 6px;font-size:11px;font-weight:700}
 .ag-faixa{display:none;background:var(--red);color:#fff;padding:9px 24px;font-size:13px;font-weight:600;align-items:center;gap:12px;flex-wrap:wrap}
 .wa-colunas{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
 @media(max-width:900px){.wa-colunas{grid-template-columns:1fr}}
@@ -990,9 +991,14 @@ body.loja #ag-faixa,body.loja #doe-faixa,body.loja #cert-faixa,body.loja #cofre-
             <select id="ag_tipo">
               <option>Defesa prévia – suspensão CNH</option><option>Defesa suspensão CNH – JARI</option><option>Defesa suspensão CNH – CETRAN</option><option>Processo judicial – suspensão CNH</option><option>Processo judicial</option>
               <option>Multa – defesa prévia</option><option>Multa – JARI</option><option>Multa – CETRAN</option>
-              <option>Cassação</option><option>Aguardando Diário Oficial</option><option>Transferência</option><option>Outro</option>
+              <option>Cassação</option><option>Aguardando Diário Oficial</option><option>Aguardando elaboração do processo</option><option>Transferência</option><option>Outro</option>
             </select></div>
         </div>
+        <div class="fg"><label>🧩 Modelo de defesa / tese <span style="font-weight:400;text-transform:none;color:var(--mut)">(aparece na lista — ex.: decadência, aguardando cópia do processo)</span></label>
+          <input id="ag_tese" list="ag-teses" maxlength="200" placeholder="Ex.: Decadência · Prescrição · Aguardando cópia do processo" style="border-color:#f0b429;font-weight:600">
+          <datalist id="ag-teses"><option>Aguardando elaboração</option><option>Aguardando cópia do processo</option><option>Aguardando documentos do cliente</option>
+            <option>Decadência</option><option>Prescrição</option><option>Falta de notificação</option><option>Dupla notificação (Súmula 312)</option>
+            <option>Aferição INMETRO / radar</option><option>Sinalização (art. 90)</option><option>Bafômetro / recusa</option><option>Transferência de pontos (indicação de condutor)</option></datalist></div>
         <div class="g2">
           <div class="fg"><label>Nº do processo (instauração)</label><input id="ag_proc" placeholder="262500000206395"></div>
           <div class="fg"><label>Nº do protocolo</label><input id="ag_protoc" placeholder="Ex.: 242500000345896" oninput="agSyncProt('top')"></div>
@@ -1055,7 +1061,7 @@ body.loja #ag-faixa,body.loja #doe-faixa,body.loja #cert-faixa,body.loja #cofre-
           </div></div>
         <div class="fg"><label>Data do lembrete</label><input id="ag_data" type="date" onchange="agValidar(this.value,true)"></div>
         <div id="ag-aviso"></div>
-        <div class="fg"><label>Observação</label><textarea id="ag_obs" class="ag-ta" rows="7" style="min-height:160px;resize:vertical" placeholder="Anote aqui tudo o que precisar sobre o processo: teses, documentos pendentes, combinados com o cliente, andamento..."></textarea></div>
+        <div class="fg"><label>Observação</label><textarea id="ag_obs" class="ag-ta" rows="18" style="min-height:420px;resize:vertical" placeholder="Anote aqui tudo o que precisar sobre o processo: teses, documentos pendentes, combinados com o cliente, andamento..."></textarea></div>
         <div class="fg"><label>Quem avisar nesse dia</label>
           <select id="ag_quem"><option value="cli">Cliente</option><option value="resp">Responsável (despachante parceiro)</option><option value="ambos">Os dois</option><option value="nin">Ninguém — só conferir</option></select></div>
         </div>
@@ -3815,7 +3821,7 @@ function agNovo(manterCliente){
 }
 function agLimparForm(){
   var tt=agG('ag-titulo'); if(tt) tt.textContent='⚖️ Novo processo (recurso de multa / suspensão de CNH)';
-  ['ag_id','ag_os','ag_cli','ag_tel','ag_proc','ag_protoc','ag_resp','ag_fresp','ag_obs','ag_data','ag_cpf','ag_placa','ag_valor','ag_entrada','ag_vinc','ag_dprot','ag_dvenc','ag_orgao','ag_ait_novo','ag_pesq_prox'].concat(AGP_CAMPOS.map(function(k){ return 'agp_'+k; })).forEach(function(i){ agG(i).value=''; });
+  ['ag_id','ag_tese','ag_os','ag_cli','ag_tel','ag_proc','ag_protoc','ag_resp','ag_fresp','ag_obs','ag_data','ag_cpf','ag_placa','ag_valor','ag_entrada','ag_vinc','ag_dprot','ag_dvenc','ag_orgao','ag_ait_novo','ag_pesq_prox'].concat(AGP_CAMPOS.map(function(k){ return 'agp_'+k; })).forEach(function(i){ agG(i).value=''; });
   AG.aits=[]; agAitDesenha(); AG.fases=[]; agFaseDesenha(); AG.assin={}; agAssinBox(); agG('ag_pesq').checked=false; agG('ag_pesq_freq').value='semanal'; agG('ag-pesq-res').innerHTML=''; agPesqUI();
   agOsBox(null);
   agG('ag_quem').value='cli'; agG('ag-imp').innerHTML=''; agG('ag-aviso').innerHTML=''; agpDobra(false);
@@ -3882,6 +3888,7 @@ function agpQtd(){}
 function agSalvoBox(html){ var b=agG('ag-salvo'); if(!b) return; b.innerHTML = html ? '<div class="ag-salvo"><span class="x" title="Fechar" onclick="agSalvoBox(\'\')">✕</span>'+html+'</div>' : ''; }
 function agExtraDados(d){
   d.data_protocolo=agG('ag_dprot').value; d.data_vencimento=agG('ag_dvenc').value; d.orgao=agG('ag_orgao').value;
+  d.tese=agG('ag_tese').value;
   AGP_CAMPOS.forEach(function(k){ d['cli_'+k]=agG('agp_'+k).value; });
   d.aits=(AG.aits||[]).slice();
   agFaseAdd(true); d.fases=(AG.fases||[]).slice();
@@ -4139,7 +4146,7 @@ document.addEventListener('click',function(e){ if(!e.target.closest('#ac-ag_resp
 document.addEventListener('click',function(e){ if(!e.target.closest('#ac-ag_cli,#ac-ag_cpf,#ag_cli,#ag_cpf')){ ['ac-ag_cli','ac-ag_cpf'].forEach(function(i){ var d=document.getElementById(i); if(d) d.classList.remove('open'); }); } });
 function agEditar(id, depoisDeSalvar){
   var r=AG.itens[id]; if(!r) return;
-  agG('ag_id').value=r.id; agG('ag_os').value=r.os; agG('ag_tipo').value=r.tipo; agG('ag_cli').value=r.cliente_nome;
+  agG('ag_id').value=r.id; agG('ag_tese').value=r.tese||''; agG('ag_os').value=r.os; agG('ag_tipo').value=r.tipo; agG('ag_cli').value=r.cliente_nome;
   agG('ag_tel').value=r.cliente_tel; agG('ag_proc').value=r.processo; agG('ag_protoc').value=r.protocolo||''; agG('ag_resp').value=r.resp_nome; agG('ag_fresp').value=r.resp_tel;
   agG('ag_quem').value=r.quem; agG('ag_acao').value=r.acao; agG('ag_obs').value=r.obs; agG('ag_data').value=r.data;
   agG('ag_cpf').value=r.cliente_cpf||''; agG('ag_placa').value=r.placa||''; agG('ag_valor').value=''; agG('ag_entrada').value=''; agG('ag_vinc').value='';
@@ -4224,7 +4231,7 @@ function agFinBuscar(){
           '<td>'+(r.os_numero?'<button class="ag-bt" style="color:var(--acc);border-color:rgba(0,212,170,.45);font-weight:700" onclick="agAbrirOS('+r.os_numero+')">OS '+r.os_numero+'</button>':'')+
             (r.os?'<br><span class="ag-small">BitDesp '+agEsc(r.os)+'</span>':(r.os_numero?'':'—'))+'</td>'+
           '<td>'+agEsc(r.cliente_nome)+(r.resp_nome?'<br><span class="ag-small">via '+agEsc(r.resp_nome)+'</span>':'')+'</td>'+
-          '<td><span class="ag-tag">'+agEsc(r.tipo)+'</span><br><span style="font-family:var(--mono);font-size:12px">'+agEsc(r.processo||'—')+'</span>'+
+          '<td><span class="ag-tag">'+agEsc(r.tipo)+'</span>'+(r.tese?' <span class="ag-tese">🧩 '+agEsc(r.tese)+'</span>':'')+'<br><span style="font-family:var(--mono);font-size:12px">'+agEsc(r.processo||'—')+'</span>'+
             (r.protocolo?'<br><span class="ag-small">Prot.</span> <span style="font-family:var(--mono);font-size:12px">'+agEsc(r.protocolo)+'</span>':'')+'</td>'+
           '<td><b style="color:'+cor(r.resultado)+'">'+agEsc(r.resultado||'—')+'</b>'+(r.obs?'<br><span class="ag-small">'+agEsc(r.obs.split('\n').slice(-1)[0].slice(0,90))+'</span>':'')+'</td>'+
           '<td><button class="ag-bt" onclick="agReabrir('+r.id+')">↺ Reabrir</button><button class="ag-bt" onclick="agEditar('+r.id+')">Ver / Editar</button></td></tr>';
@@ -4301,7 +4308,7 @@ function agLinhas(l, comData){
             '<br><button class="ag-bt" title="Registrar pagamento" onclick="agAbrirOS('+r.os_numero+',true)">💰 Receber</button>':'')+
           (r.os?'<br><span class="ag-small">BitDesp '+agEsc(r.os)+'</span>':(r.os_numero?'':'—'))+'</td>'+
         '<td>'+agEsc(r.cliente_nome)+(r.resp_nome?'<br><span class="ag-small">via '+agEsc(r.resp_nome)+'</span>':'')+'</td>'+
-        '<td><span class="ag-tag">'+agEsc(r.tipo)+'</span><br><span class="ag-small">Proc.</span> <span style="font-family:var(--mono);font-size:12px">'+agEsc(r.processo||'—')+'</span>'+
+        '<td><span class="ag-tag">'+agEsc(r.tipo)+'</span>'+(r.tese?' <span class="ag-tese">🧩 '+agEsc(r.tese)+'</span>':'')+'<br><span class="ag-small">Proc.</span> <span style="font-family:var(--mono);font-size:12px">'+agEsc(r.processo||'—')+'</span>'+
           '<br><span class="ag-small">Prot.</span> '+(r.protocolo?'<span style="font-family:var(--mono);font-size:12px;color:var(--acc)">'+agEsc(r.protocolo)+'</span>':'<a href="#" style="color:var(--warn);font-size:11px" onclick="agProtocolo('+r.id+');return false">+ informar</a>')+
           (r.data_protocolo?' <span class="ag-small">em '+agBr(r.data_protocolo)+'</span>':'')+
           ((r.aits||[]).length?'<br><span class="ag-small">AIT</span> <span style="font-family:var(--mono);font-size:11px">'+agEsc(r.aits.join(', '))+'</span>':'')+

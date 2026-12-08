@@ -320,6 +320,7 @@ ALTER TABLE IF EXISTS agenda ADD COLUMN IF NOT EXISTS finalizado_por TEXT DEFAUL
 ALTER TABLE IF EXISTS agenda ADD COLUMN IF NOT EXISTS resultado TEXT DEFAULT '';
 ALTER TABLE IF EXISTS agenda ADD COLUMN IF NOT EXISTS finalizado_junto BIGINT;
 ALTER TABLE IF EXISTS agenda ADD COLUMN IF NOT EXISTS fases TEXT DEFAULT '[]';
+ALTER TABLE IF EXISTS agenda ADD COLUMN IF NOT EXISTS tese TEXT DEFAULT '';
 """
 
 def _ler_blob(cur, chave):
@@ -2427,7 +2428,7 @@ CAMPOS_AG = """id, os, tipo, cliente_nome, cliente_tel, processo, protocolo, res
                cli_cep, cli_end, cli_num, cli_compl, cli_bairro, cli_cidade, cli_email,
                pesq_auto, pesq_freq, pesq_proxima, pesq_ultima, pesq_resultado,
                assinatura_token, assinatura_url, assinatura_status,
-               finalizado, finalizado_em, finalizado_por, resultado, fases,
+               finalizado, finalizado_em, finalizado_por, resultado, fases, tese,
                (SELECT o.numero FROM ordens_servico o WHERE o.id = agenda.os_id AND o.excluida_em IS NULL) AS os_numero"""
 
 from zoneinfo import ZoneInfo as _ZI
@@ -2474,7 +2475,7 @@ def _ag_dados(d):
 
 AG_EXTRA_TXT = ("orgao", "cli_sexo", "cli_rg", "cli_rg_org", "cli_cnh", "cli_cnh_uf", "cli_cep", "cli_end",
                 "cli_num", "cli_compl", "cli_bairro", "cli_cidade", "cli_email",
-                "assinatura_token", "assinatura_url", "assinatura_status")
+                "assinatura_token", "assinatura_url", "assinatura_status", "tese")
 AG_EXTRA = AG_EXTRA_TXT + ("data_protocolo", "data_vencimento", "aits", "fases", "pesq_auto", "pesq_freq", "pesq_proxima")
 AG_FASES = ("Defesa prévia", "Recurso JARI", "Recurso CETRAN", "Ação judicial", "Defesa de autuação (multa)", "Indicação de condutor", "Outro")
 AG_FASE_RES = ("Aguardando", "Deferido", "Indeferido", "Deferido em parte", "Não conhecido", "Arquivado", "Prescrito")
