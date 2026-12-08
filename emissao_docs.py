@@ -12,13 +12,14 @@ Rotas:
   GET  /api/emissao                  -> lista (?dia=AAAA-MM-DD | ?mes=AAAA-MM | ?placa=...; sem filtro = hoje)
   GET  /emissao/<id>.pdf             -> o PDF emitido (fica guardado)
 
-Tokens só no Render: APIFULL_TOKEN e APIBRASIL_TOKEN.
+Tokens só no Render: APIFULL_TOKEN, APIBRASIL_TOKEN e CONSULTASVEICULOS_TOKEN (DataCube / consultasdeveiculos.com).
 """
 import base64
 import json
 import os
 import re
 import threading
+import urllib.error
 import urllib.request
 from datetime import timedelta
 
@@ -28,6 +29,25 @@ from laudo_leilao import _agora, _post_json, _s, _valor_brl, PLACA_RE, _so_admin
 
 APIFULL_URL = "https://api.apifull.com.br/api/"
 APIBRASIL_URL = "https://gateway.apibrasil.io/api/v2/consulta/veiculos/credits"
+DATACUBE_URL = "https://api.consultasdeveiculos.com"   # POST form-urlencoded, auth_token no corpo
+
+# DataCube (consultasdeveiculos.com) — endpoints de CRLV-e da collection Postman V2.10.2.119.
+# Só entra em ESTADOS quando o Diego aprovar o preço da conta dele (datacube_ativar abaixo).
+DATACUBE_CRLV = {
+    "AC": ("/veiculos/documentos-crlve-ac", []), "AL": ("/veiculos/documentos-crlve-al", []),
+    "AM": ("/veiculos/documentos-crlve-am", []), "AP": ("/veiculos/documentos-crlve-ap", ["documento", "renavam"]),
+    "BA": ("/veiculos/documentos-crlve-ba-v2", []), "CE": ("/veiculos/documentos-crlve-ce", []),
+    "DF": ("/veiculos/documentos-crlve-df", []), "ES": ("/veiculos/documentos-crlve-es", ["renavam", "documento"]),
+    "GO": ("/veiculos/documentos-crlve-go-v2", []), "MA": ("/veiculos/documentos-crlve-ma", ["documento", "renavam"]),
+    "MT": ("/veiculos/documentos-crlve-mt", ["documento", "renavam"]), "MG": ("/veiculos/documentos-crlve-mg-v2", ["documento"]),
+    "MS": ("/veiculos/documentos-crlve-ms", []), "PA": ("/veiculos/documentos-crlve-pa-v2", []),
+    "PB": ("/veiculos/documentos-crlve-pb", []), "PE": ("/veiculos/documentos-crlve-pe-v3", []),
+    "PR": ("/veiculos/documentos-crlve-pr-v2", ["renavam"]), "PI": ("/veiculos/documentos-crlve-pi", ["renavam"]),
+    "RN": ("/veiculos/documentos-crlve-rn-v2", []), "RJ": ("/veiculos/documentos-crlve-rj-v2", []),
+    "RR": ("/veiculos/documentos-crlve-rr", []), "RS": ("/veiculos/documentos-crlve-rs-v2", []),
+    "SC": ("/veiculos/documentos-crlve-sc-v2", []), "SE": ("/veiculos/documentos-crlve-se", []),
+    "SP": ("/veiculos/documentos-crlve-sp-v4", ["documento", "renavam"]), "TO": ("/veiculos/documentos-crlve-to", ["renavam", "documento"]),
+}
 
 # uf: (fornecedor, código, custo, campos extras exigidos)
 ESTADOS = {
@@ -106,9 +126,43 @@ def _pdf_de_texto(t):
     return None
 
 
+def _emitir_datacube(uf, placa, renavam, documento):
+    import urllib.parse
+    token = os.environ.get("CONSULTASVEICULOS_TOKEN", "").strip()
+    if not token:
+        raise RuntimeError("CONSULTASVEICULOS_TOKEN não configurado no Render")
+    rota, campos = DATACUBE_CRLV[uf]
+    corpo = {"auth_token": token, "placa": placa}
+    if "renavam" in campos:
+        corpo["renavam"] = renavam
+    if "documento" in campos:
+        corpo["documento"] = documento
+    req = urllib.request.Request(DATACUBE_URL + rota, data=urllib.parse.urlencode(corpo).encode(), method="POST",
+                                 headers={"Content-Type": "application/x-www-form-urlencoded", "Accept": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=240) as r:
+            j = json.loads(r.read().decode("utf-8") or "{}")
+    except urllib.error.HTTPError as e:
+        try:
+            j = json.loads(e.read().decode("utf-8") or "{}")
+        except Exception:
+            raise RuntimeError(f"A base respondeu HTTP {e.code}")
+    if not j.get("status"):
+        raise RuntimeError(_s(j.get("msg") or j.get("message") or "a base não emitiu")[:300])
+    res = j.get("result") if isinstance(j.get("result"), dict) else {}
+    pdf = _pdf_de_texto(res.get("pdf_base64"))
+    if not pdf:
+        raise RuntimeError("A base respondeu, mas não devolveu o PDF do CRLV-e.")
+    bruto = {k: v for k, v in j.items() if k != "result"}
+    bruto["ano_exercicio"] = res.get("ano_exercicio")
+    return pdf, bruto
+
+
 def emitir_crlv(uf, placa, renavam, documento):
     """Devolve (pdf_bytes, resposta_crua_sem_pdf). Levanta RuntimeError com a mensagem da base."""
     forn, cod, _, campos = ESTADOS[uf]
+    if forn == "datacube":
+        return _emitir_datacube(uf, placa, renavam, documento)
     if forn == "apifull":
         token = os.environ.get("APIFULL_TOKEN", "").strip()
         if not token:
