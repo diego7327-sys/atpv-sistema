@@ -2376,7 +2376,7 @@ function osReqAtpv(){
 }
 function osReqFalta(d,vei){
   var c=d.cliente||{}, v=d.veiculo||{}, f=[];
-  if(!vei){ [['nome','nome'],['cpf_cnpj','CPF/CNPJ'],['rg','RG'],['endereco','endereço'],['numero','número'],['bairro','bairro'],['cidade','município'],['cep','CEP']].forEach(function(k){ if(!(c[k[0]]||'').toString().trim()) f.push(k[1]); }); }
+  if(!vei){ [['nome','nome'],['cpf_cnpj','CPF/CNPJ'],['endereco','endereço'],['numero','número'],['bairro','bairro'],['cidade','município'],['cep','CEP']].forEach(function(k){ if(!(c[k[0]]||'').toString().trim()) f.push(k[1]); }); }
   else { [['placa','placa'],['modelo','marca/modelo'],['chassi','chassi']].forEach(function(k){ if(!(v[k[0]]||'').toString().trim()) f.push(k[1]+' do veículo'); }); }
   return f;
 }
