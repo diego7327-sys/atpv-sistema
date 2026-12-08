@@ -350,6 +350,8 @@ body.loja #ag-faixa,body.loja #doe-faixa,body.loja #cert-faixa,body.loja #cofre-
   <button class="modbtn" data-mod="agenda" onclick="modulo('agenda')">
     <span class="mod-ico">⚖️</span> Recursos de Multa e Suspensão de CNH
     <span id="badge-agenda" class="badge-alerta" style="display:none">0</span></button>
+  <button class="modbtn" data-mod="assinardoc" onclick="modulo('assinardoc')">
+    <span class="mod-ico">✍</span> Assinar documento pronto</button>
   <button class="modbtn" data-mod="relatorios" onclick="modulo('relatorios')">
     <span class="mod-ico">📊</span> Relatórios</button>
   <button class="modbtn" data-mod="config" onclick="modulo('config')">
@@ -852,6 +854,54 @@ body.loja #ag-faixa,body.loja #doe-faixa,body.loja #cert-faixa,body.loja #cofre-
             <th>Situação</th><th>Assinado em</th><th></th>
           </tr></thead>
           <tbody><tr><td colspan="6" style="text-align:center;color:var(--mut);padding:20px">Carregando...</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- ASSINAR DOCUMENTO PRONTO (PDF feito fora do sistema -> link ZapSign) -->
+  <div id="fc-assinardoc" class="ftc fields">
+    <div class="fb">
+      <div class="fb-title">✍ Assinar documento pronto — procuração, requerimento ou qualquer PDF</div>
+      <p style="font-size:13px;color:var(--mut);margin:0 0 14px;line-height:1.5">
+        Coloque o PDF já pronto, informe quem vai assinar e o celular (WhatsApp) e aperte <b style="color:var(--txt)">Gerar link</b>.
+        O link sai igual ao do ATPV, com o passo a passo para mandar ao cliente.</p>
+      <div class="fg"><label>Arquivo PDF ★</label>
+        <input type="file" id="ad-arq" accept="application/pdf,.pdf" onchange="adArquivo(this)"></div>
+      <div id="ad-arq-info" style="font-size:12px;color:var(--mut);margin:-4px 0 10px"></div>
+      <div class="g2">
+        <div class="fg"><label>Nome do documento</label>
+          <input id="ad-titulo" placeholder="Ex.: Procuração Luciene da Silva Sousa"></div>
+        <div class="fg"><label>Quem vai assinar ★</label>
+          <input id="ad-nome" placeholder="Nome completo de quem assina" oninput="adAvaliar()"></div>
+      </div>
+      <div class="g3">
+        <div class="fg"><label>Celular / WhatsApp ★ (obrigatório)</label>
+          <input id="ad-fone" placeholder="(62) 9xxxx-xxxx" inputmode="tel" oninput="adAvaliar()"></div>
+        <div class="fg"><label>CPF de quem assina</label>
+          <input id="ad-cpf" placeholder="000.000.000-00" inputmode="numeric" oninput="adAvaliar()"></div>
+        <div class="fg"><label>Como vai comprovar que é ele</label>
+          <select id="ad-nivel" onchange="adAvaliar()"></select></div>
+      </div>
+      <div id="ad-aviso" style="font-size:12px;line-height:1.5;margin:2px 0 12px;color:var(--mut)"></div>
+      <button class="btn-main" id="ad-btn" onclick="adEnviar()" style="width:auto">✍ Gerar link de assinatura</button>
+    </div>
+
+    <div class="fb" style="margin-top:16px">
+      <div class="fb-title" style="display:flex;align-items:center;gap:8px">📄 Documentos enviados por esta aba
+        <button type="button" class="btn-fin" style="margin-left:auto" onclick="adCarregar(true)">🔄 Atualizar status</button></div>
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:13px">
+        <span id="ad-per-txt" style="font-weight:700;color:var(--acc)">Mostrando: hoje</span>
+        De <input type="date" id="ad-de" style="width:auto;padding:6px 8px">
+        até <input type="date" id="ad-ate" style="width:auto;padding:6px 8px">
+        <button type="button" class="btn-fin" onclick="adCarregar()">🔍 Buscar</button>
+        <button type="button" class="btn-fin" onclick="adHoje()">Hoje</button>
+        <input id="ad-busca" placeholder="Nome, documento, celular ou CPF" oninput="clearTimeout(window._adT);window._adT=setTimeout(adCarregar,350)" style="flex:1;min-width:200px;padding:8px 10px;border:1px solid var(--bord);background:var(--surf2);color:var(--txt);border-radius:8px">
+      </div>
+      <div class="table-wrap" style="margin-top:12px">
+        <table id="tbl-ad">
+          <thead><tr><th>Enviado em</th><th>Documento</th><th>Quem assina</th><th>Situação</th><th></th></tr></thead>
+          <tbody><tr><td colspan="5" style="text-align:center;color:var(--mut);padding:20px">Carregando...</td></tr></tbody>
         </table>
       </div>
     </div>
@@ -1513,6 +1563,7 @@ function modulo(m){
   if(m!=='os' && typeof OS!=='undefined'){ OS.voltaRel=null; OS.soFicha=false; }
   if(m==='relatorios'){ carregarRelatorio(); relTab(relTabAtual||'atendimentos'); }
   if(m==='whatsapp')   waCarregar();
+  if(m==='assinardoc') adEntrar();
 }
 
 // Abas internas do módulo ATPV-e
@@ -2144,6 +2195,124 @@ function conferirAssin(){
     if(ASSIN_CTX && ASSIN_CTX.aoConferir) ASSIN_CTX.aoConferir(d.status||'');
     else if(ASSIN_CTX && AG.assin && AG.assin.token===ASSIN_TOKEN){ AG.assin.status=d.status||AG.assin.status; agAssinBox(); }
   }).catch(function(){ box.textContent='Falha ao consultar o status.'; });
+}
+
+
+// ═══ ASSINAR DOCUMENTO PRONTO (aba própria) ══════════════════
+var AD={pdf:'', arquivo:'', niveis:null, lista:[]};
+function adEsc(t){ return String(t==null?'':t).replace(/[&<>"]/g,function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
+function adHojeISO(){ var d=new Date(); d.setMinutes(d.getMinutes()-d.getTimezoneOffset()); return d.toISOString().slice(0,10); }
+function adEntrar(){
+  if(!document.getElementById('ad-de').value){ document.getElementById('ad-de').value=adHojeISO(); document.getElementById('ad-ate').value=adHojeISO(); }
+  if(!AD.niveis){
+    fetch('/api/assinatura/niveis').then(function(r){ return r.json(); }).then(function(d){
+      AD.niveis=d.niveis||[];
+      var sel=document.getElementById('ad-nivel');
+      sel.innerHTML=AD.niveis.map(function(n){ return '<option value="'+n.id+'">'+adEsc(n.rotulo)+'</option>'; }).join('');
+      var pad='selfie'; try{ pad=localStorage.getItem('nivel_assin_v2')||'selfie'; }catch(e){}
+      sel.value=pad; if(!sel.value) sel.value='selfie';
+      adAvaliar();
+    });
+  }
+  adCarregar();
+}
+function adArquivo(inp){
+  var f=inp.files&&inp.files[0], info=document.getElementById('ad-arq-info');
+  AD.pdf=''; AD.arquivo='';
+  if(!f){ info.textContent=''; adAvaliar(); return; }
+  if(!/\.pdf$/i.test(f.name) && f.type!=='application/pdf'){ info.innerHTML='<span style="color:var(--red)">O arquivo precisa ser PDF.</span>'; inp.value=''; adAvaliar(); return; }
+  if(f.size>10*1024*1024){ info.innerHTML='<span style="color:var(--red)">PDF maior que 10 MB.</span>'; inp.value=''; adAvaliar(); return; }
+  var rd=new FileReader();
+  rd.onload=function(){
+    AD.pdf=String(rd.result).split(',')[1]||''; AD.arquivo=f.name;
+    info.innerHTML='✓ '+adEsc(f.name)+' ('+Math.max(1,Math.round(f.size/1024))+' KB)';
+    var t=document.getElementById('ad-titulo');
+    if(!t.value) t.value=f.name.replace(/\.pdf$/i,'').replace(/[_]+/g,' ').replace(/\s+/g,' ').trim();
+    adAvaliar();
+  };
+  rd.readAsDataURL(f);
+}
+function adAvaliar(){
+  var n=(AD.niveis||[]).filter(function(x){ return x.id===document.getElementById('ad-nivel').value; })[0]||{};
+  var cpf=document.getElementById('ad-cpf').value.replace(/\D/g,''), fone=document.getElementById('ad-fone').value.replace(/\D/g,'');
+  var falta=[];
+  if(!AD.pdf) falta.push('arquivo PDF');
+  if(!document.getElementById('ad-nome').value.trim()) falta.push('nome de quem assina');
+  if(fone.length<10) falta.push('celular com DDD');
+  if(n.exige_cpf && cpf.length!==11 && cpf.length!==14) falta.push('CPF (este jeito de comprovar confere o CPF na Receita)');
+  var box=document.getElementById('ad-aviso'), btn=document.getElementById('ad-btn');
+  box.innerHTML = falta.length ? '<span style="color:var(--warn)">Falta: '+falta.join(' · ')+'</span>'
+                               : '<span style="color:var(--acc)">Tudo certo — pode gerar o link.</span>';
+  btn.disabled=!!falta.length; btn.style.opacity=falta.length?.45:1;
+}
+function adEnviar(){
+  adAvaliar(); var btn=document.getElementById('ad-btn'); if(btn.disabled) return;
+  var nome=document.getElementById('ad-nome').value.trim(), fone=document.getElementById('ad-fone').value;
+  var titulo=document.getElementById('ad-titulo').value.trim(), nivel=document.getElementById('ad-nivel').value;
+  try{ localStorage.setItem('nivel_assin_v2', nivel); }catch(e){}
+  btn.disabled=true; btn.textContent='Gerando o link...';
+  fetch('/api/assinar-doc',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({pdf_base64:AD.pdf, arquivo:AD.arquivo, titulo:titulo, nome:nome, telefone:fone,
+      cpf:document.getElementById('ad-cpf').value, nivel:nivel})})
+  .then(function(r){ return r.json(); })
+  .then(function(d){
+    btn.textContent='✍ Gerar link de assinatura'; adAvaliar();
+    if(d.erro){ showAlert(d.erro,'err'); return; }
+    ASSIN_CTX={tipo:d.titulo||titulo, msg:'documento', aoConferir:function(){ adCarregar(); }};
+    abrirModalAssin(d.sign_url, nome, fone, d.doc_token);
+    showAlert('✓ Link gerado! '+(d.nivel_rotulo||''),'ok');
+    document.getElementById('ad-arq').value=''; AD.pdf=''; AD.arquivo='';
+    ['ad-titulo','ad-nome','ad-fone','ad-cpf'].forEach(function(i){ document.getElementById(i).value=''; });
+    document.getElementById('ad-arq-info').textContent=''; adAvaliar();
+    adHoje();
+  })
+  .catch(function(){ btn.textContent='✍ Gerar link de assinatura'; adAvaliar(); showAlert('Falha de conexão ao gerar o link.','err'); });
+}
+function adHoje(){ document.getElementById('ad-de').value=adHojeISO(); document.getElementById('ad-ate').value=adHojeISO(); adCarregar(); }
+function adCarregar(conferir){
+  var de=document.getElementById('ad-de').value, ate=document.getElementById('ad-ate').value;
+  var txt=document.getElementById('ad-per-txt');
+  function br(x){ return x?x.split('-').reverse().join('/'):''; }
+  txt.textContent = (de===adHojeISO() && ate===adHojeISO()) ? 'Mostrando: hoje' : ('Mostrando: '+br(de)+(ate&&ate!==de?' até '+br(ate):''));
+  var url='/api/assinar-doc?de='+encodeURIComponent(de)+'&ate='+encodeURIComponent(ate)+'&q='+encodeURIComponent(document.getElementById('ad-busca').value||'');
+  fetch(url).then(function(r){ return r.json(); }).then(function(d){
+    AD.lista=d.itens||[]; adRender();
+    if(conferir){
+      var pend=AD.lista.filter(function(a){ return a.status!=='signed' && a.status!=='refused' && a.status!=='deleted'; });
+      if(!pend.length){ showAlert('Nada aguardando assinatura neste período.','ok'); return; }
+      var feitos=0; pend.forEach(function(a){ adAtualizar(a.id,true,function(){ if(++feitos===pend.length){ adCarregar(); showAlert('✓ Situação conferida na ZapSign','ok'); } }); });
+    }
+  }).catch(function(){});
+}
+function adRender(){
+  var tb=document.querySelector('#tbl-ad tbody');
+  if(!AD.lista.length){ tb.innerHTML='<tr><td colspan="5" style="text-align:center;color:var(--mut);padding:22px">Nenhum documento enviado por esta aba neste período.</td></tr>'; return; }
+  tb.innerHTML=AD.lista.map(function(a){
+    var ok=a.status==='signed', ruim=(a.status==='refused'||a.status==='deleted'||a.status==='expired');
+    var cor=ok?'var(--acc)':ruim?'var(--red)':'var(--warn)';
+    var fone=String(a.telefone||''); var foneF=fone.length===11?'('+fone.slice(0,2)+') '+fone.slice(2,7)+'-'+fone.slice(7):fone.length===10?'('+fone.slice(0,2)+') '+fone.slice(2,6)+'-'+fone.slice(6):fone;
+    var ac='';
+    if(ok && a.signed_file) ac+='<a href="'+adEsc(a.signed_file)+'" target="_blank" class="btn-fin" style="color:var(--acc);border-color:rgba(0,212,170,.4);text-decoration:none">⬇ Baixar assinado</a> ';
+    if(!ok && a.sign_url) ac+='<button class="btn-fin" onclick="adAbrir('+a.id+')">✍ Link / WhatsApp</button> ';
+    ac+='<button class="btn-fin" title="Conferir na ZapSign" onclick="adAtualizar('+a.id+')">🔄</button>';
+    return '<tr><td style="white-space:nowrap">'+adEsc(a.criado)+'<div style="font-size:11px;color:var(--mut)">'+adEsc(a.criado_por)+'</div></td>'+
+      '<td>'+adEsc(a.titulo)+'<div style="font-size:11px;color:var(--mut)">'+adEsc(a.arquivo)+'</div></td>'+
+      '<td>'+adEsc(a.nome)+'<div style="font-size:11px;color:var(--mut)">'+adEsc(foneF)+'</div></td>'+
+      '<td><b style="color:'+cor+'">'+adEsc(a.status_label)+'</b>'+(a.assinado_em?'<div style="font-size:11px;color:var(--mut)">'+adEsc(a.assinado_em)+'</div>':'')+'</td>'+
+      '<td style="white-space:nowrap">'+ac+'</td></tr>';
+  }).join('');
+}
+function adAbrir(id){
+  var a=AD.lista.filter(function(x){ return x.id===id; })[0]; if(!a) return;
+  ASSIN_CTX={tipo:a.titulo||'', msg:'documento', aoConferir:function(){ adCarregar(); }};
+  abrirModalAssin(a.sign_url, a.nome, a.telefone, a.doc_token);
+}
+function adAtualizar(id,quieto,fim){
+  fetch('/api/assinar-doc/'+id+'/atualizar',{method:'POST'}).then(function(r){ return r.json(); }).then(function(d){
+    if(d.item){ AD.lista=AD.lista.map(function(x){ return x.id===id?d.item:x; }); if(!quieto) adRender(); }
+    if(d.erro && !quieto) showAlert(d.erro,'err');
+    if(fim) fim();
+  }).catch(function(){ if(fim) fim(); });
 }
 
 // ═══ HISTÓRICO ═══════════════════════════════════════════════

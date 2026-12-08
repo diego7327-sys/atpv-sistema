@@ -107,6 +107,12 @@ Sistema web do escritório **Diego Despachante / Caetano Despachante Ltda** (An�
 
 **Em avaliação:** Asaas (conta PJ; atividade de despachante aceita) para Pix por OS com baixa automática via webhook — integração só depois da conta aprovada e da chave sandbox no Render.
 
+## 4c. Aba "✍ Assinar documento pronto" (08/12/2026 — ramo `assinar-documento-pronto`, aguardando o "pode subir")
+
+- Pedido do Diego: qualquer procuração/requerimento já pronto (PDF feito fora do sistema) → colocar o arquivo, quem assina e o **celular (obrigatório)** → gerar o link da ZapSign igual ao do ATPV.
+- `assinar_documento.py` (tabela `assin_documentos`), usa `app.config['ASSIN_CRIAR']` e `app.config['ZAPSIGN']`; o aviso da ZapSign (`/api/zapsign-webhook`) também atualiza esses documentos (gancho `ASSIN_DOC_WEBHOOK`).
+- Tela: botão no menu ao lado de Recursos; PDF até 10 MB; nível de comprovação (padrão selfie, exige CPF); o link abre a mesma janela do ATPV (WhatsApp com passo a passo, copiar, conferir). Lista do dia com busca por data/nome/celular/CPF, situação e "Baixar assinado". Loja/concessionária não vê nem acessa.
+
 ## 5. Produção
 
 - **30/11/2026: subiu para a produção** (main = 9c45183). Antes: ensaio com cópia do banco (nenhum dado antigo mudou) e cópia de segurança no Neon (projeto atpv-sistema → branch `backup-antes-subida-2026-11-30`, sem apagar automático). Conferido no ar: histórico do ATPV (1186) e agenda (83) preservados, clientes antigos sincronizados nas OS, R2 conectado.

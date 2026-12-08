@@ -1787,6 +1787,7 @@ def _assinatura_criar(data):
 
 
 app.config['ASSIN_CRIAR'] = _assinatura_criar
+app.config['ZAPSIGN'] = _zapsign
 
 @app.route("/api/assinatura/<doc_token>", methods=["GET"])
 @login_required
@@ -1969,6 +1970,11 @@ def api_zapsign_webhook():
             # só mexe em documento que é nosso
             cur.execute("SELECT 1 FROM atendimentos WHERE assinatura_token = %s", (token,))
             if not cur.fetchone():
+                # documento enviado pela aba "Assinar documento pronto"
+                gancho = app.config.get('ASSIN_DOC_WEBHOOK')
+                st = gancho(cur, token) if gancho else None
+                if st:
+                    return jsonify({"ok": True, "status": st})
                 return jsonify({"ok": True, "ignorado": "documento não é deste sistema"}), 200
             status = _atualizar_assinatura(cur, token)
     except Exception as e:
@@ -3305,6 +3311,14 @@ try:
         _registrar_certificados(app, db, login_required)
 except Exception as _e_cert:
     print("Certificados não carregou: %s" % _e_cert)
+
+# ── ASSINAR DOCUMENTO PRONTO (PDF feito fora do sistema → link ZapSign) ──
+try:
+    from assinar_documento import registrar as _registrar_assin_doc
+    if DATABASE_URL:
+        _registrar_assin_doc(app, db, login_required)
+except Exception as _e_adoc:
+    print("Assinar documento não carregou: %s" % _e_adoc)
 
 # ── ALFA: assistente do escritório (só consulta) ──────────────
 try:
