@@ -76,10 +76,22 @@ def _numero(row):
     return ""
 
 
+_DB = {"db": None}
+
+
 def _chave_ok():
+    """Robô (X-Api-Key = ROBO_API_KEY) ou botão do Chrome (X-Pesq-Token gerado na tela)."""
     chave = (os.environ.get("ROBO_API_KEY") or "").strip()
     dada = (request.headers.get("X-Api-Key") or "").strip()
-    return bool(chave) and hmac.compare_digest(dada, chave)
+    if chave and dada and hmac.compare_digest(dada, chave):
+        return True
+    tok = (request.headers.get("X-Pesq-Token") or "").strip()
+    if not tok or not _DB["db"]:
+        return False
+    with _DB["db"]() as cur:
+        cur.execute("SELECT COALESCE(token_navegador, '') AS t FROM pesquisa_robo_cfg WHERE id = 1")
+        t = (cur.fetchone() or {}).get("t") or ""
+    return bool(t) and hmac.compare_digest(tok, t)
 
 
 def _essencial(r):
@@ -132,7 +144,21 @@ def _proxima(r, row, hoje, mudou_em):
     return _util(max(prox, hoje + timedelta(days=1)))
 
 
+ORIGENS_EXPRESSO = ("https://www.go.gov.br", "https://go.gov.br")
+
+
 def registrar(app, db, login_required):
+    _DB["db"] = db
+
+    @app.after_request
+    def _cors_pesquisa(resp):
+        if request.path.startswith("/api/robo/pesquisa") and request.headers.get("Origin") in ORIGENS_EXPRESSO:
+            resp.headers["Access-Control-Allow-Origin"] = request.headers["Origin"]
+            resp.headers["Access-Control-Allow-Headers"] = "Content-Type, X-Pesq-Token"
+            resp.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
+            resp.headers["Vary"] = "Origin"
+        return resp
+
     with db(commit=True) as cur:
         cur.execute("""
             ALTER TABLE IF EXISTS agenda ADD COLUMN IF NOT EXISTS pesq_novidade BOOLEAN DEFAULT FALSE;
@@ -151,6 +177,7 @@ def registrar(app, db, login_required):
                 ultima_rodada TEXT DEFAULT ''
             );
             INSERT INTO pesquisa_robo_cfg (id) VALUES (1) ON CONFLICT (id) DO NOTHING;
+            ALTER TABLE pesquisa_robo_cfg ADD COLUMN IF NOT EXISTS token_navegador TEXT DEFAULT '';
         """)
 
     def _so_escritorio():
@@ -207,7 +234,20 @@ def registrar(app, db, login_required):
     def api_robo_pesq_resultado(aid):
         if not _chave_ok():
             return jsonify({"erro": "Não autorizado"}), 401
-        r = request.get_json(silent=True) or {}
+        return _gravar(aid, request.get_json(silent=True) or {})
+
+    @app.route("/api/robo/pesquisa/<int:aid>/dados", methods=["POST"])
+    def api_robo_pesq_dados(aid):
+        """Botão do Chrome: manda a tela lida (dados brutos); o sistema monta o resumo."""
+        if not _chave_ok():
+            return jsonify({"erro": "Não autorizado"}), 401
+        d = request.get_json(silent=True) or {}
+        if d.get("erro"):
+            return _gravar(aid, {"encontrado": False, "erro": d["erro"], "texto": "Robô (Chrome): " + d["erro"]})
+        from resumo_processo import resumir
+        return _gravar(aid, resumir(d.get("dados"), hoje=_hoje()))
+
+    def _gravar(aid, r):
         hoje = _hoje()
         agora_txt = _agora().strftime("%d/%m/%Y %H:%M")
         with db(commit=True) as cur:
@@ -325,6 +365,25 @@ def registrar(app, db, login_required):
             c = _cfg(cur)
         return jsonify(dict(c, ok=True))
 
+    @app.route("/api/agenda/pesquisa/botao", methods=["GET", "POST"])
+    @login_required
+    def api_ag_pesq_botao():
+        """Botão dos favoritos do Chrome ("Robô Processos"). POST gera uma chave nova (a antiga para de valer)."""
+        if session.get("perfil") != "admin":
+            return jsonify({"erro": "Sem permissão"}), 403
+        import secrets
+        with db(commit=True) as cur:
+            cur.execute("SELECT COALESCE(token_navegador, '') AS t FROM pesquisa_robo_cfg WHERE id = 1")
+            tok = (cur.fetchone() or {}).get("t") or ""
+            if request.method == "POST" or not tok:
+                tok = secrets.token_urlsafe(24)
+                cur.execute("UPDATE pesquisa_robo_cfg SET token_navegador = %s WHERE id = 1", (tok,))
+        base = request.host_url.rstrip("/").replace("http://", "https://")
+        bm = ("javascript:(function(){var s=document.createElement('script');"
+              "s.src='%s/static/robo_navegador.js?t='+Date.now();s.setAttribute('data-token','%s');"
+              "document.body.appendChild(s);})()" % (base, tok))
+        return jsonify({"ok": True, "bookmarklet": bm})
+
     @app.route("/api/agenda/<int:aid>/pesquisa/visto", methods=["POST"])
     @login_required
     def api_ag_pesq_visto(aid):
@@ -350,7 +409,7 @@ def registrar(app, db, login_required):
             cur.execute("UPDATE agenda SET pesq_pedido = TRUE WHERE id = %s", [aid])
             c = _cfg(cur)
         if c.get("online"):
-            msg = "Pedido enviado ao robô do escritório. O resumo aparece aqui em poucos minutos."
+            msg = "Pedido marcado. O Robô Processos está rodando e pega este processo na sequência."
         else:
-            msg = "Pedido guardado. O robô do escritório está desligado agora; consulta assim que o PC ligar."
+            msg = "Pedido marcado. Ele é consultado na próxima vez que o Robô Processos rodar no seu Chrome."
         return jsonify({"ok": True, "msg": msg, "online": c.get("online")})
