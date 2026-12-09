@@ -265,6 +265,20 @@ def registrar(app, db, login_required):
         except Exception as e:
             return jsonify({"ok": False, "erro": "Robô não respondeu: %s" % e}), 502
 
+    @app.route("/api/agenda/pesquisa/robo-print", methods=["GET"])
+    @login_required
+    def api_ag_pesq_robo_print():
+        if session.get("perfil") != "admin":
+            return jsonify({"erro": "Sem permissão"}), 403
+        chave = (os.environ.get("ROBO_API_KEY") or "").strip()
+        req = urllib.request.Request(ROBO_URL + "/processos/print", headers={"X-Api-Key": chave})
+        try:
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                from flask import Response
+                return Response(resp.read(), mimetype="image/png")
+        except Exception as e:
+            return jsonify({"erro": "Sem print: %s" % e}), 404
+
     @app.route("/api/agenda/<int:aid>/pesquisa/visto", methods=["POST"])
     @login_required
     def api_ag_pesq_visto(aid):
