@@ -300,12 +300,36 @@ def registrar(app, db, login_required):
         if _so_escritorio():
             return jsonify({"erro": "Sem permissão"}), 403
         with db() as cur:
-            cur.execute("""SELECT id, cliente_nome, processo, os, pesq_ultima, pesq_resultado, pesq_erro, pesq_novidade
+            cur.execute("""SELECT id, cliente_nome, processo, os, pesq_ultima, pesq_resultado, pesq_erro, pesq_novidade,
+                                  pesq_json, pesq_proxima
                            FROM agenda WHERE pesq_novidade OR (COALESCE(pesq_erro, '') <> ''
                                  AND NOT COALESCE(finalizado, FALSE))
                            ORDER BY pesq_novidade DESC, id DESC LIMIT 100""")
-            itens = cur.fetchall()
-        return jsonify({"itens": [dict(i) for i in itens]})
+            itens = []
+            for i in cur.fetchall():
+                x = dict(i)
+                try:
+                    j = json.loads(x.pop("pesq_json") or "null") or {}
+                except ValueError:
+                    j = {}
+                x["situacao"] = j.get("situacao") or ""
+                x["resultado"] = j.get("resultado") or ""
+                x["alertas"] = j.get("alertas") or []
+                x["diario"] = len(j.get("diario_oficial") or [])
+                x["fases"] = [{k: f.get(k) for k in ("fase", "lancado", "numero", "data", "situacao", "resultado",
+                                                      "limite", "prazo_aberto", "dias", "no_prazo")}
+                              for f in (j.get("fases") or [])]
+                itens.append(x)
+        return jsonify({"itens": itens})
+
+    @app.route("/api/agenda/pesquisa/visto-todos", methods=["POST"])
+    @login_required
+    def api_ag_pesq_visto_todos():
+        if _so_escritorio():
+            return jsonify({"erro": "Sem permissão"}), 403
+        with db(commit=True) as cur:
+            cur.execute("UPDATE agenda SET pesq_novidade = FALSE WHERE pesq_novidade")
+        return jsonify({"ok": True})
 
     # ---------- robô do escritório (PC): horário, "rodar agora", sinal de vida ----------
     def _cfg(cur):
