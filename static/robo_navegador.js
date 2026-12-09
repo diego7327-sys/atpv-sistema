@@ -136,16 +136,31 @@
   function fechaAlerta() { var ok = botao('OK'); if (ok) { ok.click(); return true; } return false; }
   function precisaLogin() { return /Login necessário/i.test(document.body.innerText) || !!botao('Entrar com gov.br'); }
 
+  var URL_MEUS = '/servicos-digitais/detran/consulta-de-processos/meus-processos';
+  function roteador() {
+    var els = document.querySelectorAll('*');
+    for (var i = 0; i < els.length; i++) {
+      var c = els[i].__ngContext__;
+      if (Array.isArray(c)) for (var j = 0; j < c.length; j++) {
+        var v = c[j]; if (v && typeof v === 'object') { var r = v.router || v._router; if (r && typeof r.navigateByUrl === 'function') return r; }
+      }
+    }
+    return null;
+  }
+  function pronto() { return /meus-processos/.test(location.pathname) && botao('Realizar consulta'); }
   async function telaConsulta() {
     for (var k = 0; k < 4; k++) {
       fechaAlerta();
-      if (/meus-processos/.test(location.pathname) && botao('Realizar consulta')) return true;
-      if (/exibir-processo/.test(location.pathname)) { history.back(); }
-      else if (!/meus-processos/.test(location.pathname)) { throw new Error('Abra o "Consultar Processo Detran (Protocolo)" e clique no botão de novo.'); }
-      await espera(function () { return /meus-processos/.test(location.pathname) && botao('Realizar consulta'); }, 15000);
+      if (pronto()) return true;
       if (precisaLogin()) throw new Error('O Expresso pediu login de novo. Entre e clique no botão outra vez.');
+      var r = roteador();
+      if (r) { try { r.navigateByUrl(URL_MEUS); } catch (e) {} }   // volta para a lista sem recarregar a página
+      else if (/exibir-processo/.test(location.pathname)) history.back();
+      else { var ac = botao('Acessar'); if (ac) ac.click(); }
+      await espera(function () { fechaAlerta(); return pronto(); }, 15000);
     }
-    return !!botao('Realizar consulta');
+    if (pronto()) return true;
+    throw new Error('Abra o "Consultar Processo Detran (Protocolo)" e clique no botão de novo.');
   }
 
   async function digita(campo, numero) {

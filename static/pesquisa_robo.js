@@ -146,8 +146,11 @@
 
   window.prVisto = function (id) { api('/api/agenda/' + id + '/pesquisa/visto', 'POST').then(prNovidades).catch(function (e) { aviso(e.message, 'err'); }); };
   window.prAbrir = function (id) {
-    if (typeof agEditar === 'function' && window.AG && AG.itens && AG.itens[id]) { agEditar(id); window.scrollTo({ top: 0, behavior: 'smooth' }); }
-    else aviso('Abra o processo pela lista (ele pode estar em outra aba/filtro).', 'err');
+    if (typeof agEditar !== 'function' || !window.AG) { aviso('Abra a aba Recursos de Multa e Suspensão de CNH.', 'err'); return; }
+    var abre = function () { agEditar(id); var f = document.querySelector('#fc-agenda .ag-form') || document.getElementById('fc-agenda'); if (f) f.scrollIntoView({ behavior: 'smooth' }); };
+    if (AG.itens && AG.itens[id]) { abre(); return; }
+    api('/api/agenda/' + id).then(function (reg) { AG.itens = AG.itens || {}; AG.itens[reg.id] = reg; abre(); })
+      .catch(function (e) { aviso('Não consegui abrir: ' + e.message, 'err'); });
   };
 
   // ---------- dentro do processo ----------
