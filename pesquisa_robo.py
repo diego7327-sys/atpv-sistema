@@ -24,13 +24,10 @@ Quando consultar (data da próxima pesquisa, calculada a cada resultado):
 import hmac
 import json
 import os
-import urllib.error
-import urllib.request
 from datetime import date, datetime, timedelta, timezone
 
 from flask import jsonify, request, session
 
-ROBO_URL = (os.environ.get("ROBO_URL") or "https://robo-detran.onrender.com").rstrip("/")
 
 FERIADOS = {date(*d) for d in [
     (2026, 1, 1), (2026, 2, 16), (2026, 2, 17), (2026, 4, 3), (2026, 4, 21), (2026, 5, 1), (2026, 6, 4),
@@ -142,6 +139,18 @@ def registrar(app, db, login_required):
             ALTER TABLE IF EXISTS agenda ADD COLUMN IF NOT EXISTS pesq_json TEXT DEFAULT '';
             ALTER TABLE IF EXISTS agenda ADD COLUMN IF NOT EXISTS pesq_erro TEXT DEFAULT '';
             ALTER TABLE IF EXISTS agenda ADD COLUMN IF NOT EXISTS pesq_mudou TEXT DEFAULT '';
+            ALTER TABLE IF EXISTS agenda ADD COLUMN IF NOT EXISTS pesq_pedido BOOLEAN DEFAULT FALSE;
+            CREATE TABLE IF NOT EXISTS pesquisa_robo_cfg (
+                id INT PRIMARY KEY DEFAULT 1,
+                horario TEXT DEFAULT '21:00',
+                ativo BOOLEAN DEFAULT TRUE,
+                maximo INT DEFAULT 40,
+                rodar_agora BOOLEAN DEFAULT FALSE,
+                visto TEXT DEFAULT '',
+                status TEXT DEFAULT '',
+                ultima_rodada TEXT DEFAULT ''
+            );
+            INSERT INTO pesquisa_robo_cfg (id) VALUES (1) ON CONFLICT (id) DO NOTHING;
         """)
 
     def _so_escritorio():
@@ -157,14 +166,19 @@ def registrar(app, db, login_required):
         except ValueError:
             limite = 25
         hoje = _hoje()
+        so_pedidos = request.args.get("so_pedidos") in ("1", "true")
         with db(commit=True) as cur:
-            cur.execute("""SELECT id, processo, protocolo, data_protocolo, pesq_proxima, pesq_ultima, cliente_nome
-                           FROM agenda WHERE pesq_auto AND NOT COALESCE(finalizado, FALSE)
+            cur.execute("""SELECT id, processo, protocolo, data_protocolo, pesq_proxima, pesq_ultima, cliente_nome,
+                                  COALESCE(pesq_pedido, FALSE) AS pedido
+                           FROM agenda WHERE (COALESCE(pesq_pedido, FALSE)
+                                 OR (pesq_auto AND NOT COALESCE(finalizado, FALSE)))
                            ORDER BY id""")
             rows = cur.fetchall()
             itens, vistos, sem_numero = [], set(), []
             for r in rows:
                 n = _numero(r)
+                if so_pedidos and not r.get("pedido"):
+                    continue
                 if not n:
                     if (r.get("pesq_proxima") or "") <= hoje.isoformat():
                         sem_numero.append(r["id"])
@@ -172,14 +186,14 @@ def registrar(app, db, login_required):
                 prox = _data(r.get("pesq_proxima"))
                 ult = _data(r.get("pesq_ultima"))
                 dprot = _data(r.get("data_protocolo"))
-                vence = prox is None or prox <= hoje
+                vence = prox is None or prox <= hoje or bool(r.get("pedido"))
                 # protocolou depois da última consulta: confere 2 dias úteis depois
                 if dprot and (ult is None or dprot >= ult) and hoje >= _mais_uteis(dprot, 2):
                     vence = True
                 if not vence or n in vistos:
                     continue
                 vistos.add(n)
-                urg = 0 if not r.get("pesq_ultima") else (1 if dprot and (ult is None or dprot >= ult) else 2)
+                urg = -1 if r.get("pedido") else 0 if not r.get("pesq_ultima") else (1 if dprot and (ult is None or dprot >= ult) else 2)
                 itens.append({"id": r["id"], "numero": n, "cliente": r.get("cliente_nome") or "",
                               "_ord": (urg, r.get("pesq_proxima") or "")})
             for aid in sem_numero:
@@ -201,6 +215,7 @@ def registrar(app, db, login_required):
             row = cur.fetchone()
             if not row:
                 return jsonify({"erro": "Não encontrado"}), 404
+            cur.execute("UPDATE agenda SET pesq_pedido = FALSE WHERE id = %s", [aid])
             if r.get("erro") and not r.get("encontrado"):
                 # erro do portal / login: guarda o erro e tenta de novo na próxima noite
                 cur.execute("UPDATE agenda SET pesq_erro = %s, pesq_ultima = %s WHERE id = %s",
@@ -252,32 +267,63 @@ def registrar(app, db, login_required):
             itens = cur.fetchall()
         return jsonify({"itens": [dict(i) for i in itens]})
 
-    @app.route("/api/agenda/pesquisa/robo-status", methods=["GET"])
-    @login_required
-    def api_ag_pesq_robo_status():
-        if _so_escritorio():
-            return jsonify({"erro": "Sem permissão"}), 403
-        chave = (os.environ.get("ROBO_API_KEY") or "").strip()
-        req = urllib.request.Request(ROBO_URL + "/processos/status", headers={"X-Api-Key": chave})
+    # ---------- robô do escritório (PC): horário, "rodar agora", sinal de vida ----------
+    def _cfg(cur):
+        cur.execute("SELECT horario, ativo, maximo, rodar_agora, visto, status, ultima_rodada FROM pesquisa_robo_cfg WHERE id = 1")
+        c = dict(cur.fetchone() or {})
+        cur.execute("SELECT COUNT(*) AS n FROM agenda WHERE COALESCE(pesq_pedido, FALSE)")
+        c["pedidos"] = (cur.fetchone() or {}).get("n", 0)
+        v = None
         try:
-            with urllib.request.urlopen(req, timeout=30) as resp:
-                return jsonify(json.loads(resp.read().decode("utf-8") or "{}"))
-        except Exception as e:
-            return jsonify({"ok": False, "erro": "Robô não respondeu: %s" % e}), 502
+            v = datetime.strptime(c.get("visto") or "", "%d/%m/%Y %H:%M")
+        except ValueError:
+            pass
+        c["online"] = bool(v and (_agora().replace(tzinfo=None) - v).total_seconds() < 600)
+        return c
 
-    @app.route("/api/agenda/pesquisa/robo-print", methods=["GET"])
+    @app.route("/api/robo/pesquisa/config", methods=["GET", "POST"])
+    def api_robo_pesq_config():
+        """O robô do PC chama a cada 2 minutos: pega horário/pedidos e manda sinal de vida."""
+        if not _chave_ok():
+            return jsonify({"erro": "Não autorizado"}), 401
+        d = request.get_json(silent=True) or {}
+        with db(commit=True) as cur:
+            cur.execute("UPDATE pesquisa_robo_cfg SET visto = %s, status = %s WHERE id = 1",
+                        (_agora().strftime("%d/%m/%Y %H:%M"), (d.get("status") or request.args.get("status") or "")[:300]))
+            if d.get("rodou"):
+                cur.execute("UPDATE pesquisa_robo_cfg SET rodar_agora = FALSE, ultima_rodada = %s WHERE id = 1",
+                            ((d.get("rodou") if isinstance(d.get("rodou"), str) else _agora().strftime("%d/%m/%Y %H:%M"))[:300],))
+            c = _cfg(cur)
+        return jsonify(dict(c, hoje=_hoje().isoformat(), agora=_agora().strftime("%H:%M")))
+
+    @app.route("/api/agenda/pesquisa/config", methods=["GET", "POST"])
     @login_required
-    def api_ag_pesq_robo_print():
+    def api_ag_pesq_config():
+        """Tela: o Diego escolhe o horário, liga/desliga e manda rodar agora."""
         if session.get("perfil") != "admin":
             return jsonify({"erro": "Sem permissão"}), 403
-        chave = (os.environ.get("ROBO_API_KEY") or "").strip()
-        req = urllib.request.Request(ROBO_URL + "/processos/print", headers={"X-Api-Key": chave})
-        try:
-            with urllib.request.urlopen(req, timeout=30) as resp:
-                from flask import Response
-                return Response(resp.read(), mimetype="image/png")
-        except Exception as e:
-            return jsonify({"erro": "Sem print: %s" % e}), 404
+        with db(commit=True) as cur:
+            if request.method == "POST":
+                d = request.get_json(silent=True) or {}
+                if "horario" in d:
+                    h = (d.get("horario") or "21:00").strip()[:5]
+                    try:
+                        datetime.strptime(h, "%H:%M")
+                    except ValueError:
+                        return jsonify({"erro": "Horário inválido (use HH:MM)"}), 400
+                    cur.execute("UPDATE pesquisa_robo_cfg SET horario = %s WHERE id = 1", (h,))
+                if "ativo" in d:
+                    cur.execute("UPDATE pesquisa_robo_cfg SET ativo = %s WHERE id = 1", (bool(d.get("ativo")),))
+                if "maximo" in d:
+                    try:
+                        m = max(1, min(int(d.get("maximo")), 150))
+                    except (TypeError, ValueError):
+                        m = 40
+                    cur.execute("UPDATE pesquisa_robo_cfg SET maximo = %s WHERE id = 1", (m,))
+                if d.get("rodar_agora"):
+                    cur.execute("UPDATE pesquisa_robo_cfg SET rodar_agora = TRUE WHERE id = 1")
+            c = _cfg(cur)
+        return jsonify(dict(c, ok=True))
 
     @app.route("/api/agenda/<int:aid>/pesquisa/visto", methods=["POST"])
     @login_required
@@ -291,32 +337,20 @@ def registrar(app, db, login_required):
     @app.route("/api/agenda/<int:aid>/pesquisa/agora", methods=["POST"])
     @login_required
     def api_ag_pesq_agora(aid):
+        """Botão "Consultar agora": deixa o pedido marcado; o robô do PC pega em até 2 minutos."""
         if _so_escritorio():
             return jsonify({"erro": "Sem permissão"}), 403
-        with db() as cur:
+        with db(commit=True) as cur:
             cur.execute("SELECT id, processo, protocolo FROM agenda WHERE id = %s", [aid])
             row = cur.fetchone()
-        if not row:
-            return jsonify({"erro": "Não encontrado"}), 404
-        n = _numero(row)
-        if not n:
-            return jsonify({"erro": "Coloque o nº do processo (instauração) com 15 dígitos e salve antes."}), 400
-        chave = (os.environ.get("ROBO_API_KEY") or "").strip()
-        req = urllib.request.Request(ROBO_URL + "/processos/consultar", method="POST",
-                                     data=json.dumps({"itens": [{"id": aid, "numero": n}]}).encode("utf-8"),
-                                     headers={"X-Api-Key": chave, "Content-Type": "application/json"})
-        try:
-            with urllib.request.urlopen(req, timeout=40) as resp:
-                j = json.loads(resp.read().decode("utf-8") or "{}")
-        except urllib.error.HTTPError as e:
-            try:
-                j = json.loads(e.read().decode("utf-8") or "{}")
-            except Exception:
-                j = {"erro": "Robô respondeu erro %s" % e.code}
-            return jsonify({"erro": j.get("erro") or "Robô ocupado"}), 409
-        except Exception as e:
-            return jsonify({"erro": "Robô fora do ar: %s" % e}), 502
-        if not j.get("ok"):
-            return jsonify({"erro": j.get("erro") or "Robô não aceitou"}), 409
-        return jsonify({"ok": True, "msg": "Consultando no Expresso… o resumo aparece aqui em 1 a 2 minutos."})
-
+            if not row:
+                return jsonify({"erro": "Não encontrado"}), 404
+            if not _numero(row):
+                return jsonify({"erro": "Coloque o nº do processo (instauração) com 15 dígitos e salve antes."}), 400
+            cur.execute("UPDATE agenda SET pesq_pedido = TRUE WHERE id = %s", [aid])
+            c = _cfg(cur)
+        if c.get("online"):
+            msg = "Pedido enviado ao robô do escritório. O resumo aparece aqui em poucos minutos."
+        else:
+            msg = "Pedido guardado. O robô do escritório está desligado agora; consulta assim que o PC ligar."
+        return jsonify({"ok": True, "msg": msg, "online": c.get("online")})
