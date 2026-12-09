@@ -149,14 +149,25 @@
   }
 
   async function digita(campo, numero) {
+    // 1º jeito: como se fosse colado/digitado (funciona com a máscara do campo)
+    campo.focus(); campo.select();
+    try { document.execCommand('insertText', false, numero); } catch (e) {}
+    await dorme(300);
+    if (campo.value.replace(/\D/g, '') === numero) return;
+    // 2º jeito: tecla por tecla
     var set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
     campo.focus(); set.call(campo, ''); campo.dispatchEvent(new Event('input', { bubbles: true }));
     for (var i = 0; i < numero.length; i++) {
+      campo.dispatchEvent(new KeyboardEvent('keydown', { key: numero[i], bubbles: true }));
       set.call(campo, campo.value + numero[i]);
       campo.dispatchEvent(new InputEvent('input', { bubbles: true, data: numero[i], inputType: 'insertText' }));
+      campo.dispatchEvent(new KeyboardEvent('keyup', { key: numero[i], bubbles: true }));
       await dorme(40);
     }
     campo.dispatchEvent(new Event('change', { bubbles: true }));
+    campo.dispatchEvent(new Event('blur', { bubbles: true }));
+    await dorme(300);
+    if (campo.value.replace(/\D/g, '') !== numero) throw new Error('Não consegui digitar o número no campo.');
   }
 
   async function consultaUm(numero) {
