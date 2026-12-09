@@ -54,6 +54,27 @@ tr.osit-rep td,tr.osit-hon td{border-bottom:2px solid var(--bg)}
 .os-acoes{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px}
 .os-b{padding:7px 12px;font-size:12px;border-radius:7px;cursor:pointer;font-family:var(--font);border:1px solid var(--bord);background:var(--surf2);color:var(--txt);white-space:nowrap}
 .os-b:hover{border-color:var(--acc)}
+.os-etapas{margin:10px 0 12px;padding:12px 14px;border:1px solid var(--bord);border-radius:10px;background:var(--surf2)}
+.os-etapas.parada{border-color:rgba(255,71,87,.6);box-shadow:0 0 0 1px rgba(255,71,87,.25) inset}
+.os-et-trilha{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+.os-et{display:flex;align-items:center;gap:7px;padding:8px 12px;border-radius:8px;border:1px solid var(--bord);background:var(--surf);color:var(--mut);font-family:var(--font);font-size:12.5px;cursor:pointer;white-space:nowrap}
+.os-et .n{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:50%;background:var(--surf2);border:1px solid var(--bord);font-size:11px;font-weight:700}
+.os-et:hover{border-color:var(--acc)}
+.os-et.feita{color:var(--acc);border-color:rgba(0,212,170,.35)}
+.os-et.feita .n{background:rgba(0,212,170,.2);border-color:var(--acc);color:var(--acc)}
+.os-et.atual{color:#111;background:var(--acc);border-color:var(--acc);font-weight:800;font-size:13.5px;box-shadow:0 0 0 3px rgba(0,212,170,.25)}
+.os-et.atual .n{background:#111;color:var(--acc);border-color:#111}
+.os-etapas.parada .os-et.atual{background:var(--red);border-color:var(--red);color:#fff;box-shadow:0 0 0 3px rgba(255,71,87,.3)}
+.os-etapas.parada .os-et.atual .n{background:#fff;color:var(--red);border-color:#fff}
+.os-et-seta{color:var(--bord);font-size:20px;font-weight:700;padding:0 2px}
+.os-et-seta.feita{color:var(--acc)}
+.os-et-acao{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:10px}
+.os-et-prox{padding:11px 20px;font-size:14.5px;font-weight:800;border-radius:9px;cursor:pointer;border:none;background:var(--acc2);color:#fff;font-family:var(--font)}
+.os-et-prox:hover{filter:brightness(1.1)}
+.os-et-concl{padding:10px 16px;font-size:13px;font-weight:700;border-radius:9px;cursor:pointer;border:1px solid var(--acc);background:rgba(0,212,170,.12);color:var(--acc);font-family:var(--font)}
+.os-et-fim{font-weight:800;color:var(--acc);font-size:14px}
+.os-parada{display:inline-block;margin-left:5px;padding:3px 7px;border-radius:5px;font-size:10.5px;font-weight:800;background:var(--red);color:#fff;white-space:nowrap;vertical-align:middle}
+.os-parada.g{font-size:12px;padding:4px 9px}
 .os-b:focus-visible,.btn-main:focus-visible,.btn-sec:focus-visible{outline:2px solid #fff;outline-offset:2px}
 .os-b.pri{background:var(--acc);color:#000;border-color:var(--acc);font-weight:700}
 .os-b.del{border-color:rgba(255,71,87,.35);color:var(--red)}
@@ -306,7 +327,7 @@ input[type=date].os-dt,.fg input[type=date]{color-scheme:dark}
           <option value="">Todas</option><option value="so_os">Só OS (sem orçamentos)</option><option value="abertas">Abertas (andamento/Detran/disponível)</option>
           <option value="orcamento">Orçamento</option><option value="andamento">Em andamento</option>
           <option value="detran">No Detran</option><option value="disponivel">Disponível p/ entrega</option>
-          <option value="entregue">Entregue</option><option value="concluida">Concluída</option>
+          <option value="concluida">Concluída / Entregue</option><option value="paradas">⚠ Paradas há mais de 7 dias</option>
           <option value="cancelada">Cancelada</option></select></div>
       <div class="fg"><label>Tipo de processo</label><select id="os-ftp" onchange="osLista()"></select></div>
       <div class="fg"><label>De</label><input type="date" id="os-de" onchange="osLista()"></div>
@@ -639,7 +660,11 @@ input[type=date].os-dt,.fg input[type=date]{color-scheme:dark}
 // ═══ MÓDULO OS ═════════════════════════════════════════════════
 var OS = {cad:null, serv:[], atual:null, aba:'cadastro', perfil:'', deb:{}, pick:{}};
 var OS_STATUS = {orcamento:'Orçamento',andamento:'Em andamento',detran:'No Detran',disponivel:'Disponível p/ entrega',
-                 entregue:'Entregue',concluida:'Concluída',cancelada:'Cancelada'};
+                 entregue:'Concluída',concluida:'Concluída',cancelada:'Cancelada'};   // entregue e concluída são a mesma coisa
+var OS_ETAPAS = [['andamento','Em andamento'],['detran','No Detran'],['disponivel','Disponível p/ entrega'],['concluida','Concluída / Entregue']];
+function osEtapaIdx(st){ if(st==='entregue') st='concluida'; for(var i=0;i<OS_ETAPAS.length;i++) if(OS_ETAPAS[i][0]===st) return i; return -1; }
+function osParada(o,grande){ var n=o.dias_parada||0; if(n<=7) return '';
+  return '<span class="os-parada'+(grande?' g':'')+'" title="Mais de 7 dias sem mudar de etapa">⚠ parada há '+n+' dias</span>'; }
 function osE(id){ return document.getElementById(id); }
 function osEsc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
 function osR(n){ return (Number(n)||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'}); }
@@ -795,7 +820,7 @@ function osPainel(){
   osApi('/api/os/painel').then(function(p){
     var s=p.por_status||{};
     var c=[['andamento','Em andamento','var(--warn)'],['detran','No Detran','var(--acc2)'],
-           ['disponivel','Disponível p/ entrega','#c084fc'],['entregue','Entregue','var(--acc)']];
+           ['disponivel','Disponível p/ entrega','#c084fc'],['paradas','⚠ Paradas há +7 dias','var(--red)']];
     var h='';
     var ab=p.abertas||{hoje:0,por_usuario:[]};
     h+='<div class="os-card" style="border-color:rgba(0,212,170,.5)" onclick="osFiltroHoje()" title="'+osEsc((ab.por_usuario||[]).map(function(u){ return u.quem+': '+u.os+' OS'; }).join(' · '))+'"><div class="v" style="color:var(--acc)">'+ab.hoje+'</div><div class="l">📅 OS abertas hoje<br><span style="opacity:.8">ontem '+(ab.ontem||0)+' · mês '+(ab.mes||0)+'</span>'+
@@ -849,7 +874,7 @@ function osLista(){
          '<td>'+osEsc(o.data_abertura.slice(0,10))+'<div class="os-small">'+osEsc(o.user_nome)+'</div>'+(o.pedido_por&&o.pedido_por.toUpperCase()!==(o.user_nome||'').toUpperCase()?'<div class="os-small" style="color:#4dabf7">👤 pedido: '+osEsc(o.pedido_por)+'</div>':'')+'</td>'+
          '<td>'+osEsc(o.cliente_nome||'—')+(o.responsavel_nome?'<div class="os-small">resp.: '+osEsc(o.responsavel_nome)+'</div>':'')+'</td>'+
          '<td>'+osEsc(o.placa||'')+'<div class="os-small">'+osEsc(o.modelo||'')+'</div></td>'+
-         '<td style="max-width:260px">'+(o.processo_tipo?'<span class="os-tp">'+osEsc(o.processo_tipo)+'</span><div class="os-small" style="margin-top:3px">':'<div>')+osEsc(o.servicos||'')+'</div></td><td>'+osSt(o.status)+'</td>'+
+         '<td style="max-width:260px">'+(o.processo_tipo?'<span class="os-tp">'+osEsc(o.processo_tipo)+'</span><div class="os-small" style="margin-top:3px">':'<div>')+osEsc(o.servicos||'')+'</div></td><td>'+osSt(o.status)+osParada(o)+'</td>'+
          '<td class="os-money">'+osN(o.total)+'</td><td class="os-money">'+osN(o.pago)+'</td>'+
          '<td class="os-money '+(o.devedor>0.004?'os-dev':'os-ok')+'">'+osN(o.devedor)+'</td></tr>';
     });
@@ -1463,7 +1488,7 @@ function osRender(){
   var h='<div style="margin-bottom:10px;display:flex;gap:8px;flex-wrap:wrap"><button class="os-b pri" onclick="osVoltar()">← '+osEsc(vtx)+'</button>'+(vt.v!=='lista'?'<button class="os-b" onclick="OS.volta=null;osVer(\'lista\')">Lista de OS</button>':'')+(vt.v==='clientes'&&OS.voltaRel&&typeof relVoltar==='function'?'<button class="os-b" onclick="OS.volta=null;relVoltar('+(OS.voltaRel.y||0)+')">Voltar para Relatórios</button>':'')+'</div>';
   if(exc) h+='<div class="alert err" style="display:block;margin:0 0 12px">🗑 Esta OS está na lixeira (excluída em '+osEsc(o.excluida_em)+' por '+osEsc(o.excluida_por)+').'+
     (osAdm()?' <button class="os-b" onclick="osRestaurar()">Restaurar</button>':'')+'</div>';
-  h+='<div class="os-head"><div><h2>'+(o.status==='orcamento'?'ORÇAMENTO':'OS')+' Nº '+o.numero+' '+osSt(o.status)+
+  h+='<div class="os-head"><div><h2>'+(o.status==='orcamento'?'ORÇAMENTO':'OS')+' Nº '+o.numero+' '+osSt(o.status)+osParada(o,true)+
      (o.hon_zero_motivo?' <span class="os-tp" style="font-size:11px;vertical-align:middle;color:var(--warn);border-color:rgba(255,165,2,.4);background:rgba(255,165,2,.1)">HONORÁRIO ZERO · '+osEsc(o.hon_zero_motivo)+'</span>':'')+
      osNfSelo(o)+osAdiantSelo(d)+
      (o.status==='cancelada'&&(o.cancel_retido||o.cancel_devolvido)?' <span class="os-tp" style="font-size:11px;vertical-align:middle">'+(o.cancel_devolvido?'DEVOLVIDO '+osR(o.cancel_devolvido):'')+(o.cancel_devolvido&&o.cancel_retido?' · ':'')+(o.cancel_retido?'RETIDO '+osR(o.cancel_retido):'')+'</span>':'')+
@@ -1480,11 +1505,7 @@ function osRender(){
     h+='<div class="os-acoes">';
     if(o.status==='orcamento') h+='<button class="os-b pri" onclick="osConverter()">✓ Aprovar orçamento → gerar OS</button>';
     else h+='<button class="os-b pri" onclick="osReceberModal()" '+(o.devedor>0.004?'':'disabled')+'>💰 Recebimento</button>';
-    if(o.status!=='orcamento'){
-      [['andamento','Em andamento'],['detran','No Detran'],['disponivel','Disponível p/ entrega'],['entregue','Entregue'],['concluida','Concluída']].forEach(function(s){
-        h+='<button class="os-b'+(o.status===s[0]?' on':'')+'" onclick="osMudarStatus(\''+s[0]+'\')">'+(o.status===s[0]?'● ':'')+s[1]+'</button>'; });
-      h+='<button class="os-b del'+(o.status==='cancelada'?' on':'')+'" onclick="osMudarStatus(\'cancelada\')">Cancelar OS</button>';
-    }
+    if(o.status!=='orcamento') h+='<button class="os-b del'+(o.status==='cancelada'?' on':'')+'" onclick="osMudarStatus(\'cancelada\')">Cancelar OS</button>';
     h+='<button class="os-b" onclick="osImprimir()">🖨 Imprimir</button>';
     h+='<button class="os-b" onclick="osEnviarCliente()">📲 Enviar ao cliente</button>';
     if(o.devedor>0.004 && o.status!=='cancelada') h+='<button class="os-b" style="border-color:#32bcad;color:#32bcad" onclick="osCobrarPix()">💲 Cobrar no PIX</button>';
@@ -1492,6 +1513,7 @@ function osRender(){
     if(osAdm()) h+='<button class="os-b del" onclick="osExcluir()">🗑 Excluir</button>';
     h+='</div>';
   }
+  if(!exc && o.status!=='orcamento') h+=osEtapasHtml(o);
   var abas=[['doc','📄 Ordem de Serviço'],['cadastro','Cadastro'],['itens','Itens e honorário',d.itens.length],['recebimentos','Recebimentos',d.recebimentos.length],
             ['ocorrencias','Ocorrências',d.ocorrencias.length],['pendencias','Pendências',d.pendencias.filter(function(p){return !p.resolvida;}).length],
             ].concat((o.processo_tipo===OS_TIPO_PARC||d.parcelamento)?[['parcelamento','💳 Parcelamento']]:[]).concat([
@@ -2151,11 +2173,11 @@ function osAbaOcor(){
   if(!ro) h+='<div class="os-box"><h4>Lançar ocorrência</h4><div class="os-linha">'+
     '<div class="fg"><label>Tipo</label><select id="oso-tipo" onchange="osE(\'oso-prot-w\').style.display=this.value===\'protocolo\'?\'\':\'none\'">'+
       '<option value="outras">Outras</option><option value="protocolo">Protocolo</option><option value="detran">Detran</option>'+
-      '<option value="disponivel">Concluído e disponível para entrega</option><option value="entregue">Entregue</option></select></div>'+
+      '<option value="disponivel">Concluído e disponível para entrega</option><option value="entregue">Concluída / Entregue</option></select></div>'+
     '<div class="fg" id="oso-prot-w" style="display:none"><label>Nº do protocolo</label><input id="oso-prot"></div>'+
     '<div class="fg" style="flex:3"><label>Descrição</label><input id="oso-desc"></div></div>'+
     '<div class="fg"><label>Observação</label><input id="oso-obs"></div>'+
-    '<div style="display:flex;justify-content:space-between;align-items:center"><span class="os-small">Detran / Disponível / Entregue também mudam a situação da OS.</span><button class="os-b pri" onclick="osOcorAdd()">+ Lançar</button></div></div>';
+    '<div style="display:flex;justify-content:space-between;align-items:center"><span class="os-small">Detran / Disponível / Concluída também mudam a situação da OS.</span><button class="os-b pri" onclick="osOcorAdd()">+ Lançar</button></div></div>';
   d.ocorrencias.forEach(function(x){
     h+='<div class="os-tl t-'+osEsc(x.tipo)+'"><div class="q">'+osEsc(x.quando)+' · '+osEsc(x.user_nome||'')+' · '+osEsc(x.tipo)+'</div>'+osEsc(x.descricao)+(x.obs?'<div class="os-small">'+osEsc(x.obs)+'</div>':'')+'</div>';
   });
@@ -2168,8 +2190,31 @@ function osOcorAdd(){
     .catch(function(e){ if(e.dados&&e.dados.codigo==='honorario_zero') osHonZeroModal(e.dados.motivos,envia); else osErr(e); }); };
   envia();
 }
+// ── barra de etapas da OS: Em andamento → No Detran → Disponível → Concluída/Entregue ──
+function osEtapasHtml(o){
+  var idx=osEtapaIdx(o.status), canc=o.status==='cancelada';
+  var h='<div class="os-etapas'+((o.dias_parada||0)>7?' parada':'')+'"><div class="os-et-trilha">';
+  OS_ETAPAS.forEach(function(e,i){
+    var cl=canc?'':(i<idx?' feita':i===idx?' atual':'');
+    h+='<button class="os-et'+cl+'" onclick="osMudarStatus(\''+e[0]+'\')" title="Marcar: '+e[1]+'"><span class="n">'+(i<idx&&!canc?'✓':(i+1))+'</span>'+e[1]+'</button>';
+    if(i<OS_ETAPAS.length-1) h+='<span class="os-et-seta'+(!canc&&i<idx?' feita':'')+'">›</span>';
+  });
+  h+='</div><div class="os-et-acao">';
+  if(canc){
+    h+='<span class="os-small" style="color:var(--red);font-weight:700">OS CANCELADA</span><button class="os-b" onclick="osMudarStatus(\'andamento\')">↺ Reabrir (Em andamento)</button>';
+  } else if(idx===OS_ETAPAS.length-1){
+    h+='<span class="os-et-fim">✅ Serviço concluído / entregue'+(o.concluida_em?' em '+osEsc(String(o.concluida_em).slice(0,10)):'')+'</span>';
+  } else {
+    var px=OS_ETAPAS[idx+1];
+    h+='<button class="os-et-prox" onclick="osMudarStatus(\''+px[0]+'\')">➡ Próxima etapa: '+px[1]+'</button>';
+    if(idx+1<OS_ETAPAS.length-1) h+='<button class="os-et-concl" onclick="osMudarStatus(\'concluida\')">✅ Concluída / Entregue</button>';
+    var n=o.dias_parada||0;
+    h+='<span class="os-small">'+(n>7?'<b style="color:var(--red)">⚠ '+n+' dias nesta etapa — atualize a situação</b>':n>0?'nesta etapa há '+n+' dia'+(n>1?'s':''):'nesta etapa desde hoje')+'</span>';
+  }
+  return h+'</div></div>';
+}
 function osMudarStatus(st){
-  var o=OS.atual.os; if(o.status===st) return;
+  var o=OS.atual.os; if(o.status===st || (st==='concluida'&&o.status==='entregue')) return;
   var obs=prompt('Mudar para "'+OS_STATUS[st]+'". Observação (opcional):','');
   if(obs===null) return;
   var envia=function(mot){ osApi('/api/os/'+o.numero+'/status','POST',{status:st,obs:obs,hon_zero_motivo:mot||''}).then(function(){ osMsg('✓ Situação: '+OS_STATUS[st]); osRecarregar(); })

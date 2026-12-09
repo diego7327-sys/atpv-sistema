@@ -255,8 +255,12 @@ ALTER TABLE ordens_servico ADD COLUMN IF NOT EXISTS foi_orcamento BOOLEAN DEFAUL
 -- OS cancelada com dinheiro recebido: quanto foi devolvido e quanto ficou retido (vira receita)
 ALTER TABLE ordens_servico ADD COLUMN IF NOT EXISTS cancel_devolvido NUMERIC(12,2);
 ALTER TABLE ordens_servico ADD COLUMN IF NOT EXISTS cancel_retido NUMERIC(12,2);
+ALTER TABLE ordens_servico ADD COLUMN IF NOT EXISTS status_desde TIMESTAMPTZ;
 CREATE OR REPLACE FUNCTION os_marca_conclusao() RETURNS trigger AS $$
 BEGIN
+  IF TG_OP = 'INSERT' OR NEW.status IS DISTINCT FROM OLD.status THEN
+    NEW.status_desde := NOW();
+  END IF;
   IF TG_OP = 'INSERT' THEN
     NEW.foi_orcamento := (NEW.status = 'orcamento');
     IF NEW.criado IS NULL THEN NEW.criado := NOW(); END IF;
@@ -933,6 +937,16 @@ def registrar(app, db, login_required):
                     if not any(chave in c for c in cs):
                         cur.execute("INSERT INTO contas (nome) VALUES (%s)", (nome,))
                 cur.execute("INSERT INTO migracoes (nome) VALUES ('os_fiscal_v1')")
+            cur.execute("SELECT 1 FROM migracoes WHERE nome = 'os_status_desde_v1'")
+            if not cur.fetchone():
+                # desde quando a OS está na etapa atual: última mudança de etapa registrada no histórico
+                cur.execute("""UPDATE ordens_servico o SET status_desde = COALESCE(
+                                   (SELECT MAX(oc.quando) FROM os_ocorrencias oc WHERE oc.os_id = o.id
+                                      AND (oc.tipo IN ('detran','disponivel','entregue') OR oc.descricao LIKE '%%→%%'
+                                           OR oc.descricao LIKE 'Orçamento aprovado%%')),
+                                   o.criado, NOW())
+                               WHERE o.status_desde IS NULL""")
+                cur.execute("INSERT INTO migracoes (nome) VALUES ('os_status_desde_v1')")
             cur.execute("SELECT 1 FROM migracoes WHERE nome = 'os_fiscal_v2'")
             if not cur.fetchone():
                 for n in (TIPO_PARCELAMENTO, TIPO_AVULSO):
@@ -1146,6 +1160,13 @@ def registrar(app, db, login_required):
             d[k] = _f(d[k]) if d.get(k) is not None else None
         d['cancelada_em'] = _dt(d.get('cancelada_em')) if d.get('cancelada_em') else ''
         d['concluida_em'] = _dt(d.get('concluida_em')) if d.get('concluida_em') else ''
+        sd = d.pop('status_desde', None)
+        d['dias_parada'] = 0
+        if sd and d.get('status') in ('andamento', 'detran', 'disponivel'):
+            try:
+                d['dias_parada'] = max(0, (datetime.now(BRT).date() - sd.astimezone(BRT).date()).days)
+            except Exception:
+                pass
         return d
 
     def _proximo_numero(cur):
@@ -1666,6 +1687,10 @@ def registrar(app, db, login_required):
             cond.append("o.status IN ('andamento','detran','disponivel')")
         elif status == 'so_os':   # só OS de verdade: orçamento não conta
             cond.append("o.status <> 'orcamento'")
+        elif status == 'paradas':   # abertas há mais de 7 dias na mesma etapa
+            cond.append("o.status IN ('andamento','detran','disponivel') AND o.status_desde < NOW() - INTERVAL '7 days'")
+        elif status == 'concluida':   # "Entregue" e "Concluída" são a mesma coisa
+            cond.append("o.status IN ('concluida','entregue')")
         elif status:
             cond.append("o.status = %s"); params.append(status)
         if a.get("tipo_id"):
@@ -1725,6 +1750,10 @@ def registrar(app, db, login_required):
             cur.execute("""SELECT status, COUNT(*) AS n FROM ordens_servico
                            WHERE excluida_em IS NULL GROUP BY status""")
             por_status = {r['status']: r['n'] for r in cur.fetchall()}
+            por_status['concluida'] = por_status.get('concluida', 0) + por_status.pop('entregue', 0)
+            cur.execute("""SELECT COUNT(*) AS n FROM ordens_servico WHERE excluida_em IS NULL
+                           AND status IN ('andamento','detran','disponivel') AND status_desde < NOW() - INTERVAL '7 days'""")
+            por_status['paradas'] = cur.fetchone()['n']
             cur.execute("""SELECT o.processo_tipo_id AS id, COALESCE(pt.nome, 'SEM TIPO') AS nome, COUNT(*) AS n
                            FROM ordens_servico o LEFT JOIN processo_tipos pt ON pt.id = o.processo_tipo_id
                            WHERE o.excluida_em IS NULL AND o.status IN ('andamento','detran','disponivel')
@@ -3234,8 +3263,8 @@ def registrar(app, db, login_required):
             o = _os_por_numero(cur, numero)
             if not o:
                 return jsonify({"erro": "OS não encontrada"}), 404
-            if tipo == 'entregue' and o['status'] != 'entregue':
-                erro = _hon_zero_checa(cur, o, 'entregue', d.get("hon_zero_motivo"))
+            if tipo == 'entregue' and o['status'] not in ('entregue', 'concluida'):
+                erro = _hon_zero_checa(cur, o, 'concluida', d.get("hon_zero_motivo"))
                 if erro:
                     return jsonify(erro), 400
             _ocorrencia(cur, o['id'], tipo, desc, (d.get("obs") or "").strip())
@@ -3243,8 +3272,8 @@ def registrar(app, db, login_required):
                 cur.execute("UPDATE ordens_servico SET protocolo=%s WHERE id=%s",
                             (d["protocolo"].strip(), o['id']))
             # tipos que mudam o status, igual ao F6 do BitDesp
-            novo = {'detran': 'detran', 'disponivel': 'disponivel', 'entregue': 'entregue'}.get(tipo)
-            if novo and o['status'] != novo:
+            novo = {'detran': 'detran', 'disponivel': 'disponivel', 'entregue': 'concluida'}.get(tipo)   # entregue = concluída
+            if novo and o['status'] != novo and not (novo == 'concluida' and o['status'] == 'entregue'):
                 cur.execute("UPDATE ordens_servico SET status=%s WHERE id=%s", (novo, o['id']))
             _toca(cur, o['id'])
         return jsonify({"ok": True})
