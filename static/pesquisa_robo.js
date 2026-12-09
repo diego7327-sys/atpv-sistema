@@ -43,6 +43,51 @@
       b.innerHTML = h; b.style.display = 'block';
     }).catch(function () { });
   };
+  // ---------- barra do robô (só admin): horário, ligar/desligar, rodar agora ----------
+  function barra() {
+    var b = document.getElementById('pr-robo');
+    if (b) return b;
+    var fc = document.getElementById('fc-agenda'); if (!fc) return null;
+    b = document.createElement('div'); b.id = 'pr-robo';
+    b.style.cssText = 'display:none;margin:0 0 10px;border:1px solid var(--bd,#e5e7eb);border-radius:12px;padding:10px 14px;background:var(--card,#fff);font-size:13px';
+    var nov = caixa();
+    fc.insertBefore(b, nov || fc.firstChild);
+    return b;
+  }
+  window.prRobo = function () {
+    var b = barra(); if (!b) return;
+    api('/api/agenda/pesquisa/config').then(function (c) {
+      var on = c.online ? '<span style="color:#16a34a">● PC do robô ligado</span>'
+                        : '<span style="color:#dc2626">● PC do robô desligado</span>' + (c.visto ? ' (visto ' + esc(c.visto) + ')' : '');
+      b.innerHTML = '<div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center">' +
+        '<b>🤖 Pesquisa automática</b>' +
+        '<label style="display:flex;gap:6px;align-items:center;text-transform:none;margin:0"><input type="checkbox" id="pr-ativo"' + (c.ativo ? ' checked' : '') + '> Rodar todo dia às</label>' +
+        '<input type="time" id="pr-hora" value="' + esc(c.horario || '21:00') + '" style="width:110px">' +
+        '<span>até</span><input type="number" id="pr-max" min="1" max="150" value="' + esc(c.maximo || 40) + '" style="width:70px"><span>processos</span>' +
+        '<button type="button" class="btn-sm" onclick="prRoboSalvar()">Salvar</button>' +
+        '<button type="button" class="btn-sm" onclick="prRoboAgora()"' + (c.rodar_agora ? ' disabled' : '') + '>' + (c.rodar_agora ? 'Rodada pedida…' : '▶ Rodar agora') + '</button>' +
+        '</div><div style="margin-top:6px;color:var(--mut,#6b7280)">' + on +
+        (c.ultima_rodada ? ' · Última rodada: ' + esc(c.ultima_rodada) : '') +
+        (c.pedidos ? ' · ' + c.pedidos + ' consulta(s) pedida(s) na fila' : '') +
+        (c.status ? ' · ' + esc(c.status) : '') + '</div>';
+      b.style.display = 'block';
+    }).catch(function () { b.style.display = 'none'; });
+  };
+  window.prRoboSalvar = function () {
+    api2('/api/agenda/pesquisa/config', { horario: document.getElementById('pr-hora').value, ativo: document.getElementById('pr-ativo').checked,
+      maximo: document.getElementById('pr-max').value })
+      .then(function () { aviso('✓ Horário do robô salvo'); prRobo(); }).catch(function (e) { aviso(e.message, 'err'); });
+  };
+  window.prRoboAgora = function () {
+    api2('/api/agenda/pesquisa/config', { rodar_agora: true })
+      .then(function (c) { aviso(c.online ? 'Rodada pedida: o robô começa em até 2 minutos.' : 'Rodada pedida: começa quando o PC do robô ligar.'); prRobo(); })
+      .catch(function (e) { aviso(e.message, 'err'); });
+  };
+  function api2(url, corpo) {
+    return fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo) })
+      .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.erro || 'Erro'); return j; }); });
+  }
+
   window.prVisto = function (id) { api('/api/agenda/' + id + '/pesquisa/visto', 'POST').then(prNovidades).catch(function (e) { aviso(e.message, 'err'); }); };
   window.prAbrir = function (id) {
     if (typeof agEditar === 'function' && window.AG && AG.itens && AG.itens[id]) { agEditar(id); window.scrollTo({ top: 0, behavior: 'smooth' }); }
@@ -67,7 +112,7 @@
     var bt = document.getElementById('pr-agora'); bt.disabled = true; bt.textContent = 'Consultando…';
     api('/api/agenda/' + id + '/pesquisa/agora', 'POST').then(function (j) {
       aviso(j.msg || 'Consultando…');
-      setTimeout(function () { bt.disabled = false; bt.textContent = '🔎 Consultar agora no Expresso'; recarregar(id); }, 90000);
+      setTimeout(function () { bt.disabled = false; bt.textContent = '🔎 Consultar agora no Expresso'; recarregar(id); }, 150000);
     }).catch(function (e) { bt.disabled = false; bt.textContent = '🔎 Consultar agora no Expresso'; aviso(e.message, 'err'); });
   }
   function recarregar(id) {
@@ -81,7 +126,7 @@
   function ligar() {
     if (typeof agCarregar === 'function' && !agCarregar.__pr) {
       var c0 = agCarregar;
-      agCarregar = function () { var p = c0.apply(this, arguments); prNovidades(); return p; };
+      agCarregar = function () { var p = c0.apply(this, arguments); prNovidades(); prRobo(); return p; };
       agCarregar.__pr = true;
     }
     if (typeof agEditar === 'function' && !agEditar.__pr) {
@@ -90,7 +135,7 @@
       agEditar.__pr = true;
     }
     resumoBox();
-    if (document.getElementById('fc-agenda')) prNovidades();
+    if (document.getElementById('fc-agenda')) { prNovidades(); prRobo(); }
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', ligar); else ligar();
 })();
