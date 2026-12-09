@@ -246,11 +246,24 @@ def registrar(app, db, login_required):
             return jsonify({"erro": "Sem permissão"}), 403
         with db() as cur:
             cur.execute("""SELECT id, cliente_nome, processo, os, pesq_ultima, pesq_resultado, pesq_erro, pesq_novidade
-                           FROM agenda WHERE pesq_novidade OR (pesq_auto AND pesq_erro <> ''
+                           FROM agenda WHERE pesq_novidade OR (COALESCE(pesq_erro, '') <> ''
                                  AND NOT COALESCE(finalizado, FALSE))
                            ORDER BY pesq_novidade DESC, id DESC LIMIT 100""")
             itens = cur.fetchall()
         return jsonify({"itens": [dict(i) for i in itens]})
+
+    @app.route("/api/agenda/pesquisa/robo-status", methods=["GET"])
+    @login_required
+    def api_ag_pesq_robo_status():
+        if _so_escritorio():
+            return jsonify({"erro": "Sem permissão"}), 403
+        chave = (os.environ.get("ROBO_API_KEY") or "").strip()
+        req = urllib.request.Request(ROBO_URL + "/processos/status", headers={"X-Api-Key": chave})
+        try:
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                return jsonify(json.loads(resp.read().decode("utf-8") or "{}"))
+        except Exception as e:
+            return jsonify({"ok": False, "erro": "Robô não respondeu: %s" % e}), 502
 
     @app.route("/api/agenda/<int:aid>/pesquisa/visto", methods=["POST"])
     @login_required
@@ -258,7 +271,7 @@ def registrar(app, db, login_required):
         if _so_escritorio():
             return jsonify({"erro": "Sem permissão"}), 403
         with db(commit=True) as cur:
-            cur.execute("UPDATE agenda SET pesq_novidade = FALSE WHERE id = %s", [aid])
+            cur.execute("UPDATE agenda SET pesq_novidade = FALSE, pesq_erro = '' WHERE id = %s", [aid])
         return jsonify({"ok": True})
 
     @app.route("/api/agenda/<int:aid>/pesquisa/agora", methods=["POST"])
