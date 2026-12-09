@@ -57,26 +57,36 @@
   window.prRobo = function () {
     var b = barra(); if (!b) return;
     api('/api/agenda/pesquisa/config').then(function (c) {
-      var on = c.online ? '<span style="color:#16a34a">● PC do robô ligado</span>'
-                        : '<span style="color:#dc2626">● PC do robô desligado</span>' + (c.visto ? ' (visto ' + esc(c.visto) + ')' : '');
+      var on = c.online ? '<span style="color:#16a34a">● Robô rodando agora</span> · ' : '';
       b.innerHTML = '<div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center">' +
-        '<b>🤖 Pesquisa automática</b>' +
-        '<label style="display:flex;gap:6px;align-items:center;text-transform:none;margin:0"><input type="checkbox" id="pr-ativo"' + (c.ativo ? ' checked' : '') + '> Rodar todo dia às</label>' +
-        '<input type="time" id="pr-hora" value="' + esc(c.horario || '21:00') + '" style="width:110px">' +
+        '<b>🤖 Robô Processos</b>' +
+        '<span>Horário padrão</span><input type="time" id="pr-hora" value="' + esc(c.horario || '21:00') + '" style="width:110px">' +
         '<span>até</span><input type="number" id="pr-max" min="1" max="150" value="' + esc(c.maximo || 40) + '" style="width:70px"><span>processos</span>' +
         '<button type="button" class="btn-sm" onclick="prRoboSalvar()">Salvar</button>' +
-        '<button type="button" class="btn-sm" onclick="prRoboAgora()"' + (c.rodar_agora ? ' disabled' : '') + '>' + (c.rodar_agora ? 'Rodada pedida…' : '▶ Rodar agora') + '</button>' +
-        '</div><div style="margin-top:6px;color:var(--mut,#6b7280)">' + on +
-        (c.ultima_rodada ? ' · Última rodada: ' + esc(c.ultima_rodada) : '') +
-        (c.pedidos ? ' · ' + c.pedidos + ' consulta(s) pedida(s) na fila' : '') +
-        (c.status ? ' · ' + esc(c.status) : '') + '</div>';
+        '<button type="button" class="btn-sm" onclick="prBotao()">🔖 Botão do Chrome</button>' +
+        '</div><div id="pr-botao"></div><div style="margin-top:6px;color:var(--mut,#6b7280)">' + on +
+        (c.ultima_rodada ? 'Última rodada: ' + esc(c.ultima_rodada) : 'Ainda não rodou') +
+        (c.pedidos ? ' · ' + c.pedidos + ' consulta(s) pedida(s) esperando' : '') +
+        (c.status && c.online ? ' · ' + esc(c.status) : '') + '</div>';
       b.style.display = 'block';
     }).catch(function () { b.style.display = 'none'; });
   };
+  window.prBotao = function () {
+    api('/api/agenda/pesquisa/botao').then(function (j) {
+      var d = document.getElementById('pr-botao');
+      d.innerHTML = '<div style="margin-top:8px;padding:10px;border:1px dashed var(--acc,#0f766e);border-radius:10px">' +
+        '<b>Arraste este botão para a barra de favoritos do Chrome:</b> ' +
+        '<a id="pr-bm" style="display:inline-block;margin:6px 8px;padding:6px 12px;border-radius:8px;background:#0f766e;color:#fff;text-decoration:none;font-weight:600">🤖 Robô Processos</a>' +
+        '<div style="font-size:12px;color:var(--mut,#6b7280)">Para usar: abra o Expresso em <b>Consultar Processo Detran (Protocolo)</b> já logado e clique no botão. ' +
+        'Ele consulta a fila na sua aba e manda os resumos para cá. Não compartilhe este botão (ele tem a chave do robô).</div></div>';
+      var a = document.getElementById('pr-bm'); a.href = j.bookmarklet;
+      a.onclick = function (e) { e.preventDefault(); aviso('Arraste o botão para a barra de favoritos (não clique aqui).', 'err'); };
+    }).catch(function (e) { aviso(e.message, 'err'); });
+  };
   window.prRoboSalvar = function () {
-    api2('/api/agenda/pesquisa/config', { horario: document.getElementById('pr-hora').value, ativo: document.getElementById('pr-ativo').checked,
+    api2('/api/agenda/pesquisa/config', { horario: document.getElementById('pr-hora').value,
       maximo: document.getElementById('pr-max').value })
-      .then(function () { aviso('✓ Horário do robô salvo'); prRobo(); }).catch(function (e) { aviso(e.message, 'err'); });
+      .then(function () { aviso('✓ Salvo'); prRobo(); }).catch(function (e) { aviso(e.message, 'err'); });
   };
   window.prRoboAgora = function () {
     api2('/api/agenda/pesquisa/config', { rodar_agora: true })
