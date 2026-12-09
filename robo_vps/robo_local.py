@@ -76,9 +76,10 @@ def configurar():
     cpf = input('CPF do ID Goiás (só números): ').strip()
     cpf = ''.join(c for c in cpf if c.isdigit())
     senha = getpass.getpass('Senha do ID Goiás (não aparece ao digitar): ')
-    chave = getpass.getpass('Chave do robô (ROBO_API_KEY do Render – não aparece ao digitar): ').strip()
-    if len(cpf) != 11 or not senha or not chave:
-        print('Faltou CPF (11 números), senha ou chave. Rode de novo.')
+    chave = input('Chave do robô (cole o ROBO_API_KEY do Render e aperte Enter): ').strip()
+    faltou = [n for n, ok in (('CPF com 11 números', len(cpf) == 11), ('senha', bool(senha)), ('chave', bool(chave))) if not ok]
+    if faltou:
+        print('Faltou: %s. Rode de novo.' % ', '.join(faltou))
         sys.exit(1)
     ARQ_CFG.write_text(json.dumps({'url': url.rstrip('/'), 'cpf': _guarda(cpf), 'senha': _guarda(senha),
                                    'chave': _guarda(chave)}, indent=1), encoding='utf-8')
@@ -86,7 +87,9 @@ def configurar():
         os.chmod(ARQ_CFG, 0o600)  # só o dono lê
     except Exception:
         pass
-    print('Configuração salva neste PC (protegida pelo Windows).')
+    if os.name != 'nt':
+        os.system('clear')  # tira a chave da tela
+    print('Configuração salva (só o administrador do servidor lê o arquivo).')
     try:
         j = sistema(ler_cfg(), 'GET', '/api/robo/pesquisa/config?status=configurado')
         print('Sistema respondeu OK. Horário marcado na tela: %s' % j.get('horario'))
