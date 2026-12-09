@@ -815,7 +815,7 @@ function osPainel(){
       return '<button class="os-chip'+(ftp===v?' on':'')+'" onclick="osFiltroTipo(\''+v+'\')">'+osEsc(t.nome)+'<b>'+t.n+'</b></button>'; }).join(''):'';
     var pd=p.pendencias||[];
     if(!pd.length){ osE('os-pend-painel').innerHTML=''; return; }
-    var t='<div class="os-box"><h4>⏰ '+(osPT()?'Pendências de todos':'Minhas pendências')+' — vencidas e de hoje</h4><div class="table-wrap" style="margin:0"><table><thead><tr><th>OS</th><th>Dia</th><th>Pendência</th><th>Cliente</th><th>Placa</th>'+(osPT()?'<th>Marcada por</th>':'')+'</tr></thead><tbody>';
+    var t='<div class="os-box"><h4>⏰ '+(osPT()?'Pendências de todos':'Minhas pendências')+'</h4><div class="table-wrap" style="margin:0"><table><thead><tr><th>OS</th><th>Dia</th><th>Pendência</th><th>Cliente</th><th>Placa</th>'+(osPT()?'<th>Marcada por</th>':'')+'</tr></thead><tbody>';
     pd.forEach(function(x){
       var dd=x.dias<0?'<span class="os-venc">vencida há '+(-x.dias)+' dia(s)</span>':x.dias===0?'<span class="os-hj">hoje</span>':'em '+x.dias+' dia(s)';
       t+='<tr style="cursor:pointer'+(x.dias===0?';background:rgba(255,198,26,.08)':'')+'" onclick="osAbrir('+x.numero+',\'pendencias\')"><td class="os-num">'+x.numero+'</td><td>'+osBr(x.limite)+'<div class="os-small">'+dd+'</div></td><td style="font-weight:600">'+osEsc(x.descricao||x.tipo||'')+(x.descricao&&x.tipo?'<div class="os-small">'+osEsc(x.tipo)+'</div>':'')+'</td><td>'+osEsc(x.cliente_nome||'')+'</td><td>'+osEsc(x.placa||'')+'</td>'+(osPT()?'<td>'+osEsc(x.user_nome||'')+'</td>':'')+'</tr>';
