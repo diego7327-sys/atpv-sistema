@@ -3332,3 +3332,11 @@ except Exception as _e_alfa:
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", 5000))
     app.run(host="0.0.0.0", port=port, debug=False)
+
+# ── PESQUISA AUTOMÁTICA DE PROCESSOS (robô do Expresso / gov.br no robo-detran) ──
+try:
+    from pesquisa_robo import registrar as _registrar_pesquisa_robo
+    if DATABASE_URL:
+        _registrar_pesquisa_robo(app, db, login_required)
+except Exception as _e_pr:
+    print("Pesquisa automática não carregou: %s" % _e_pr)
