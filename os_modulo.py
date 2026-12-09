@@ -3357,7 +3357,7 @@ def registrar(app, db, login_required):
             tx = round(sum(t['valor'] for t in taxas), 2)
             receb = [{"data": (x['quando'] or '')[:10], "forma": x.get('forma') or '', "maquininha": x.get('maquininha') or '',
                       "parcelas": x.get('parcelas') or None, "valor": x['valor']}
-                     for x in d['recebimentos'] if (x.get('status') or 'confirmado') == 'confirmado']
+                     for x in d['recebimentos'] if (x.get('status') or 'confirmado') in ('confirmado', 'pendente')]   # informado pelo funcionário (aguardando baixa) também sai no recibo
             for a in d.get('ajustes', []):
                 if a['tipo'] == 'devolucao':
                     receb.append({"data": '/'.join(a['data'].split('-')[::-1]),

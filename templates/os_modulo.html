@@ -1487,7 +1487,7 @@ function osRender(){
     h+='<button class="os-b" onclick="osImprimir()">🖨 Imprimir</button>';
     h+='<button class="os-b" onclick="osEnviarCliente()">📲 Enviar ao cliente</button>';
     if(o.devedor>0.004 && o.status!=='cancelada') h+='<button class="os-b" style="border-color:#32bcad;color:#32bcad" onclick="osCobrarPix()">💲 Cobrar no PIX</button>';
-    if(o.pago>0) h+='<button class="os-b" onclick="osRecibo()">🧾 Recibo</button>';
+    if(o.pago>0||o.aguardando_baixa>0) h+='<button class="os-b" onclick="osRecibo()">🧾 Recibo</button>';
     if(osAdm()) h+='<button class="os-b del" onclick="osExcluir()">🗑 Excluir</button>';
     h+='</div>';
   }
@@ -2082,7 +2082,7 @@ function osAbaReceb(){
   else h+='<tr class="os-soma"><td colspan="4">Total com baixa (pago'+((d.ajustes||[]).some(function(a){ return a.tipo==='devolucao'; })?', já descontadas as devoluções':'')+')</td><td class="os-money">'+osN(o.pago)+'</td><td></td></tr>';
   h+='</tbody></table></div><div style="display:flex;gap:8px">';
   if(o.devedor-(o.aguardando_baixa||0)>0.004 && !o.excluida_em && o.status!=='orcamento') h+='<button class="os-b pri" onclick="osReceberModal()">💰 '+(osBX()?'Receber':'Informar recebimento')+'</button>';
-  if(o.pago>0) h+='<button class="os-b" onclick="osRecibo()">🧾 Emitir recibo</button>';
+  if(o.pago>0||o.aguardando_baixa>0) h+='<button class="os-b" onclick="osRecibo()">🧾 Emitir recibo</button>';
   h+='</div>'+osNfQuadro(o)+'<p class="cfg-note" style="margin-top:10px">'+(osBX()?'Recebimento lançado por você já entra com baixa. O que os funcionários informam fica <b>aguardando baixa</b> e só conta como pago (e entra no extrato) quando você confirma.':
      'O recebimento que você informa fica <b>aguardando baixa</b>. Só conta como pago depois que o responsável conferir e dar a baixa.')+'</p>';
   osE('os-aba-corpo').innerHTML=h;
