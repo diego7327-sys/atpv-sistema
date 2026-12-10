@@ -149,9 +149,8 @@
       por('cv-data', isoData(vd.data)); por('cv-valor', vd.valor != null ? Number(vd.valor).toLocaleString('pt-BR', { minimumFractionDigits: 2 }) : '');
       IBGE = { c: e.cidade || null, v: vd.cidade || e.cidade || null }; VFIX = !!(vd.cidade && vd.cidade !== e.cidade); CFB = null; ATPV = null;
       try { EXTRA = r.extra ? (typeof r.extra === 'string' ? JSON.parse(r.extra) : r.extra) : {}; } catch (x) { EXTRA = {}; }
-      $('cv-ccid').value = 'cidade IBGE ' + (e.cidade || '?'); $('cv-vcid').value = 'cidade IBGE ' + (vd.cidade || '?');
-      if (dig(e.cep).length === 8) { var vc = vd.cidade, cc = e.cidade; api('/api/comunicado/cidade/' + dig(e.cep)).then(function (j) {
-        if (j.ok && j.ibge === cc) { $('cv-ccid').value = j.cidade; if (vc === cc) $('cv-vcid').value = j.cidade; } }).catch(function () {}); }
+      var nc = (r.cidades || {}).comprador, nv = (r.cidades || {}).venda;
+      $('cv-ccid').value = nc || ('cód. IBGE ' + (e.cidade || '?')); $('cv-vcid').value = nv || nc || ('cód. IBGE ' + (vd.cidade || '?'));
       EDIT = { id: id, protocolo: r.protocolo, placa: ve.placa };
       $('cv-placa').readOnly = true;
       var b = $('cv-reg'); b.textContent = '1. Salvar correção na Carven (protocolo ' + r.protocolo + ')'; b.style.background = 'var(--warn)';
@@ -334,8 +333,8 @@
         '<b>CRV/ATPV:</b> nº ' + esc(crv.numero) + ' · cód. segurança ' + esc(crv.codigo_seguranca) + ' · via ' + esc(crv.numero_via) + ' · emitido ' + esc(crv.data_emissao) + '/' + esc(crv.uf_emissao) + '<br>' +
         '<b>Vendedor:</b> ' + esc(v.nome) + ' · ' + esc(mDoc(v.cpf || v.cnpj)) + '<br>' +
         '<b>Comprador:</b> ' + esc(c.nome) + ' · ' + esc(mDoc(c.cpf || c.cnpj)) + '<br>' +
-        '<b>Endereço:</b> ' + esc(e.logradouro) + ', ' + esc(e.numero) + (e.complemento ? ' ' + esc(e.complemento) : '') + ' · ' + esc(e.bairro) + ' · CEP ' + esc(mCep(e.cep)) + ' · ' + esc($('cv-ccid').value) + '<br>' +
-        '<b>Venda:</b> ' + esc(vd.data) + ' · ' + brl(vd.valor) + ' · ' + esc($('cv-vcid').value || $('cv-ccid').value) + '</div>' +
+        '<b>Endereço:</b> ' + esc(e.logradouro) + ', ' + esc(e.numero) + (e.complemento ? ' ' + esc(e.complemento) : '') + ' · ' + esc(e.bairro) + ' · CEP ' + esc(mCep(e.cep)) + ' · ' + esc((r.cidades || {}).comprador || $('cv-ccid').value) + '<br>' +
+        '<b>Venda:</b> ' + esc(vd.data) + ' · ' + brl(vd.valor) + ' · ' + esc((r.cidades || {}).venda || $('cv-vcid').value || $('cv-ccid').value) + '</div>' +
         '<div style="display:flex;gap:10px;margin-top:12px;flex-wrap:wrap">' +
         '<button class="btn-main" id="cv-tx">2. Transmitir comunicado' + (prod ? ' (' + brl(20) + ')' : ' (teste)') + '</button>' +
         '<button class="btn-sec" id="cv-corr" style="color:var(--warn);border-color:var(--warn)">✏ Corrigir dados</button>' +
