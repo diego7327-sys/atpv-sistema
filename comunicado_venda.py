@@ -355,6 +355,40 @@ def ibge_do_municipio(nome, uf):
     return (hit[0], f"{hit[1]}/{uf}") if hit else (None, None)
 
 
+_UF_COD = {11: "RO", 12: "AC", 13: "AM", 14: "RR", 15: "PA", 16: "AP", 17: "TO", 21: "MA", 22: "PI", 23: "CE", 24: "RN",
+           25: "PB", 26: "PE", 27: "AL", 28: "SE", 29: "BA", 31: "MG", 32: "ES", 33: "RJ", 35: "SP", 41: "PR", 42: "SC",
+           43: "RS", 50: "MS", 51: "MT", 52: "GO", 53: "DF"}
+_NOME_IBGE = {5201108: "Anápolis/GO"}
+
+
+def nome_do_ibge(cod):
+    """'Anápolis/GO' pelo código IBGE do município (API de localidades do IBGE), com cache. Vazio se não achar."""
+    try:
+        cod = int(cod)
+    except Exception:
+        return ""
+    if cod in _NOME_IBGE:
+        return _NOME_IBGE[cod]
+    uf = _UF_COD.get(cod // 100000, "")
+    for v in _MUNIC.values():                       # já carregado por ibge_do_municipio
+        for mid, nome in v.values():
+            if mid == cod:
+                _NOME_IBGE[cod] = f"{nome}/{uf}"
+                return _NOME_IBGE[cod]
+    try:
+        req = urllib.request.Request(f"https://servicodados.ibge.gov.br/api/v1/localidades/municipios/{cod}",
+                                     headers={"User-Agent": "atpv-sistema"})
+        with urllib.request.urlopen(req, timeout=10) as r:
+            j = json.loads(r.read().decode("utf-8"))
+        nome = _s(j.get("nome")) if isinstance(j, dict) else ""
+        if nome:
+            _NOME_IBGE[cod] = f"{nome}/{uf}" if uf else nome
+            return _NOME_IBGE[cod]
+    except Exception:
+        pass
+    return ""
+
+
 def montar_payload(b):
     """Valida o formulário e monta o JSON da Carven. Devolve (payload, erros)."""
     erros = []
@@ -899,6 +933,12 @@ def registrar(app, db, login_required):
             d["dados"] = json.loads(r["payload"] or "{}")
         except Exception:
             d["dados"] = {}
+        try:      # nome das cidades (o payload só tem o código IBGE) - para a tela de correção/conferência
+            cc = ((d["dados"].get("comprador") or {}).get("endereco") or {}).get("cidade")
+            cv = (d["dados"].get("venda") or {}).get("cidade")
+            d["cidades"] = {"comprador": nome_do_ibge(cc), "venda": nome_do_ibge(cv) if cv != cc else nome_do_ibge(cc)}
+        except Exception:
+            d["cidades"] = {}
         return jsonify(ok=True, **d)
 
     @app.route("/api/comunicado/<int:id_>/motivos", methods=["GET"])
