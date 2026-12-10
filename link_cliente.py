@@ -425,9 +425,12 @@ def registrar(app, db, login_required):
         dados, erro = f(placa)
         if erro or not dados or not dados.get("modelo"):
             return jsonify(ok=False, erro="placa não encontrada", placa=placa), 404
+        # Bloqueia só pela UF de REGISTRO ATUAL do veículo, e só quando a consulta traz essa UF com certeza.
+        # A UF da placa (emplacamento/origem) não conta: carro transferido para GO mantém a placa de fora
+        # (ex.: OLH5I46, placa TO com CRLV do DETRAN-GO). Sem UF de registro -> gera o link normalmente.
         uf = (dados.get("uf") or "").upper()
         if uf and uf != "GO":
-            return jsonify(ok=False, erro="veículo de outro estado", placa=placa, uf=uf), 422
+            return jsonify(ok=False, erro="veículo registrado em outro estado", placa=placa, uf=uf), 422
         token = secrets.token_urlsafe(24)
         expira = datetime.now(timezone.utc) + timedelta(hours=VALIDADE_HORAS)
         with db(commit=True) as cur:

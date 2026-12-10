@@ -24,13 +24,24 @@ def _so_dig(s):
     return re.sub(r"\D", "", str(s or ""))
 
 
-def _uf(d):
-    """UF do veículo, quando a consulta traz (vazio se não vier)."""
-    v = _achar(d, "uf", "ufPlaca", "uf_placa", "ufJurisdicao", "uf_jurisdicao", "ufEmplacamento")
+def _uf_de(v):
     if isinstance(v, dict):
         v = v.get("sigla") or v.get("uf") or v.get("descricao") or ""
     v = str(v or "").strip().upper()
     return v if re.fullmatch(r"[A-Z]{2}", v) else ""
+
+
+def _uf(d):
+    """UF da PLACA / emplacamento (origem). A letra da placa não diz onde o veículo está registrado hoje:
+    carro transferido para GO mantém a placa de origem. Use só como informação, nunca para bloquear."""
+    return _uf_de(_achar(d, "uf", "ufPlaca", "uf_placa", "ufEmplacamento", "uf_emplacamento"))
+
+
+def _uf_registro(d):
+    """UF de REGISTRO ATUAL (jurisdição) do veículo — só quando a consulta traz um campo que diz isso
+    com certeza. Vazio quando não vier (aí ninguém bloqueia nada por estado). Diego, 09/12/2026 (OLH5I46)."""
+    return _uf_de(_achar(d, "ufJurisdicao", "uf_jurisdicao", "ufRegistro", "uf_registro", "ufRegistroAtual",
+                         "uf_registro_atual", "ufDomicilio", "uf_domicilio"))
 
 
 def _achar(obj, *nomes):
@@ -97,7 +108,8 @@ def registrar(app, login_required):
             "cor": _desc(d.get("cor")) or _desc(_achar(d, "cor")),
             "ano_fab": str(modelo.get("anoFabricacao") or _achar(d, "anoFabricacao") or ""),
             "ano_mod": str(modelo.get("anoModelo") or _achar(d, "anoModelo") or ""),
-            "uf": _uf(d),
+            "uf": _uf_registro(d),          # UF de registro atual (vazio se a consulta não trouxer com certeza)
+            "uf_placa": _uf(d),             # UF da placa/emplacamento (origem) — só informação
         }, None
 
     app.config['AUTO_PLACA'] = consultar_placa
