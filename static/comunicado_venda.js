@@ -1,7 +1,7 @@
 /* comunicado_venda.js - dentro da aba CONSULTAS: sub-aba "Comunicado de venda" (API Carven).
    Passo 1: registrar na Carven (não cobra, gera protocolo). Passo 2: conferir e transmitir (R$ 20). */
 (function () {
-  var TXT_REG = '1. Conferir e registrar na Carven (não cobra)', AMB = null, atual = null;
+  var TXT_REG = '1. Conferir e registrar na Carven (não cobra)', AMB = null, atual = null, EDIT = null;
   function $(id) { return document.getElementById(id); }
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
   function brl(n) { return 'R$ ' + Number(n || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
@@ -123,9 +123,65 @@
      'cv-ccep', 'cv-clog', 'cv-cnum', 'cv-ccomp', 'cv-cbai', 'cv-ccid', 'cv-data', 'cv-valor', 'cv-vcid'].forEach(function (id) { if ($(id)) $(id).value = ''; });
     $('cv-via').value = '1'; $('cv-ufemis').value = 'GO';
     IBGE = { c: null, v: null }; VFIX = false; CFB = null; EXTRA = {}; ATPV = null; atual = null;
+    sairCorrecao();
     $('cv-puxou').textContent = ''; $('cv-conf').innerHTML = ''; msg('');
     $('cv-placa').focus();
   }
+  // ── Corrigir dados de um comunicado registrado e não transmitido (mesmo protocolo, PUT na Carven) ──
+  function isoData(d) { var m = String(d || '').match(/^(\d{2})\/(\d{2})\/(\d{4})$/); return m ? m[3] + '-' + m[2] + '-' + m[1] : String(d || ''); }
+  function sairCorrecao() {
+    EDIT = null;
+    var b = $('cv-reg'); if (b) { b.textContent = (emTeste() ? '1. Registrar no TESTE da Carven (não cobra)' : TXT_REG); b.style.background = ''; }
+    if ($('cv-placa')) $('cv-placa').readOnly = false;
+  }
+  function corrigir(id) {
+    api('/api/comunicado/' + id + '?atualizar=1').then(function (r) {
+      if (!r.ok) { msg('✗ ' + esc(r.erro || 'não encontrado'), 'erro'); return; }
+      if (r.status !== 'registrado') { msg('Esse comunicado não está mais "registrado" (situação: ' + esc(r.situacao || r.status) + ').', 'erro'); return; }
+      var d = r.dados || {}, ve = d.veiculo || {}, crv = ve.crv || {}, v = d.vendedor || {}, c = d.comprador || {}, e = c.endereco || {}, vd = d.venda || {};
+      function por(id_, val) { if ($(id_)) $(id_).value = (val == null ? '' : val); }
+      por('cv-placa', ve.placa); por('cv-renavam', ve.renavam); por('cv-afab', ve.ano_fabricacao); por('cv-amod', ve.ano_modelo);
+      por('cv-crv', crv.numero); por('cv-codseg', crv.codigo_seguranca); por('cv-via', crv.numero_via || 1);
+      por('cv-demis', isoData(crv.data_emissao)); if (crv.uf_emissao) $('cv-ufemis').value = crv.uf_emissao;
+      por('cv-vdoc', mDoc(v.cpf || v.cnpj)); por('cv-vnome', v.nome);
+      por('cv-cdoc', mDoc(c.cpf || c.cnpj)); por('cv-cnome', c.nome);
+      por('cv-ccep', mCep(e.cep)); por('cv-clog', e.logradouro); por('cv-cnum', e.numero); por('cv-ccomp', e.complemento); por('cv-cbai', e.bairro);
+      por('cv-data', isoData(vd.data)); por('cv-valor', vd.valor != null ? Number(vd.valor).toLocaleString('pt-BR', { minimumFractionDigits: 2 }) : '');
+      IBGE = { c: e.cidade || null, v: vd.cidade || e.cidade || null }; VFIX = !!(vd.cidade && vd.cidade !== e.cidade); CFB = null; ATPV = null;
+      try { EXTRA = r.extra ? (typeof r.extra === 'string' ? JSON.parse(r.extra) : r.extra) : {}; } catch (x) { EXTRA = {}; }
+      $('cv-ccid').value = 'cidade IBGE ' + (e.cidade || '?'); $('cv-vcid').value = 'cidade IBGE ' + (vd.cidade || '?');
+      if (dig(e.cep).length === 8) { var vc = vd.cidade, cc = e.cidade; api('/api/comunicado/cidade/' + dig(e.cep)).then(function (j) {
+        if (j.ok && j.ibge === cc) { $('cv-ccid').value = j.cidade; if (vc === cc) $('cv-vcid').value = j.cidade; } }).catch(function () {}); }
+      EDIT = { id: id, protocolo: r.protocolo, placa: ve.placa };
+      $('cv-placa').readOnly = true;
+      var b = $('cv-reg'); b.textContent = '1. Salvar correção na Carven (protocolo ' + r.protocolo + ')'; b.style.background = 'var(--warn)';
+      $('cv-conf').innerHTML = '';
+      msg('✏ <b>Corrigindo o protocolo ' + esc(r.protocolo) + '</b> (' + esc(ve.placa) + '). ' +
+        (r.erro ? 'Motivo do Detran/Carven: <b style="color:var(--red)">' + esc(r.erro) + '</b>. ' : '') +
+        'Corrija o campo errado acima e clique em <b>Salvar correção</b>; depois transmita. ' +
+        '<a href="#" id="cv-sair-corr" style="color:var(--mut)">cancelar correção</a>', 'warn');
+      $('cv-sair-corr').onclick = function (ev) { ev.preventDefault(); limpar(); };
+      window.scrollTo({ top: $('cv-sec').offsetTop, behavior: 'smooth' });
+    }).catch(function (e) { msg('✗ ' + esc(e.message), 'erro'); });
+  }
+  function salvarCorrecao() {
+    var b = $('cv-reg'); if (b.disabled || !EDIT) return;
+    if (!$('cv-data').value) { msg('Digite a <b>data da venda</b>.', 'erro'); $('cv-data').focus(); return; }
+    var id = EDIT.id; b.disabled = true; msg('⏳ Salvando a correção na Carven (protocolo ' + esc(EDIT.protocolo) + ')...');
+    var corpo = dados(); if (ATPV && ATPV.placa === $('cv-placa').value) corpo.atpv_b64 = ATPV.b64;
+    api('/api/comunicado/' + id + '/alterar', 'POST', corpo).then(function (j) {
+      b.disabled = false; lista();
+      if (!j.ok) { msg('✗ Não corrigiu: ' + esc(j.erro), 'erro'); return; }
+      sairCorrecao();
+      msg('✓ Dados corrigidos na Carven (mesmo protocolo ' + esc(j.protocolo) + '). Confira e transmita.', 'ok');
+      mostrarConferir(id);
+    }).catch(function (e) { b.disabled = false; msg('✗ ' + esc(e.message), 'erro'); });
+  }
+  function linkCorrigir(id) {
+    var a = $('cv-msg') && $('cv-msg').querySelector('a[data-corr]');
+    if (a) a.onclick = function (ev) { ev.preventDefault(); corrigir(id); };
+  }
+
   function lerAtpv(arq) {
     if (!/\.pdf$/i.test(arq.name) && arq.type !== 'application/pdf') { msg('Escolha o PDF do ATPV-e.', 'erro'); return; }
     $('cv-puxou').textContent = '⏳ lendo o ATPV-e...';
@@ -249,6 +305,7 @@
   function emTeste() { var t = $('cv-teste'); return !!(t && t.checked); }
 
   function registrar() {
+    if (EDIT) { salvarCorrecao(); return; }
     var b = $('cv-reg'); if (b.disabled) return;
     if (AMB && !AMB.configurado && !emTeste()) { msg('Chaves da Carven não configuradas no Render.', 'erro'); return; }
     if (!$('cv-data').value) { msg('Digite a <b>data da venda</b>.', 'erro'); $('cv-data').focus(); return; }
@@ -257,7 +314,10 @@
     if (ATPV && ATPV.placa === $('cv-placa').value) corpo.atpv_b64 = ATPV.b64;
     api('/api/comunicado', 'POST', corpo).then(function (j) {
       b.disabled = false; lista();
-      if (!j.ok) { msg('✗ ' + esc(j.erro), 'erro'); return; }
+      if (!j.ok) {
+        if (j.corrigir_id) { msg('✗ ' + esc(j.erro) + ' — <a href="#" data-corr="1" style="color:var(--acc);font-weight:700">corrigir dados agora</a>', 'erro'); linkCorrigir(j.corrigir_id); return; }
+        msg('✗ ' + esc(j.erro), 'erro'); return;
+      }
       msg('');
       if (j.alerta) msg('⚠ ' + esc(j.alerta), 'warn');
       mostrarConferir(j.id);
@@ -278,8 +338,11 @@
         '<b>Venda:</b> ' + esc(vd.data) + ' · ' + brl(vd.valor) + ' · ' + esc($('cv-vcid').value || $('cv-ccid').value) + '</div>' +
         '<div style="display:flex;gap:10px;margin-top:12px;flex-wrap:wrap">' +
         '<button class="btn-main" id="cv-tx">2. Transmitir comunicado' + (prod ? ' (' + brl(20) + ')' : ' (teste)') + '</button>' +
-        '<span style="font-size:12px;color:var(--mut);align-self:center">Se algo estiver errado, corrija os campos acima e registre de novo (este protocolo fica sem transmitir).</span></div></div>';
+        '<button class="btn-sec" id="cv-corr" style="color:var(--warn);border-color:var(--warn)">✏ Corrigir dados</button>' +
+        '<span style="font-size:12px;color:var(--mut);align-self:center">Se algo estiver errado (ou o Detran recusou), clique em Corrigir dados — não registre de novo: o protocolo continua o mesmo.</span></div>' +
+        (r.erro ? '<div style="margin-top:8px;font-size:12.5px;color:var(--red)">Último erro: ' + esc(r.erro) + '</div>' : '') + '</div>';
       $('cv-tx').onclick = function () { transmitir(id, prod); };
+      $('cv-corr').onclick = function () { corrigir(id); };
     });
   }
 
@@ -288,7 +351,9 @@
     var b = $('cv-tx'); b.disabled = true; b.textContent = '⏳ Transmitindo...';
     api('/api/comunicado/' + id + '/transmitir', 'POST').then(function (j) {
       lista();
-      if (!j.ok) { b.disabled = false; b.textContent = '2. Transmitir de novo'; msg('✗ Não transmitiu: ' + esc(j.erro), 'erro'); return; }
+      if (!j.ok) { b.disabled = false; b.textContent = '2. Transmitir de novo';
+        msg('✗ Não transmitiu: ' + esc(j.erro) + (j.corrigir ? ' — <a href="#" data-corr="1" style="color:var(--acc);font-weight:700">corrigir dados</a>' : ''), 'erro');
+        if (j.corrigir) linkCorrigir(id); return; }
       $('cv-conf').innerHTML = '';
       msg('✓ Comunicado transmitido · situação: <b>' + esc(j.situacao || '—') + '</b> · <a href="/comunicado/' + id + '/comprovante.pdf" target="_blank" style="color:var(--acc)">abrir comprovante</a>' +
         (j.situacao_cod === 5 ? '' : ' (se a situação ainda não for "Comunicada", clique em ↻ na lista daqui a pouco)'), 'ok');
@@ -342,6 +407,7 @@
       var acoes = [];
       if (r.protocolo) acoes.push('<a href="#" data-a="atu" data-id="' + r.id + '" title="Atualizar situação" style="color:var(--acc)">↻</a>');
       if (r.status === 'registrado') acoes.push('<a href="#" data-a="conf" data-id="' + r.id + '" style="color:var(--acc)">conferir/transmitir</a>');
+      if (r.status === 'registrado') acoes.push('<a href="#" data-a="corr" data-id="' + r.id + '" style="color:var(--warn)">corrigir dados</a>');
       if (r.status === 'transmitido') acoes.push('<a href="/comunicado/' + r.id + '/comprovante.pdf" target="_blank" style="color:var(--acc)">comprovante</a>');
       if (r.protocolo) acoes.push(r.tem_atpv ? '<a href="/comunicado/' + r.id + '/atpv.pdf" target="_blank" style="color:var(--acc)">ATPV</a>'
         : '<a href="#" data-a="anx" data-id="' + r.id + '" style="color:var(--warn)">anexar ATPV</a>');
@@ -362,6 +428,7 @@
         if (q === 'atu') { a.textContent = '…'; api('/api/comunicado/' + id).then(function () { lista(); if ($('cv-hist').children.length) historico(); }); }
         if (q === 'conf') { mostrarConferir(id); window.scrollTo({ top: $('cv-sec').offsetTop, behavior: 'smooth' }); }
         if (q === 'canc') cancelar(id);
+        if (q === 'corr') corrigir(id);
         if (q === 'os') abrirOS(Number(a.getAttribute('data-n')));
         if (q === 'anx') anexarAtpv(id);
         if (q === 'gos') api('/api/comunicado/' + id + '?atualizar=0').then(function (r) { quadroOS(id, r); window.scrollTo({ top: $('cv-conf').offsetTop - 80, behavior: 'smooth' }); });
