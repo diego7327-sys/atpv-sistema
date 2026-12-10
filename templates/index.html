@@ -869,6 +869,7 @@ body.loja #ag-faixa,body.loja #doe-faixa,body.loja #cert-faixa,body.loja #cofre-
       <div class="fg"><label>Arquivo PDF ★</label>
         <input type="file" id="ad-arq" accept="application/pdf,.pdf" onchange="adArquivo(this)"></div>
       <div id="ad-arq-info" style="font-size:12px;color:var(--mut);margin:-4px 0 10px"></div>
+      <div id="ad-prev" style="display:none;margin:0 0 14px"></div>
       <div class="g2">
         <div class="fg"><label>Nome do documento</label>
           <input id="ad-titulo" placeholder="Ex.: Procuração Luciene da Silva Sousa"></div>
@@ -2199,7 +2200,42 @@ function conferirAssin(){
 
 
 // ═══ ASSINAR DOCUMENTO PRONTO (aba própria) ══════════════════
-var AD={pdf:'', arquivo:'', niveis:null, lista:[]};
+var AD={pdf:'', arquivo:'', niveis:null, lista:[], pos:null, pag:0, pags:1};
+// ── onde o cliente vai assinar: o sistema acha a linha "Assinatura..." e mostra; um clique muda o lugar ──
+function adPrevia(pagina){
+  var box=document.getElementById('ad-prev');
+  if(!AD.pdf){ box.style.display='none'; box.innerHTML=''; return; }
+  box.style.display=''; if(pagina==null) box.innerHTML='<div style="font-size:12px;color:var(--mut)">Procurando a linha de assinatura...</div>';
+  fetch('/api/assinar-doc/posicao',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify(pagina==null?{pdf_base64:AD.pdf}:{pdf_base64:AD.pdf, pagina:pagina})})
+  .then(function(r){ return r.json(); }).then(function(d){
+    if(d.erro){ box.innerHTML='<div style="font-size:12px;color:var(--warn)">'+adEsc(d.erro)+'</div>'; return; }
+    if(pagina==null){ AD.pos=d.pos||null; AD.rotulo=d.rotulo||''; }
+    AD.pag=d.pagina; AD.pags=d.paginas; AD.png=d.png; adPreviaDesenha();
+  }).catch(function(){ box.innerHTML=''; });
+}
+function adPreviaDesenha(){
+  var box=document.getElementById('ad-prev'), p=AD.pos;
+  var msg=p ? '<span style="color:var(--acc)">✍ A assinatura vai ficar no quadro vermelho'+(AD.rotulo?' — <b>'+adEsc(AD.rotulo)+'</b>':'')+'</span> · página '+(p.page+1)+'. Se não for aí, clique na página onde o cliente deve assinar.'
+          : '<span style="color:var(--warn)">⚠ Não achei a linha de assinatura neste PDF. Clique na página, no lugar onde o cliente deve assinar.</span>';
+  var nav=AD.pags>1?'<div style="display:flex;align-items:center;gap:8px;margin:6px 0"><button class="btn-fin" '+(AD.pag<=0?'disabled':'')+' onclick="adPrevia('+(AD.pag-1)+')">‹ Página anterior</button><span style="font-size:12px">Página '+(AD.pag+1)+' de '+AD.pags+'</span><button class="btn-fin" '+(AD.pag>=AD.pags-1?'disabled':'')+' onclick="adPrevia('+(AD.pag+1)+')">Próxima página ›</button></div>':'';
+  var q='';
+  if(p && p.page===AD.pag){
+    q='<div style="position:absolute;left:'+p.relative_position_left+'%;bottom:'+p.relative_position_bottom+'%;width:'+p.relative_size_x+'%;height:'+p.relative_size_y+'%;border:2px solid #ff4757;background:rgba(255,71,87,.15);border-radius:3px;pointer-events:none;display:flex;align-items:center;justify-content:center;color:#ff4757;font:700 11px sans-serif">ASSINA AQUI</div>';
+  }
+  box.innerHTML='<div style="font-size:12.5px;margin-bottom:4px">'+msg+'</div>'+nav+
+    '<div id="ad-prev-pg" onclick="adPreviaClique(event)" style="position:relative;display:inline-block;max-width:520px;width:100%;cursor:crosshair;border:1px solid var(--bord);border-radius:6px;overflow:hidden;background:#fff">'+
+    '<img src="'+AD.png+'" style="display:block;width:100%">'+q+'</div>';
+}
+function adPreviaClique(ev){
+  var r=document.getElementById('ad-prev-pg').getBoundingClientRect();
+  var x=(ev.clientX-r.left)/r.width*100, y=(ev.clientY-r.top)/r.height*100;
+  var sx=(AD.pos&&AD.pos.relative_size_x)||24, sy=(AD.pos&&AD.pos.relative_size_y)||6;
+  AD.pos={page:AD.pag, relative_size_x:sx, relative_size_y:sy,
+    relative_position_left:+Math.max(0,Math.min(100-sx,x-sx/2)).toFixed(2),
+    relative_position_bottom:+Math.max(0,Math.min(100-sy,100-y-sy/2)).toFixed(2)};
+  AD.rotulo='lugar escolhido por você'; adPreviaDesenha();
+}
 function adEsc(t){ return String(t==null?'':t).replace(/[&<>"]/g,function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
 function adHojeISO(){ var d=new Date(); d.setMinutes(d.getMinutes()-d.getTimezoneOffset()); return d.toISOString().slice(0,10); }
 function adEntrar(){
@@ -2218,7 +2254,7 @@ function adEntrar(){
 }
 function adArquivo(inp){
   var f=inp.files&&inp.files[0], info=document.getElementById('ad-arq-info');
-  AD.pdf=''; AD.arquivo='';
+  AD.pdf=''; AD.arquivo=''; AD.pos=null; adPrevia();
   if(!f){ info.textContent=''; adAvaliar(); return; }
   if(!/\.pdf$/i.test(f.name) && f.type!=='application/pdf'){ info.innerHTML='<span style="color:var(--red)">O arquivo precisa ser PDF.</span>'; inp.value=''; adAvaliar(); return; }
   if(f.size>10*1024*1024){ info.innerHTML='<span style="color:var(--red)">PDF maior que 10 MB.</span>'; inp.value=''; adAvaliar(); return; }
@@ -2228,7 +2264,7 @@ function adArquivo(inp){
     info.innerHTML='✓ '+adEsc(f.name)+' ('+Math.max(1,Math.round(f.size/1024))+' KB)';
     var t=document.getElementById('ad-titulo');
     if(!t.value) t.value=f.name.replace(/\.pdf$/i,'').replace(/[_]+/g,' ').replace(/\s+/g,' ').trim();
-    adAvaliar();
+    adAvaliar(); adPrevia();
   };
   rd.readAsDataURL(f);
 }
@@ -2253,7 +2289,7 @@ function adEnviar(){
   btn.disabled=true; btn.textContent='Gerando o link...';
   fetch('/api/assinar-doc',{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({pdf_base64:AD.pdf, arquivo:AD.arquivo, titulo:titulo, nome:nome, telefone:fone,
-      cpf:document.getElementById('ad-cpf').value, nivel:nivel})})
+      cpf:document.getElementById('ad-cpf').value, nivel:nivel, posicao_assinatura:AD.pos||null})})
   .then(function(r){ return r.json(); })
   .then(function(d){
     btn.textContent='✍ Gerar link de assinatura'; adAvaliar();
@@ -2261,7 +2297,7 @@ function adEnviar(){
     ASSIN_CTX={tipo:d.titulo||titulo, msg:'documento', aoConferir:function(){ adCarregar(); }};
     abrirModalAssin(d.sign_url, nome, fone, d.doc_token);
     showAlert('✓ Link gerado! '+(d.nivel_rotulo||''),'ok');
-    document.getElementById('ad-arq').value=''; AD.pdf=''; AD.arquivo='';
+    document.getElementById('ad-arq').value=''; AD.pdf=''; AD.arquivo=''; AD.pos=null; adPrevia();
     ['ad-titulo','ad-nome','ad-fone','ad-cpf'].forEach(function(i){ document.getElementById(i).value=''; });
     document.getElementById('ad-arq-info').textContent=''; adAvaliar();
     adHoje();

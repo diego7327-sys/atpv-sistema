@@ -12,6 +12,7 @@ Rotas (só escritório — loja/concessionária não entra):
   GET  /api/assinar-doc               -> lista (de/ate AAAA-MM-DD, q, status)
   POST /api/assinar-doc               -> {pdf_base64, arquivo, titulo, nome, telefone, cpf, email, nivel}
   POST /api/assinar-doc/<id>/atualizar -> consulta a ZapSign e grava a situação
+  POST /api/assinar-doc/posicao       -> acha a linha de assinatura e devolve a página em imagem
 """
 import re
 from datetime import datetime
@@ -48,6 +49,103 @@ STATUS = {
 }
 
 LIMITE_MB = 10
+
+# ── onde assinar: acha a linha de assinatura no PDF pronto ─────────────────
+# Procura o rótulo "Assinatura ..." (ou "Outorgante", "Requerente", "Declarante"...) e a
+# linha logo acima dele; devolve a posição no formato da ZapSign (% da página, página 0 = 1ª).
+_ROTULOS = ("assinatura", "outorgante", "requerente", "declarante", "contratante", "proprietário",
+            "proprietario", "vendedor", "comprador", "interessado")
+_DE_TERCEIRO = ("procurador", "despachante", "testemunha", "outorgado", "servidor", "atendente", "carimbo")
+_NAO_E_ROTULO = ("punho", "atesto", "sob as penas", "assinado eletronicamente", "zapsign", "reconhec")
+
+
+def _linhas_horiz(pg):
+    out = []
+    try:
+        for dr in pg.get_drawings():
+            for it in dr.get("items", []):
+                if it[0] == "l" and abs(it[1].y - it[2].y) < 1.2 and abs(it[2].x - it[1].x) > 50:
+                    out.append((min(it[1].x, it[2].x), max(it[1].x, it[2].x), (it[1].y + it[2].y) / 2))
+                elif it[0] == "re" and it[1].height < 2.2 and it[1].width > 50:
+                    out.append((it[1].x0, it[1].x1, (it[1].y0 + it[1].y1) / 2))
+    except Exception:
+        pass
+    for b in pg.get_text("words"):                       # linha feita com ______
+        if b[4].count("_") >= 8:
+            out.append((b[0], b[2], b[3] - 1))
+    return out
+
+
+def _pos_zapsign(pg, num, x0, x1, ly):
+    """Caixa da assinatura apoiada na linha (x0..x1, altura ly, em pontos)."""
+    W, H = pg.rect.width, pg.rect.height
+    # espaço livre acima da linha (até o texto/linha mais próximo nessa faixa)
+    topo = max(ly - 80, 0)
+    for b in pg.get_text("words"):
+        if b[3] < ly - 3 and b[2] > x0 and b[0] < x1 and b[3] > topo:
+            topo = b[3]
+    for a0, a1, y in _linhas_horiz(pg):
+        if y < ly - 3 and a1 > x0 and a0 < x1 and y > topo:
+            topo = y
+    alt = max(34.0, min(72.0, ly - topo - 3))
+    larg = min(x1 - x0, alt * 2.6)
+    esq = x0 + ((x1 - x0) - larg) / 2
+    base = ly + 3                                        # a assinatura "senta" na linha
+    return {"page": num,
+            "relative_position_left": round(esq / W * 100, 2),
+            "relative_position_bottom": round((H - base) / H * 100, 2),
+            "relative_size_x": round(larg / W * 100, 2),
+            "relative_size_y": round(alt / H * 100, 2)}
+
+
+def achar_assinatura(pdf_bytes):
+    """Devolve (pos, rotulo, num_paginas). pos = None quando não achou."""
+    import pymupdf as fitz
+    doc = fitz.open(stream=pdf_bytes, filetype="pdf")
+    n = doc.page_count
+    melhor = None
+    for num in range(n - 1, -1, -1):                     # de trás para frente: assinatura fica no fim
+        pg = doc[num]
+        if pg.rotation:
+            continue
+        linhas = _linhas_horiz(pg)
+        blocos = pg.get_text("blocks")
+        for b in blocos:
+            txt = " ".join((b[4] or "").split())
+            low = txt.lower()
+            if not txt or len(txt) > 90 or not any(r in low for r in _ROTULOS) or any(r in low for r in _NAO_E_ROTULO):
+                continue
+            terceiro = any(t in low for t in _DE_TERCEIRO)
+            # linha logo acima do rótulo, cruzando o rótulo na horizontal
+            cand = [l for l in linhas if b[1] - 30 <= l[2] <= b[1] + 3 and l[1] > b[0] - 5 and l[0] < b[2] + 5]
+            if cand:
+                l = max(cand, key=lambda l: l[2])
+                x0, x1, ly = l
+            else:
+                cx = (b[0] + b[2]) / 2
+                x0, x1, ly = cx - 110, cx + 110, b[1] - 2
+            nota = (0 if terceiro else 2) + (2 if cand else 0) + (1 if "assinatura" in low else 0)
+            if melhor is None or nota > melhor[0]:
+                melhor = (nota, _pos_zapsign(pg, num, x0, x1, ly), txt)
+        if melhor and melhor[0] >= 4:
+            break
+    doc.close()
+    if not melhor:
+        return None, "", n
+    return melhor[1], melhor[2], n
+
+
+def previa_pagina(pdf_bytes, num):
+    """PNG (base64) da página, para mostrar onde a assinatura vai ficar."""
+    import base64
+    import pymupdf as fitz
+    doc = fitz.open(stream=pdf_bytes, filetype="pdf")
+    num = max(0, min(int(num or 0), doc.page_count - 1))
+    pg = doc[num]
+    pix = pg.get_pixmap(matrix=fitz.Matrix(1.1, 1.1))
+    png = base64.b64encode(pix.tobytes("png")).decode()
+    doc.close()
+    return png, num
 
 
 def _hora_br(dt):
@@ -165,7 +263,14 @@ def registrar(app, db, login_required):
         criar = app.config.get('ASSIN_CRIAR')
         if not criar:
             return jsonify({"erro": "Assinatura eletrônica indisponível agora."}), 503
-        resp = criar({"pdf_base64": pdf, "nome": nome, "telefone": fone, "cpf": cpf,
+        pos = d.get("posicao_assinatura")
+        if not (isinstance(pos, dict) and pos.get("relative_position_bottom") is not None):
+            try:                                     # não veio da tela: acha a linha de assinatura sozinho
+                import base64
+                pos = achar_assinatura(base64.b64decode(pdf))[0] or {}
+            except Exception:
+                pos = {}
+        resp = criar({"pdf_base64": pdf, "posicao_assinatura": pos, "nome": nome, "telefone": fone, "cpf": cpf,
                       "email": (d.get("email") or "").strip(), "nivel": d.get("nivel") or "selfie",
                       "titulo": titulo})
         if isinstance(resp, tuple):              # erro: (jsonify(...), código)
@@ -184,6 +289,36 @@ def registrar(app, db, login_required):
         j["id"] = novo
         j["titulo"] = titulo
         return jsonify(j)
+
+    @app.route("/api/assinar-doc/posicao", methods=["POST"])
+    @login_required
+    def api_assinar_doc_posicao():
+        """Acha a linha de assinatura do PDF e devolve a página em imagem para conferir/ajustar."""
+        if not _escritorio():
+            return jsonify({"erro": "Sem permissão"}), 403
+        import base64
+        d = request.get_json(silent=True) or {}
+        pdf = (d.get("pdf_base64") or "").strip()
+        if pdf.startswith("data:") and "," in pdf[:120]:
+            pdf = pdf.split(",", 1)[1]
+        try:
+            b = base64.b64decode(pdf)
+            pos, rotulo, n = (None, "", None) if d.get("pagina") is not None else achar_assinatura(b)
+            pagina = d.get("pagina") if d.get("pagina") is not None else (pos["page"] if pos else None)
+            if pagina is None:
+                import pymupdf as fitz
+                with fitz.open(stream=b, filetype="pdf") as doc:
+                    n = doc.page_count
+                pagina = n - 1
+            png, pagina = previa_pagina(b, pagina)
+            if n is None:
+                import pymupdf as fitz
+                with fitz.open(stream=b, filetype="pdf") as doc:
+                    n = doc.page_count
+        except Exception:
+            return jsonify({"erro": "Não consegui ler este PDF."}), 400
+        return jsonify({"pos": pos, "rotulo": rotulo, "paginas": n, "pagina": pagina,
+                        "png": "data:image/png;base64," + png})
 
     @app.route("/api/assinar-doc/<int:did>/atualizar", methods=["POST"])
     @login_required
