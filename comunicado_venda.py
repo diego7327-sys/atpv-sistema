@@ -678,13 +678,67 @@ def registrar(app, db, login_required):
             return jsonify(ok=False, id=id_, erro="A Carven não respondeu. Tente de novo em instantes."), 200
         prot = _s(j.get("protocolo")) if isinstance(j, dict) else ""
         if st != 200 or not prot:
-            _atualiza(id_, status="erro", erro=_msg(j))
-            return jsonify(ok=False, id=id_, erro=_msg(j)), 200
+            m = _msg(j)
+            if "API012" in m:
+                with db() as cur:
+                    cur.execute("""SELECT id, protocolo FROM comunicados_venda WHERE placa=%s AND status='registrado'
+                                   AND protocolo <> '' AND id <> %s ORDER BY id DESC LIMIT 1""", (placa, id_))
+                    ja = cur.fetchone()
+                if ja:
+                    m = (f"Já existe o protocolo {ja['protocolo']} desta placa registrado e não transmitido. "
+                         f"Não registre de novo: na lista, clique em \"corrigir dados\" nele, ajuste e transmita. [{m}]")
+                    _atualiza(id_, status="erro", erro=m[:500])
+                    return jsonify(ok=False, id=id_, erro=m, corrigir_id=ja["id"]), 200
+            _atualiza(id_, status="erro", erro=m)
+            return jsonify(ok=False, id=id_, erro=m), 200
         alerta = _s(j.get("status")).lower() == "alerta"
         _atualiza(id_, protocolo=prot, status="registrado", situacao_cod=3 if alerta else 1,
                   situacao="Bloqueada (limite do comprador)" if alerta else "Cadastrada",
                   erro=_msg(j) if alerta else "")
         return jsonify(ok=True, id=id_, protocolo=prot, alerta=_msg(j) if alerta else "")
+
+    @app.route("/api/comunicado/<int:id_>/alterar", methods=["POST"])
+    @login_required
+    def cv_alterar(id_):
+        """Corrige os dados de um comunicado registrado e ainda não transmitido (PUT na Carven, mesmo protocolo).
+        Usado quando a transmissão volta com erro (ex.: 'Data de emissão do CRV divergente da BIN') e a Carven
+        pede para alterar algum campo antes de enviar de novo (API013). Diego, 09/12/2026 (NWF9012)."""
+        if _sem_acesso():
+            return jsonify(ok=False, erro="sem acesso"), 403
+        r = _linha(id_)
+        if not r or not r["protocolo"]:
+            return jsonify(ok=False, erro="Comunicado não registrado."), 404
+        if r["status"] != "registrado":
+            return jsonify(ok=False, erro="Só dá para corrigir comunicado registrado e ainda não transmitido."), 400
+        b = request.get_json(silent=True) or {}
+        payload, erros = montar_payload(b)
+        if erros:
+            return jsonify(ok=False, erro=" ".join(erros)), 400
+        if payload["veiculo"]["placa"] != r["placa"]:
+            return jsonify(ok=False, erro=f"A placa não pode mudar na correção (protocolo da {r['placa']})."), 400
+        try:
+            st, j = carven("PUT", f"/api/comunicacao-venda/{r['protocolo']}", payload, amb=_amb_da_linha(r))
+        except CarvenErro as e:
+            return jsonify(ok=False, erro=str(e)[:400]), 200
+        except Exception as e:
+            return jsonify(ok=False, erro=f"A Carven não respondeu: {str(e)[:150]}"), 200
+        if st != 200 or (isinstance(j, dict) and _s(j.get("status")).lower() == "erro"):
+            return jsonify(ok=False, erro=_msg(j)), 200
+        _atualiza(id_, payload=json.dumps(payload, ensure_ascii=False), vendedor_nome=payload["vendedor"]["nome"],
+                  comprador_nome=payload["comprador"]["nome"], valor=_brl(payload["venda"]["valor"]),
+                  data_venda=payload["venda"]["data"], erro="")
+        ex = b.get("extra") if isinstance(b.get("extra"), dict) else {}
+        ex = {k: _s(ex.get(k))[:80] for k in ("marca_modelo", "chassi") if ex.get(k)}
+        if ex:
+            _atualiza(id_, extra=json.dumps(ex, ensure_ascii=False))
+        if b.get("atpv_b64") and not r.get("atpv_b64") and not r.get("atpv_r2"):
+            pdf_atpv = _pdf_b64(b.get("atpv_b64"))
+            if pdf_atpv:
+                try:
+                    _guardar_atpv(id_, r["placa"], pdf_atpv)
+                except Exception as e:
+                    print("comunicado: não guardou o ATPV", e)
+        return jsonify(ok=True, id=id_, protocolo=r["protocolo"], msg=_msg(j) if isinstance(j, dict) else "")
 
     @app.route("/api/comunicado/<int:id_>/transmitir", methods=["POST"])
     @login_required
@@ -701,8 +755,15 @@ def registrar(app, db, login_required):
         except Exception as e:
             return jsonify(ok=False, erro=f"A Carven não respondeu: {str(e)[:150]}"), 200
         if st != 200:
-            _atualiza(id_, erro=_msg(j))
-            return jsonify(ok=False, erro=_msg(j)), 200
+            m = _msg(j)
+            try:
+                r2 = _sincronizar(_linha(id_))          # traz o motivo real do Detran (ultimo_erro)
+                if r2["erro"] and r2["erro"] not in m:
+                    m = f"{r2['erro']} — corrija os dados (corrigir dados) e transmita de novo. [{m}]"
+            except Exception:
+                pass
+            _atualiza(id_, erro=m[:500])
+            return jsonify(ok=False, erro=m, corrigir=True), 200
         custo = "teste (não cobra)" if _nao_cobra(r["ambiente"]) else _brl(CUSTO)
         _atualiza(id_, status="transmitido", erro="", custo=custo, transmitido=_agora().strftime("%Y-%m-%d %H:%M:%S"),
                   transmitido_por=session.get("user_nome", ""))
