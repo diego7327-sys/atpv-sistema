@@ -70,7 +70,7 @@ body[data-modo=multas] #bt-emitir{background:#ff6b6b;color:#2b0606}
 .item .hora{margin-left:auto;color:var(--mut);font-size:12px}
 .item .l2{color:var(--mut);font-size:13px;margin-top:4px}
 .item .st{display:inline-block;margin-top:8px;font-size:13px;font-weight:600}
-.st.ok{color:var(--acc)} .st.fila,.st.processando{color:#7cb7ff} .st.aguardando{color:var(--warn)} .st.erro,.st.nao_gerado{color:#ff8a95}
+.st.ok{color:var(--acc)} .st.fila,.st.processando{color:#7cb7ff} .st.aguardando{color:var(--warn)} .st.erro,.st.nao_gerado,.st.sem_servico{color:#ff8a95}
 .acoes{display:flex;gap:8px;margin-top:10px}
 .acoes a,.acoes button{flex:1;text-align:center;text-decoration:none;background:var(--surf2);border:1px solid var(--bord);color:var(--txt);border-radius:9px;padding:10px;font-size:14px;font-weight:600}
 .acoes .pri{background:var(--acc);border-color:var(--acc);color:#04211b}
@@ -143,8 +143,9 @@ select:focus{outline:none;border-color:var(--acc)}
     </div>
     <button class="btn" id="bt-emitir" onclick="emitir()">Emitir CRLV</button>
     <div class="msg" id="msg"></div>
-    <p class="dica" id="dica">Só sai o CRLV de veículos com serviço feito pelo Diego Despachante. Se ainda não tiver sido gerado
-      no Detran, o sistema tenta de novo sozinho a cada 4 horas. Quando ficar pronto, o CRLV vai para o e-mail
+    <p class="dica" id="dica">Só sai o CRLV de veículos com serviço feito pelo Diego Despachante (sem serviço do escritório no Detran,
+      o sistema avisa e não tenta de novo). Se o serviço existe mas o CRLV ainda não foi gerado no Detran,
+      o sistema tenta de novo sozinho a cada 4 horas. Quando ficar pronto, o CRLV vai para o e-mail
       do vendedor e aparece aqui na lista.</p>
   </div>
 
@@ -239,7 +240,7 @@ select:focus{outline:none;border-color:var(--acc)}
     if(info.length) h+='<div class="l2">'+info.join(' · ')+'</div>';
     h+='<div class="st '+st+'">'+txt+'</div>';
     if(st==='ok' && i.faltou && i.faltou.length) h+='<div class="em falha">'+((t==='b'||t==='m')?'⚠ Atenção: ':'⚠ Consulta incompleta — não foi possível: ')+i.faltou.map(esc).join('; ')+'</div>';
-    if(st==='erro' && i.erro) h+='<div class="l2">'+esc(i.erro)+'</div>';
+    if((st==='erro'||st==='sem_servico') && i.erro) h+='<div class="l2">'+esc(i.erro)+'</div>';
     if(st==='ok'){
       if(i.email_ok) h+='<div class="em ok">📧 Enviado para '+esc(i.email_para)+' em '+hora(i.email_em)+'</div>';
       else if(i.email_falhou) h+='<div class="em falha">📧 O e-mail não foi'+(i.email_erro?(': '+esc(i.email_erro)):'')+' — use o botão E-mail para mandar de novo.</div>';
