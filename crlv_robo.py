@@ -80,7 +80,14 @@ ALTER TABLE crlv_robo ADD COLUMN IF NOT EXISTS vendedor_email TEXT DEFAULT '';
 ALTER TABLE crlv_robo ADD COLUMN IF NOT EXISTS email_status   TEXT DEFAULT '';
 ALTER TABLE crlv_robo ADD COLUMN IF NOT EXISTS email_para     TEXT DEFAULT '';
 ALTER TABLE crlv_robo ADD COLUMN IF NOT EXISTS email_em       TEXT DEFAULT '';
+UPDATE crlv_robo SET status = 'sem_servico', proxima = '',
+       erro = 'Não consta serviço do escritório Diego Despachante para este veículo no Detran. Sem serviço do escritório não tem como emitir o CRLV — entre em contato com o escritório.'
+ WHERE status IN ('aguardando', 'nao_gerado') AND erro LIKE 'Ainda não há atendimento%';
 """
+# Sem atendimento (serviço) da Caetano/Diego Despachante no Detran não adianta tentar de novo: só sai CRLV de veículo
+# com serviço do escritório. Diego, 11/12/2026 (JKJ3F07).
+MSG_SEM_SERVICO = ("Não consta serviço do escritório Diego Despachante para este veículo no Detran. "
+                   "Sem serviço do escritório não tem como emitir o CRLV — entre em contato com o escritório.")
 LINK_DIAS = 7              # link do PDF para mandar no WhatsApp vale 7 dias
 
 STATUS_TXT = {
@@ -89,6 +96,7 @@ STATUS_TXT = {
     "ok": "Pronto",
     "aguardando": "Ainda não gerado — o sistema tenta de novo sozinho",
     "nao_gerado": "Não gerado (a equipe vai verificar)",
+    "sem_servico": "Não consta serviço do escritório Diego Despachante — não tem como emitir",
     "erro": "Não deu certo (a equipe vai verificar)",
 }
 
@@ -215,8 +223,8 @@ def registrar(app, db, login_required):
                 if r2 and r2["vendedor_email"]:
                     _mandar_email(r2, r2["vendedor_email"], r2["vendedor"])
             elif res.get("sem_atendimento"):
-                _nao_gerado(id_, r["tentativas"] or 0,
-                            "Ainda não há atendimento da Caetano Despachante para este veículo no Detran.")
+                _atualiza(id_, status="sem_servico", tentativas=(r["tentativas"] or 0) + 1, proxima="",
+                          erro=MSG_SEM_SERVICO)
             elif res.get("nao_gerado"):
                 _nao_gerado(id_, r["tentativas"] or 0, "O Detran ainda não liberou o CRLV-e deste veículo.")
             else:
