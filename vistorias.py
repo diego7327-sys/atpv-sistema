@@ -43,6 +43,11 @@ CREATE TABLE IF NOT EXISTS vistorias (
 CREATE INDEX IF NOT EXISTS vistorias_data_idx ON vistorias (data);
 CREATE INDEX IF NOT EXISTS vistorias_os_idx ON vistorias (os_id);
 CREATE INDEX IF NOT EXISTS vistorias_placa_idx ON vistorias (placa);
+-- funcionário que levou a pedido de outro; pagamento registrado depois (data e observação)
+ALTER TABLE vistorias ADD COLUMN IF NOT EXISTS pedido_por TEXT DEFAULT '';
+ALTER TABLE vistorias ADD COLUMN IF NOT EXISTS cliente_pago_em DATE;
+ALTER TABLE vistorias ADD COLUMN IF NOT EXISTS pago_obs TEXT DEFAULT '';
+ALTER TABLE vistorias ADD COLUMN IF NOT EXISTS pago_por TEXT DEFAULT '';
 """
 
 BRT = timezone(timedelta(hours=-3))
@@ -95,9 +100,21 @@ def _placa(v):
     return "".join(ch for ch in (v or "").upper() if ch.isalnum())[:8]
 
 
+SITUACOES = ("pendente", "escritorio", "direto")
+
+
+def _situacao(d):
+    """Uma escolha só na tela: pendente (registrar depois) | escritorio (pagou ao escritório) | direto (na vistoria)."""
+    s = d.get("situacao")
+    if s in SITUACOES:
+        return ('direto', True) if s == 'direto' else ('acerto', s == 'escritorio')
+    pag = d.get("pagamento") if d.get("pagamento") in PAGAMENTOS else "acerto"
+    return pag, (bool(d.get("cliente_pagou")) if pag == "acerto" else True)
+
+
 def _saida(r):
     d = dict(r)
-    for k in ('data', 'acerto_pago_em', 'acerto_de', 'acerto_ate'):
+    for k in ('data', 'acerto_pago_em', 'acerto_de', 'acerto_ate', 'cliente_pago_em'):
         if d.get(k):
             d[k] = d[k].isoformat()
     for k in ('criado', 'atualizado', 'excluido_em'):
@@ -152,7 +169,7 @@ def registrar(app, db, equipe, ocorrencia):
             else:
                 cond.append("v.data BETWEEN %s AND %s"); par += [de, ate]
             if a.get("funcionario"):
-                cond.append("v.funcionario = %s"); par.append(a.get("funcionario"))
+                cond.append("(v.funcionario = %s OR v.pedido_por = %s)"); par += [a.get("funcionario")] * 2
             if a.get("local"):
                 cond.append("v.local = %s"); par.append(a.get("local"))
             f = a.get("filtro") or ""
@@ -239,9 +256,11 @@ def registrar(app, db, equipe, ocorrencia):
         placa = _placa(d.get("placa"))
         func = (d.get("funcionario") or "").strip().upper()
         local = (d.get("local") or "").strip().upper()
-        pag = d.get("pagamento") if d.get("pagamento") in PAGAMENTOS else "acerto"
+        pag, pagou = _situacao(d)
         res = d.get("resultado") if d.get("resultado") in RESULTADOS else ""
-        pagou = bool(d.get("cliente_pagou")) if pag == "acerto" else True
+        pedido = (d.get("pedido_por") or "").strip().upper()
+        if pedido == func:
+            pedido = ""
         if not placa:
             return jsonify({"erro": "Informe a placa."}), 400
         if not func:
@@ -250,7 +269,7 @@ def registrar(app, db, equipe, ocorrencia):
             with db(commit=True) as cur:
                 os_id = _os_id(cur, d.get("os_numero"))
                 vals = (dt, placa, (d.get("cliente") or "").strip().upper(), os_id, func, local,
-                        _num(d.get("valor"), VALOR_PADRAO), pag, pagou, res, (d.get("obs") or "").strip())
+                        _num(d.get("valor"), VALOR_PADRAO), pag, pagou, res, (d.get("obs") or "").strip(), pedido)
                 if vid:
                     cur.execute("SELECT * FROM vistorias WHERE id = %s AND excluido_em IS NULL", (vid,))
                     ant = cur.fetchone()
@@ -259,20 +278,25 @@ def registrar(app, db, equipe, ocorrencia):
                     if ant['acerto_id'] and (pag != ant['pagamento'] or _num(d.get("valor"), VALOR_PADRAO) != ant['valor']) and not _admin():
                         return jsonify({"erro": "Esta vistoria já foi acertada com a vistoriadora. Só o administrador muda valor ou forma de pagamento."}), 400
                     cur.execute("""UPDATE vistorias SET data=%s, placa=%s, cliente=%s, os_id=%s, funcionario=%s, local=%s,
-                                   valor=%s, pagamento=%s, cliente_pagou=%s, resultado=%s, obs=%s, atualizado=NOW()
+                                   valor=%s, pagamento=%s, cliente_pagou=%s, resultado=%s, obs=%s, pedido_por=%s, atualizado=NOW()
                                    WHERE id=%s""", vals + (vid,))
+                    if (pag, pagou) != (ant['pagamento'], ant['cliente_pagou']):
+                        cur.execute("UPDATE vistorias SET cliente_pago_em=%s, pago_por=%s WHERE id=%s",
+                                    (_hoje() if pagou else None, _eu() if pagou else '', vid))
                     if pag == 'direto' and ant['acerto_id']:
                         cur.execute("UPDATE vistorias SET acerto_id = NULL WHERE id = %s", (vid,))
                     if os_id and os_id != ant['os_id']:
                         ocorrencia(cur, os_id, 'outras', 'Vistoria de %s ligada a esta OS (levou: %s)' % (dt.strftime('%d/%m/%Y'), func))
                 else:
                     cur.execute("""INSERT INTO vistorias (data, placa, cliente, os_id, funcionario, local, valor, pagamento,
-                                   cliente_pagou, resultado, obs, user_nome) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
-                                   RETURNING id""", vals + (_eu(),))
+                                   cliente_pagou, resultado, obs, pedido_por, user_nome, cliente_pago_em, pago_por)
+                                   VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
+                                vals + (_eu(), dt if pagou else None, _eu() if pagou else ''))
                     vid = cur.fetchone()['id']
                     if os_id:
-                        ocorrencia(cur, os_id, 'outras', 'Vistoria registrada em %s — levou: %s%s · %s' % (
-                            dt.strftime('%d/%m/%Y'), func, (' · ' + local) if local else '',
+                        ocorrencia(cur, os_id, 'outras', 'Vistoria registrada em %s — levou: %s%s%s · %s' % (
+                            dt.strftime('%d/%m/%Y'), func, (' (a pedido de %s)' % pedido) if pedido else '',
+                            (' · ' + local) if local else '',
                             'cliente pagou direto na vistoria' if pag == 'direto' else
                             ('cliente já pagou ao escritório' if pagou else 'cliente ainda não pagou')))
                 cur.execute(SELECT + " WHERE v.id = %s", (vid,))
@@ -290,6 +314,35 @@ def registrar(app, db, equipe, ocorrencia):
                         (bool(d.get("pagou")), vid))
             if not cur.fetchone():
                 return jsonify({"erro": "Vistoria não encontrada."}), 404
+        return jsonify({"ok": True})
+
+    @app.route("/api/vistorias/<int:vid>/pagamento", methods=["POST"])
+    @equipe
+    def vist_pagamento(vid):
+        """Registrar depois: o cliente pagou ao escritório, depositou direto na vistoria, ou voltar para pendente."""
+        d = request.get_json(silent=True) or {}
+        sit = d.get("situacao")
+        if sit not in SITUACOES:
+            return jsonify({"erro": "Escolha como o cliente pagou."}), 400
+        quando = _data(d.get("data")) or _hoje()
+        obs = (d.get("obs") or "").strip()
+        with db(commit=True) as cur:
+            cur.execute("SELECT * FROM vistorias WHERE id = %s AND excluido_em IS NULL FOR UPDATE", (vid,))
+            v = cur.fetchone()
+            if not v:
+                return jsonify({"erro": "Vistoria não encontrada."}), 404
+            if sit == 'direto' and v['acerto_id']:
+                return jsonify({"erro": "Esta vistoria já foi acertada: o escritório já pagou a vistoriadora. "
+                                        "Se o cliente pagou, marque \"pagou ao escritório\"."}), 400
+            pag, pagou = ('direto', True) if sit == 'direto' else ('acerto', sit == 'escritorio')
+            cur.execute("""UPDATE vistorias SET pagamento=%s, cliente_pagou=%s, cliente_pago_em=%s, pago_obs=%s, pago_por=%s,
+                           atualizado=NOW() WHERE id=%s""",
+                        (pag, pagou, quando if pagou else None, obs if pagou else '', _eu() if pagou else '', vid))
+            if v['os_id'] and pagou:
+                ocorrencia(cur, v['os_id'], 'outras', 'Vistoria de %s: %s em %s%s' % (
+                    v['data'].strftime('%d/%m/%Y'),
+                    'cliente depositou direto na vistoria' if sit == 'direto' else 'cliente pagou ao escritório',
+                    quando.strftime('%d/%m/%Y'), (' — ' + obs) if obs else ''))
         return jsonify({"ok": True})
 
     @app.route("/api/vistorias/<int:vid>", methods=["DELETE"])
