@@ -73,6 +73,13 @@ tr.osit-rep td,tr.osit-hon td{border-bottom:2px solid var(--bg)}
 .os-et-prox:hover{filter:brightness(1.1)}
 .os-et-concl{padding:10px 16px;font-size:13px;font-weight:700;border-radius:9px;cursor:pointer;border:1px solid var(--acc);background:rgba(0,212,170,.12);color:var(--acc);font-family:var(--font)}
 .os-et-fim{font-weight:800;color:var(--acc);font-size:14px}
+.vist-tag{display:inline-block;padding:2px 7px;border-radius:5px;font-size:11px;font-weight:700;white-space:nowrap}
+.vist-tag.ok{background:rgba(0,212,170,.14);color:var(--acc)}
+.vist-tag.deve{background:rgba(255,71,87,.16);color:var(--red)}
+.vist-tag.pend{background:rgba(255,165,2,.16);color:var(--warn)}
+.vist-box{margin:0 0 12px;padding:10px 12px;border:1px solid var(--bord);border-radius:9px;background:var(--surf2);font-size:12.5px}
+.vist-box.aviso{border-color:rgba(255,165,2,.55);background:rgba(255,165,2,.08)}
+.vist-lin{padding:3px 0}
 .os-parada{display:inline-block;margin-left:5px;padding:3px 7px;border-radius:5px;font-size:10.5px;font-weight:800;background:var(--red);color:#fff;white-space:nowrap;vertical-align:middle}
 .os-parada.g{font-size:12px;padding:4px 9px}
 .os-b:focus-visible,.btn-main:focus-visible,.btn-sec:focus-visible{outline:2px solid #fff;outline-offset:2px}
@@ -299,11 +306,41 @@ input[type=date].os-dt,.fg input[type=date]{color-scheme:dark}
 <div id="fc-os" class="ftc fields">
   <div class="os-sub" id="os-sub">
     <button data-v="lista" class="on" onclick="osVer('lista')">📋 Ordens de Serviço</button>
+    <button data-v="vist" onclick="osVer('vist')">🔍 Vistorias</button>
     <button data-v="clientes" onclick="osVer('clientes')">👤 Clientes</button>
     <button data-v="veiculos" onclick="osVer('veiculos')">🚗 Veículos</button>
     <button data-v="servicos" onclick="osVer('servicos')">🏷 Tabela de Serviços</button>
     <button data-v="fin" onclick="osVer('fin')">💰 Financeiro</button>
     <button data-v="sim" onclick="osVer('sim')">💳 Simulador de parcelamento</button>
+  </div>
+
+  <!-- VISTORIAS -->
+  <div id="osv-vist" style="display:none">
+    <div class="fb-title" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">🔍 Controle de vistorias
+      <span style="display:flex;gap:6px;flex-wrap:wrap">
+        <button class="os-b" id="vist-btn-acerto" onclick="osVistAcerto()">💵 Acerto com a vistoria</button>
+        <button class="os-b pri" onclick="osVistModal()">+ Registrar vistoria</button>
+      </span></div>
+    <div class="os-cards" id="vist-cards"></div>
+    <div class="os-filtros">
+      <div class="fg"><label>Localizar</label><input id="vist-q" placeholder="Placa, cliente ou nº da OS (qualquer data)" onkeydown="if(event.key==='Enter')osVistCarregar()"></div>
+      <div class="fg"><label>De</label><input type="date" id="vist-de" onchange="osVistCarregar()"></div>
+      <div class="fg"><label>Até</label><input type="date" id="vist-ate" onchange="osVistCarregar()"></div>
+      <div class="fg"><label>Quem levou</label><select id="vist-func" onchange="osVistCarregar()"></select></div>
+      <div class="fg"><label>Vistoria (local)</label><select id="vist-local" onchange="osVistCarregar()"></select></div>
+      <div class="fg"><label>Mostrar</label><select id="vist-filtro" onchange="osVistCarregar()">
+        <option value="">Todas</option><option value="cliente_deve">Cliente ainda não pagou</option>
+        <option value="a_acertar">Falta acertar com a vistoria</option><option value="direto">Cliente pagou direto na vistoria</option></select></div>
+      <div style="display:flex;gap:4px;align-items:flex-end;flex-wrap:wrap">
+        <button class="os-b" onclick="osVistPeriodo('hoje')">Hoje</button><button class="os-b" onclick="osVistPeriodo('semana')">Semana</button>
+        <button class="os-b" onclick="osVistPeriodo('mes')">Mês</button></div>
+    </div>
+    <div id="vist-resumo" style="margin:4px 0 10px"></div>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Data</th><th>Placa</th><th>Cliente</th><th>OS</th><th>Quem levou</th><th>Vistoria</th>
+        <th style="text-align:right">Valor</th><th>Pagamento</th><th>Acerto c/ vistoria</th><th></th></tr></thead>
+      <tbody id="vist-tbody"><tr><td colspan="10" class="os-vazio">Carregando...</td></tr></tbody>
+    </table></div>
   </div>
 
   <!-- LISTA DE OS -->
@@ -743,7 +780,7 @@ function osEntrar(){
 function osVer(v){
   OS.vista=v;
   document.querySelectorAll('#os-sub button').forEach(function(b){ b.classList.toggle('on', b.getAttribute('data-v')===v); });
-  ['lista','os','nova','clientes','veiculos','servicos','fin','sim'].forEach(function(k){ osE('osv-'+k).style.display = k===v?'':'none'; });
+  ['lista','os','nova','vist','clientes','veiculos','servicos','fin','sim'].forEach(function(k){ osE('osv-'+k).style.display = k===v?'':'none'; });
   var soF=!!OS.soFicha; osE('osv-clientes').classList.toggle('so-ficha', v==='clientes' && !!soF);   // vindo dos Relatórios: só a ficha do parceiro
   if(v==='nova'){ window.scrollTo({top:0}); return; }
   if(v==='lista'){
@@ -755,6 +792,181 @@ function osVer(v){
   if(v==='servicos') osSvLista();
   if(v==='fin') osFinAba(OS.finAba||'extrato');
   if(v==='sim') osSimAbrir();
+  if(v==='vist') osVistEntrar();
+}
+
+// ═══ VISTORIAS: quem levou, onde, se o cliente pagou e o acerto com a vistoriadora ═══
+var VIST={dados:null};
+function osVistPgLabel(v){
+  if(v.pagamento==='direto') return '<span class="vist-tag ok">Cliente pagou direto na vistoria</span>';
+  return v.cliente_pagou ? '<span class="vist-tag ok" title="Clique para marcar como NÃO pago" style="cursor:pointer" onclick="osVistPagou('+v.id+',false)">✔ Cliente pagou ao escritório</span>'
+                         : '<span class="vist-tag deve" title="Clique quando o cliente pagar" style="cursor:pointer" onclick="osVistPagou('+v.id+',true)">✖ Cliente não pagou</span>';
+}
+function osVistAcLabel(v){
+  if(v.pagamento==='direto') return '<span class="os-small">— não precisa</span>';
+  if(v.acerto_id) return '<span class="vist-tag ok">Pago em '+osBr(v.acerto_pago_em)+'</span>';
+  return '<span class="vist-tag pend">Falta acertar</span>';
+}
+function osVistEntrar(){
+  if(!osE('vist-de').value){ osE('vist-de').value=osHoje(); osE('vist-ate').value=osHoje(); }
+  osVistCarregar();
+}
+function osVistPeriodo(t){
+  var h=osHoje(), d=new Date(h+'T12:00:00');
+  if(t==='semana'){ var dw=(d.getDay()+6)%7; d.setDate(d.getDate()-dw); }
+  if(t==='mes') d.setDate(1);
+  osE('vist-q').value=''; osE('vist-de').value=t==='hoje'?h:d.toISOString().slice(0,10); osE('vist-ate').value=h; osVistCarregar();
+}
+function osVistCarregar(){
+  var qs='de='+osE('vist-de').value+'&ate='+osE('vist-ate').value+'&q='+encodeURIComponent(osE('vist-q').value.trim())+
+    '&funcionario='+encodeURIComponent(osE('vist-func').value||'')+'&local='+encodeURIComponent(osE('vist-local').value||'')+'&filtro='+osE('vist-filtro').value;
+  osApi('/api/vistorias?'+qs).then(function(r){ VIST.dados=r; osVistRender(); }).catch(osErr);
+}
+function osVistRender(){
+  var r=VIST.dados, q=r.quadros;
+  var sf=function(id,lst,vazio){ var el=osE(id), at=el.value; el.innerHTML='<option value="">'+vazio+'</option>'+lst.map(function(x){ return '<option'+(x===at?' selected':'')+'>'+osEsc(x)+'</option>'; }).join(''); };
+  sf('vist-func', r.equipe, 'Todos'); sf('vist-local', r.locais, 'Todas');
+  osE('vist-btn-acerto').style.display=r.admin?'':'none';
+  var hf=(r.hoje_func||[]).map(function(x){ return osEsc(x.funcionario.split(' ')[0])+' '+x.n; }).join(' · ');
+  osE('vist-cards').innerHTML=
+    '<div class="os-card" onclick="osVistPeriodo(\'hoje\')"><div class="v" style="color:var(--acc)">'+q.hoje+'</div><div class="l">🔍 Vistorias hoje'+(hf?'<br><span style="opacity:.85">'+hf+'</span>':'')+'</div></div>'+
+    '<div class="os-card" style="'+(q.deve_n?'border-color:rgba(255,71,87,.6)':'')+'" onclick="osVistFiltro(\'cliente_deve\')"><div class="v" style="color:'+(q.deve_n?'var(--red)':'var(--mut)')+';font-size:16px">'+osR(q.deve_v)+'</div><div class="l">✖ '+q.deve_n+' vistoria(s) que o cliente não pagou</div></div>'+
+    '<div class="os-card" onclick="osVistFiltro(\'a_acertar\')"><div class="v" style="color:var(--warn);font-size:16px">'+osR(q.acertar_v)+'</div><div class="l">💵 '+q.acertar_n+' para acertar com a vistoria'+
+      ((r.por_local||[]).length?'<br><span style="opacity:.85">'+r.por_local.map(function(l){ return osEsc(l.local)+': '+l.n+' desde '+osBr(l.desde); }).join(' · ')+'</span>':'')+'</div></div>';
+  var pf=r.por_func||[];
+  osE('vist-resumo').innerHTML=r.itens.length?'<span class="os-small"><b>'+r.itens.length+' vistoria(s) na lista</b> · por funcionário: '+
+    pf.map(function(x){ return '<b>'+osEsc(x.funcionario)+'</b> '+x.n; }).join(' · ')+' · total '+osR(r.itens.reduce(function(a,v){ return a+v.valor; },0))+'</span>':'';
+  osE('vist-tbody').innerHTML=r.itens.length?r.itens.map(function(v){
+    return '<tr><td>'+osBr(v.data)+'</td><td><b>'+osEsc(v.placa)+'</b>'+(v.resultado==='reprovada'?' <span class="vist-tag deve">reprovada</span>':'')+'</td><td>'+osEsc(v.cliente)+'</td>'+
+      '<td>'+(v.os_numero?'<a href="#" style="color:var(--acc);font-weight:700" onclick="osAbrir('+v.os_numero+');return false">'+v.os_numero+'</a>':'<span class="os-small">—</span>')+'</td>'+
+      '<td>'+osEsc(v.funcionario)+'</td><td>'+osEsc(v.local)+'</td><td style="text-align:right">'+osR(v.valor)+'</td>'+
+      '<td>'+osVistPgLabel(v)+'</td><td>'+osVistAcLabel(v)+'</td>'+
+      '<td style="white-space:nowrap"><button class="os-b" onclick="osVistModal('+v.id+')">✏</button>'+(r.admin&&!v.acerto_id?' <button class="os-b del" onclick="osVistExcluir('+v.id+')">🗑</button>':'')+'</td></tr>'+
+      (v.obs?'<tr><td></td><td colspan="9" class="os-small" style="padding-top:0">📝 '+osEsc(v.obs)+'</td></tr>':'');
+  }).join(''):'<tr><td colspan="10" class="os-vazio">Nenhuma vistoria neste período.</td></tr>';
+}
+function osVistFiltro(f){ osE('vist-q').value=''; osE('vist-filtro').value=f; osE('vist-de').value='2020-01-01'; osE('vist-ate').value=osHoje(); osVistCarregar(); }
+function osVistAchar(id){ var l=(VIST.dados&&VIST.dados.itens)||[]; for(var i=0;i<l.length;i++) if(l[i].id===id) return l[i]; return (VIST.os||[]).filter(function(x){ return x.id===id; })[0]; }
+function osVistModal(id, pre){
+  var go=function(){
+    var r=VIST.dados, v=id?osVistAchar(id):null; pre=pre||{};
+    v=v||{data:osHoje(), placa:pre.placa||'', cliente:pre.cliente||'', os_numero:pre.os||'', funcionario:r.eu, local:r.locais.length===1?r.locais[0]:'',
+          valor:'', pagamento:'acerto', cliente_pagou:false, resultado:'', obs:''};
+    var eq=r.equipe.slice(); if(v.funcionario && eq.indexOf(v.funcionario)<0) eq.unshift(v.funcionario);
+    var vl=v.valor!==''?v.valor:(r.valor_local[v.local]||r.valor_padrao);
+    osModal(id?'✏ Editar vistoria':'🔍 Registrar vistoria',
+      '<div class="g3"><div class="fg"><label>Data *</label><input type="date" id="vm-data" value="'+osEsc(v.data)+'"></div>'+
+      '<div class="fg"><label>Placa *</label><input id="vm-placa" value="'+osEsc(v.placa)+'" style="text-transform:uppercase" oninput="osDeb(\'vmp\',osVistPlaca)"></div>'+
+      '<div class="fg"><label>Nº da OS</label><input id="vm-os" value="'+osEsc(v.os_numero||'')+'" placeholder="ligar a uma OS"></div></div>'+
+      '<div id="vm-os-sug" class="os-small" style="margin:-4px 0 8px"></div>'+
+      '<div class="fg"><label>Cliente</label><input id="vm-cliente" value="'+osEsc(v.cliente)+'" style="text-transform:uppercase"></div>'+
+      '<div class="g3"><div class="fg"><label>Quem levou *</label><select id="vm-func">'+eq.map(function(x){ return '<option'+(x===v.funcionario?' selected':'')+'>'+osEsc(x)+'</option>'; }).join('')+'</select></div>'+
+      '<div class="fg"><label>Vistoria (local)</label><input id="vm-local" list="vm-locais" value="'+osEsc(v.local)+'" placeholder="nome da vistoriadora" style="text-transform:uppercase" onchange="osVistLocalValor()">'+
+        '<datalist id="vm-locais">'+r.locais.map(function(x){ return '<option value="'+osEsc(x)+'">'; }).join('')+'</datalist></div>'+
+      '<div class="fg"><label>Valor da vistoria (R$)</label><input id="vm-valor" value="'+osN(vl)+'"></div></div>'+
+      '<div class="g2"><div class="fg"><label>Como foi paga *</label><select id="vm-pag" onchange="osVistPagUI()">'+
+        '<option value="acerto"'+(v.pagamento==='acerto'?' selected':'')+'>Escritório paga a vistoria no acerto (semana/15 dias/mês)</option>'+
+        '<option value="direto"'+(v.pagamento==='direto'?' selected':'')+'>Cliente pagou direto na vistoria</option></select></div>'+
+      '<div class="fg" id="vm-pagou-box"><label>O cliente já pagou a vistoria ao escritório?</label><select id="vm-pagou">'+
+        '<option value="0"'+(!v.cliente_pagou?' selected':'')+'>Não, ainda não pagou</option><option value="1"'+(v.cliente_pagou?' selected':'')+'>Sim, já pagou</option></select></div></div>'+
+      '<div class="g2"><div class="fg"><label>Resultado</label><select id="vm-res"><option value="">—</option>'+
+        '<option value="aprovada"'+(v.resultado==='aprovada'?' selected':'')+'>Aprovada</option><option value="reprovada"'+(v.resultado==='reprovada'?' selected':'')+'>Reprovada</option></select></div>'+
+      '<div class="fg"><label>Observação</label><input id="vm-obs" value="'+osEsc(v.obs)+'"></div></div>'+
+      (v.acerto_id?'<div class="os-small" style="color:var(--warn)">Esta vistoria já foi acertada com a vistoriadora em '+osBr(v.acerto_pago_em)+'.</div>':'')+
+      '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px"><button class="os-b" onclick="osFechar()">Cancelar</button>'+
+      '<button class="os-b pri" onclick="osVistSalvar('+(id||0)+')">💾 Salvar</button></div>');
+    osVistPagUI(); if(!id && v.placa) osVistPlaca();
+  };
+  if(VIST.dados) go(); else osApi('/api/vistorias?de='+osHoje()+'&ate='+osHoje()).then(function(r){ VIST.dados=r; go(); }).catch(osErr);
+}
+function osVistPagUI(){ osE('vm-pagou-box').style.visibility=osE('vm-pag').value==='direto'?'hidden':''; }
+function osVistLocalValor(){ var l=osE('vm-local').value.trim().toUpperCase(), vl=VIST.dados.valor_local[l]; if(vl) osE('vm-valor').value=osN(vl); }
+function osVistPlaca(){
+  var pl=osE('vm-placa').value.replace(/[^A-Za-z0-9]/g,'').toUpperCase(), box=osE('vm-os-sug');
+  if(pl.length<7){ box.innerHTML=''; return; }
+  osApi('/api/vistorias/os-da-placa?placa='+pl).then(function(r){
+    if(r.cliente && !osE('vm-cliente').value) osE('vm-cliente').value=r.cliente;
+    if(!r.os.length){ box.innerHTML='Nenhuma OS com essa placa.'; return; }
+    box.innerHTML='OS desta placa: '+r.os.map(function(o){
+      return '<a href="#" style="color:var(--acc)" onclick="osE(\'vm-os\').value=\''+o.numero+'\';osE(\'vm-cliente\').value=osE(\'vm-cliente\').value||\''+osEsc(o.cliente).replace(/'/g,'')+'\';return false"><b>'+o.numero+'</b></a> ('+osEsc(OS_STATUS[o.status]||o.status)+', '+o.data+(o.tem_vistoria?', tem vistoria':'')+')';
+    }).join(' · ')+' — clique para ligar';
+    if(!osE('vm-os').value){ var c=r.os.filter(function(o){ return o.tem_vistoria && ['andamento','detran','disponivel','orcamento'].indexOf(o.status)>=0; })[0]; if(c) osE('vm-os').value=c.numero; }
+  }).catch(function(){});
+}
+function osVistSalvar(id){
+  var b={id:id||null, data:osE('vm-data').value, placa:osE('vm-placa').value, os_numero:osE('vm-os').value.trim(), cliente:osE('vm-cliente').value,
+         funcionario:osE('vm-func').value, local:osE('vm-local').value, valor:osE('vm-valor').value, pagamento:osE('vm-pag').value,
+         cliente_pagou:osE('vm-pagou').value==='1', resultado:osE('vm-res').value, obs:osE('vm-obs').value};
+  osApi('/api/vistorias','POST',b).then(function(){ osFechar(); osMsg('Vistoria salva.');
+    if(OS.vista==='vist') osVistCarregar(); else if(OS.vista==='os' && OS.atual) osAbrir(OS.atual.os.numero); }).catch(osErr);
+}
+function osVistPagou(id, pagou){
+  osApi('/api/vistorias/'+id+'/cliente-pagou','POST',{pagou:pagou}).then(function(){
+    if(OS.vista==='vist') osVistCarregar(); else if(OS.atual) osVistBox(OS.atual); }).catch(osErr);
+}
+function osVistExcluir(id){
+  if(!confirm('Excluir esta vistoria?')) return;
+  osApi('/api/vistorias/'+id,'DELETE').then(function(){ osMsg('Vistoria excluída.'); osVistCarregar(); }).catch(osErr);
+}
+// acerto com a vistoriadora: escolhe a vistoria e até quando, confere a lista e marca como pago
+function osVistAcerto(){
+  var r=VIST.dados||{por_local:[]}, l0=(r.por_local[0]||{}).local||'';
+  osModal('💵 Acerto com a vistoria',
+    '<div class="os-linha" style="align-items:flex-end;flex-wrap:wrap;gap:8px">'+
+    '<div class="fg"><label>Vistoria</label><select id="va-local" onchange="osVistAcertoLista()">'+(r.por_local.length?r.por_local.map(function(l){ return '<option value="'+osEsc(l.local==='(sem local)'?'':l.local)+'">'+osEsc(l.local)+' — '+l.n+' pendente(s)</option>'; }).join(''):'<option value="">(nada pendente)</option>')+'</select></div>'+
+    '<div class="fg"><label>Vistorias até</label><input type="date" id="va-ate" value="'+osHoje()+'" onchange="osVistAcertoLista()"></div>'+
+    '<div class="fg"><label>Pago em</label><input type="date" id="va-pago" value="'+osHoje()+'"></div></div>'+
+    '<div id="va-lista" style="margin-top:10px"></div><div id="va-hist" style="margin-top:14px"></div>', true);
+  osVistAcertoLista();
+}
+function osVistAcertoLista(){
+  var loc=osE('va-local').value;
+  osApi('/api/vistorias/acerto?local='+encodeURIComponent(loc)+'&ate='+osE('va-ate').value).then(function(r){
+    VIST.ac=r.itens;
+    osE('va-lista').innerHTML=r.itens.length?
+      '<table style="width:100%"><thead><tr><th><input type="checkbox" checked onchange="document.querySelectorAll(\'.va-ck\').forEach(function(c){c.checked=this.checked;}.bind(this));osVistAcertoTotal()"></th><th>Data</th><th>Placa</th><th>Cliente</th><th>Quem levou</th><th style="text-align:right">Valor</th><th>Cliente pagou?</th></tr></thead><tbody>'+
+      r.itens.map(function(v){ return '<tr><td><input type="checkbox" class="va-ck" value="'+v.id+'" checked onchange="osVistAcertoTotal()"></td><td>'+osBr(v.data)+'</td><td>'+osEsc(v.placa)+'</td><td>'+osEsc(v.cliente)+'</td><td>'+osEsc(v.funcionario)+'</td><td style="text-align:right">'+osR(v.valor)+'</td><td>'+(v.cliente_pagou?'✔':'<span style="color:var(--red)">✖ não</span>')+'</td></tr>'; }).join('')+
+      '</tbody></table><div style="display:flex;justify-content:flex-end;align-items:center;gap:12px;margin-top:10px"><b id="va-total"></b>'+
+      '<button class="os-b pri" onclick="osVistAcertoSalvar()">✔ Marcar como pago à vistoria</button></div>'
+      :'<div class="os-vazio">Nenhuma vistoria pendente de acerto para esta vistoriadora até essa data.</div>';
+    osVistAcertoTotal();
+    osE('va-hist').innerHTML=r.historico.length?'<div class="fb-title" style="font-size:12px">Acertos feitos</div><table style="width:100%"><tbody>'+
+      r.historico.map(function(a){ return '<tr><td>'+osBr(a.pago_em)+'</td><td>'+osEsc(a.local)+'</td><td>'+osBr(a.de)+' a '+osBr(a.ate)+'</td><td>'+a.qtd+' vistoria(s)</td><td style="text-align:right">'+osR(a.valor)+'</td><td class="os-small">'+osEsc(a.user_nome)+'</td><td><button class="os-b del" onclick="osVistAcertoDesfazer('+a.id+')">Desfazer</button></td></tr>'; }).join('')+'</tbody></table>':'';
+  }).catch(osErr);
+}
+function osVistAcertoTotal(){
+  var el=osE('va-total'); if(!el) return; var t=0, n=0;
+  document.querySelectorAll('.va-ck').forEach(function(c){ if(c.checked){ n++; var v=(VIST.ac||[]).filter(function(x){ return String(x.id)===c.value; })[0]; if(v) t+=v.valor; } });
+  el.textContent=n+' vistoria(s) · '+osR(t);
+}
+function osVistAcertoSalvar(){
+  var ids=[]; document.querySelectorAll('.va-ck').forEach(function(c){ if(c.checked) ids.push(+c.value); });
+  if(!ids.length) return osMsg('Marque as vistorias.','err');
+  if(!confirm('Marcar '+ids.length+' vistoria(s) como pagas à vistoria em '+osBr(osE('va-pago').value)+'?')) return;
+  osApi('/api/vistorias/acerto','POST',{ids:ids, pago_em:osE('va-pago').value}).then(function(r){
+    osMsg('Acerto registrado: '+r.qtd+' vistoria(s), '+osR(r.total)+'.'); osVistAcertoLista(); osVistCarregar(); }).catch(osErr);
+}
+function osVistAcertoDesfazer(aid){
+  if(!confirm('Desfazer este acerto? As vistorias voltam para "falta acertar".')) return;
+  osApi('/api/vistorias/acerto/'+aid+'/desfazer','POST',{}).then(function(){ osVistAcertoLista(); osVistCarregar(); }).catch(osErr);
+}
+// caixa dentro da OS: vistorias ligadas a ela (ou aviso se a OS tem vistoria e ninguém registrou)
+function osVistBox(d){
+  var o=d.os, box=osE('os-vist-box'); if(!box) return;
+  var temItem=(d.itens||[]).some(function(i){ return /VISTORIA/i.test(i.descricao||''); });
+  osApi('/api/vistorias?os='+o.numero).then(function(r){
+    VIST.os=r.itens; if(!VIST.dados) VIST.dados=r;
+    var placa=(d.veiculo&&d.veiculo.placa)||o.placa||'', cli=(d.cliente&&d.cliente.nome)||o.cliente_nome||'';
+    var novo='<button class="os-b" onclick="osVistModal(0,{placa:\''+osEsc(placa).replace(/'/g,'')+'\',cliente:\''+osEsc(cli).replace(/'/g,'')+'\',os:'+o.numero+'})">+ Registrar vistoria</button>';
+    if(!r.itens.length){
+      box.innerHTML=temItem && o.status!=='orcamento' && o.status!=='cancelada'?'<div class="vist-box aviso">🔍 Esta OS tem <b>VISTORIA</b> e ainda não foi registrado quem levou. '+novo+'</div>':'';
+      return;
+    }
+    box.innerHTML='<div class="vist-box">'+r.itens.map(function(v){
+      return '<div class="vist-lin">🔍 <b>Vistoria '+osBr(v.data)+'</b> · levou: <b>'+osEsc(v.funcionario)+'</b>'+(v.local?' · '+osEsc(v.local):'')+' · '+osR(v.valor)+
+        (v.resultado?' · '+(v.resultado==='aprovada'?'aprovada':'<span style="color:var(--red)">reprovada</span>'):'')+' &nbsp;'+osVistPgLabel(v)+' '+osVistAcLabel(v)+
+        ' <button class="os-b" onclick="osVistModal('+v.id+')">✏</button></div>'; }).join('')+'<div style="margin-top:6px">'+novo+'</div></div>';
+  }).catch(function(){});
 }
 
 // ── painel (cards + pendências vencendo) ──
@@ -1514,6 +1726,7 @@ function osRender(){
     h+='</div>';
   }
   if(!exc && o.status!=='orcamento') h+=osEtapasHtml(o);
+  if(!exc) h+='<div id="os-vist-box"></div>';
   var abas=[['doc','📄 Ordem de Serviço'],['cadastro','Cadastro'],['itens','Itens e honorário',d.itens.length],['recebimentos','Recebimentos',d.recebimentos.length],
             ['ocorrencias','Ocorrências',d.ocorrencias.length],['pendencias','Pendências',d.pendencias.filter(function(p){return !p.resolvida;}).length],
             ].concat((o.processo_tipo===OS_TIPO_PARC||d.parcelamento)?[['parcelamento','💳 Parcelamento']]:[]).concat([
@@ -1523,6 +1736,7 @@ function osRender(){
   abas.forEach(function(a){ h+='<button class="'+(OS.aba===a[0]?'on':'')+'" onclick="OS.aba=\''+a[0]+'\';osRender()">'+a[1]+(a[2]?'<span class="cnt">'+a[2]+'</span>':'')+'</button>'; });
   h+='</div><div id="os-aba-corpo"></div>';
   osE('osv-os').innerHTML=h;
+  if(!exc) osVistBox(d);
   ({doc:osAbaDoc,cadastro:osAbaCadastro,itens:osAbaItens,recebimentos:osAbaReceb,ocorrencias:osAbaOcor,pendencias:osAbaPend,documentos:osAbaDocs,req:osAbaReq,repasses:osAbaRepasses,parcelamento:osAbaParc}[OS.aba]||osAbaCadastro)();
 }
 function osFichaCli(c){

@@ -1074,6 +1074,13 @@ def registrar(app, db, login_required):
         cur.execute("""INSERT INTO os_ocorrencias (os_id, tipo, descricao, obs, user_nome)
                        VALUES (%s,%s,%s,%s,%s)""", (os_id, tipo, descricao, obs, _eu()))
 
+    # controle de vistorias (aba própria, ligada à OS)
+    try:
+        from vistorias import registrar as _registrar_vist
+        _registrar_vist(app, db, equipe, _ocorrencia)
+    except Exception as e:
+        print("Erro ao iniciar vistorias: %s" % e)
+
     def _toca(cur, os_id):
         cur.execute("UPDATE ordens_servico SET atualizado = NOW() WHERE id = %s", (os_id,))
         _sync_atpv(cur, os_id)
