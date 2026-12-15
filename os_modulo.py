@@ -49,6 +49,8 @@ ALTER TABLE veiculos ADD COLUMN IF NOT EXISTS categoria TEXT DEFAULT '';
 ALTER TABLE veiculos ADD COLUMN IF NOT EXISTS municipio TEXT DEFAULT '';
 ALTER TABLE veiculos ADD COLUMN IF NOT EXISTS proprietario_id BIGINT REFERENCES clientes(id) ON DELETE SET NULL;
 CREATE INDEX IF NOT EXISTS veiculos_renavam_idx ON veiculos (renavam);
+-- veículo 0 km ainda sem placa: a placa pode ficar vazia (NULL não briga com o UNIQUE)
+ALTER TABLE veiculos ALTER COLUMN placa DROP NOT NULL;
 
 CREATE TABLE IF NOT EXISTS contas (
     id BIGSERIAL PRIMARY KEY, nome TEXT NOT NULL, saldo_inicial NUMERIC(12,2) DEFAULT 0,
@@ -1111,6 +1113,7 @@ def registrar(app, db, login_required):
             return None
         d = dict(r)
         d.pop('atualizado', None)
+        d['placa'] = d.get('placa') or ''      # veículo 0 km ainda sem placa
         return d
 
     # Totais calculados (nunca gravados)
@@ -1436,18 +1439,30 @@ def registrar(app, db, login_required):
         d = request.get_json() or {}
         vals = {k: (d.get(k) or "").strip().upper() for k in CAMPOS_VEICULO}
         vals['placa'] = vals['placa'].replace('-', '').replace(' ', '')
-        if not vals['placa']:
-            return jsonify({"erro": "Informe a placa."}), 400
+        chassi = re.sub(r'[^A-Z0-9]', '', vals['chassi'])
+        if not vals['placa'] and len(chassi) < 6:
+            return jsonify({"erro": "Informe a placa. Veículo novo (0 km), sem placa ainda: informe o chassi."}), 400
         prop = d.get("proprietario_id") or None
         ano = "/".join(x for x in (vals['ano_fab'], vals['ano_mod']) if x)
         vid = d.get("id")
         with db(commit=True) as cur:
-            cur.execute("SELECT id FROM veiculos WHERE upper(replace(placa,'-','')) = %s", (vals['placa'],))
-            ex = cur.fetchone()
-            if ex and str(ex['id']) != str(vid or ''):
-                if vid:
-                    return jsonify({"erro": "Já existe outro veículo com esta placa."}), 400
-                vid = ex['id']
+            if vals['placa']:
+                cur.execute("SELECT id FROM veiculos WHERE upper(replace(placa,'-','')) = %s", (vals['placa'],))
+                ex = cur.fetchone()
+                if ex and str(ex['id']) != str(vid or ''):
+                    if vid:
+                        return jsonify({"erro": "Já existe outro veículo com esta placa."}), 400
+                    vid = ex['id']
+            if not vid and len(chassi) >= 6:
+                # veículo 0 km cadastrado antes sem placa: acha pelo chassi (e ganha a placa agora, se veio)
+                cur.execute("""SELECT id FROM veiculos WHERE COALESCE(placa,'') = ''
+                               AND regexp_replace(upper(COALESCE(chassi,'')),'[^A-Z0-9]','','g') = %s
+                               ORDER BY id DESC LIMIT 1""", (chassi,))
+                ex = cur.fetchone()
+                if ex:
+                    vid = ex['id']
+            if not vals['placa']:
+                vals['placa'] = None          # sem placa (0 km): fica vazio no banco
             cols = list(CAMPOS_VEICULO)
             if vid:
                 cols = [c for c in CAMPOS_VEICULO if c in d or c == 'placa']

@@ -1132,7 +1132,7 @@ function osPickNovo(id,tipo){
 }
 
 // ── nova OS / orçamento: tudo na mesma tela (veículo, cliente e responsável cadastram juntos) ──
-var NV_VEI=[['placa','Placa *',1],['renavam','Renavam',1],['chassi','Chassi',2],['modelo','Marca / Modelo',2],
+var NV_VEI=[['placa','Placa (0 km: em branco)',1],['renavam','Renavam',1],['chassi','Chassi',2],['modelo','Marca / Modelo',2],
             ['cor','Cor',1],['ano_fab','Ano fab.',1],['ano_mod','Ano mod.',1],['combustivel','Combustível',1],['categoria','Categoria',1],['municipio','Município do veículo',1]];
 var NV_CLI=[['cpf_cnpj','CPF / CNPJ',1],['nome','Nome / Razão social *',3],['tipo','Tipo',1],['nasc','Nascimento',1],
             ['cel','Celular',1],['fone','Telefone',1],['email','E-mail',2],['rg','RG',1],['rg_org','Órgão RG',1],
@@ -1618,7 +1618,7 @@ function osCopiarTxt(t,ok){
 function osNovaSalvar(acao){
   var cli=nvDados('nc-',NV_CLI), resp=nvDados('nr-',NV_RESP), vei=nvDados('nv-',NV_VEI);
   if(!cli.nome.trim()){ osMsg('Informe o nome do cliente (passo 1).','err'); osE('nc-nome').focus(); return; }
-  if(!vei.placa.trim() && (vei.renavam.trim()||vei.chassi.trim()||vei.modelo.trim())){ osMsg('Informe a placa do veículo.','err'); osE('nv-placa').focus(); return; }
+  if(!vei.placa.trim() && (vei.renavam.trim()||vei.chassi.trim()||vei.modelo.trim()) && vei.chassi.replace(/[^A-Za-z0-9]/g,'').length<6){ osMsg('Informe a placa do veículo. Veículo novo (0 km), sem placa ainda: deixe a placa em branco e preencha o chassi.','err'); osE(vei.chassi.trim()?'nv-placa':'nv-chassi').focus(); return; }
   if(osE('nvi-desc').value.trim() && nvNum(osE('nvi-valor').value)>0) nvItemAdd();
   if(!OS.nova.itens.length && !(nvNum(osE('osn-hon').value)>0)){ osMsg('Lance pelo menos um serviço (passo 2).','err'); osE('nvi-serv').focus(); return; }
   osNovaServ();
@@ -1643,7 +1643,7 @@ function osNovaSalvar(acao){
     resp.id=ids['nr-'];
     return osApi('/api/clientes','POST',resp).then(function(r2){ rid=r2.cliente.id; });
   }).then(function(){
-    if(!vei.placa.trim()) return null;
+    if(!vei.placa.trim() && !vei.chassi.trim()) return null;
     vei.id=ids['nv-']; vei.proprietario_id=cid;
     if(OS.nova.tipo==='orcamento' && vei.id && OS.nova.veiProp) delete vei.proprietario_id;   // orçamento não troca o dono da placa
     return osApi('/api/os-veiculos','POST',vei).then(function(r3){ vid=r3.veiculo.id; });
@@ -1800,7 +1800,7 @@ document.addEventListener('keydown',function(e){ if((e.ctrlKey||e.metaKey)&&(e.k
 function osSalvarCadastro(){
   var cli=nvDados('nc-',NV_CLI), resp=nvDados('nr-',NV_RESP), vei=nvDados('nv-',NV_VEI), ids=OS.nova.ids;
   if(!cli.nome.trim()){ osMsg('A OS precisa de um cliente (nome).','err'); osE('nc-nome').focus(); return; }
-  if(!vei.placa.trim() && (vei.renavam.trim()||vei.chassi.trim()||vei.modelo.trim())){ osMsg('Informe a placa do veículo.','err'); osE('nv-placa').focus(); return; }
+  if(!vei.placa.trim() && (vei.renavam.trim()||vei.chassi.trim()||vei.modelo.trim()) && vei.chassi.replace(/[^A-Za-z0-9]/g,'').length<6){ osMsg('Informe a placa do veículo. Veículo novo (0 km), sem placa ainda: deixe a placa em branco e preencha o chassi.','err'); osE(vei.chassi.trim()?'nv-placa':'nv-chassi').focus(); return; }
   var g=function(id){ return osE(id)?osE(id).value:undefined; };
   var c={despachante:g('osc-desp'), codigo_web:g('osc-cweb'), protocolo:g('osc-prot'), data_nf_crv:g('osc-dnf'),
     valor_nf_crv:g('osc-vnf'), proprietario_anterior:g('osc-pant'), restricao_financeira:g('osc-rest'),
@@ -1818,7 +1818,7 @@ function osSalvarCadastro(){
     return osApi('/api/clientes','POST',resp).then(function(r2){ if(r2.cliente.id!==c.cliente_id) c.responsavel_id=r2.cliente.id; });
   }).then(function(){
     c.veiculo_id=null;
-    if(!vei.placa.trim()) return null;
+    if(!vei.placa.trim() && !vei.chassi.trim()) return null;
     vei.id=ids['nv-']; vei.proprietario_id=c.cliente_id;
     return osApi('/api/os-veiculos','POST',vei).then(function(r3){ c.veiculo_id=r3.veiculo.id; });
   }).then(function(){
