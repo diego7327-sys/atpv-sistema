@@ -3272,6 +3272,14 @@ try:
 except Exception as _e_cv:
     print("Comunicado de venda não carregou: %s" % _e_cv)
 
+# ── CONSULTAS: consultas restritas (API FetchBrasil — só quando as outras não resolverem) ──
+try:
+    from consultas_restritas import registrar as _registrar_restritas
+    if DATABASE_URL:
+        _registrar_restritas(app, db, login_required)
+except Exception as _e_rs:
+    print("Consultas restritas não carregou: %s" % _e_rs)
+
 # ── CONSULTAS: saldo das APIs (só admin) ──
 try:
     from saldos_api import registrar as _registrar_saldos
