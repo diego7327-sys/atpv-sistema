@@ -36,6 +36,12 @@
       '<button class="btn-main" id="rs-btn" style="height:42px">Consultar</button></div>' +
       '<div style="font-size:11px;color:var(--mut);margin-top:8px">Dados pessoais: uso só para o serviço informado no motivo. Não repassar a terceiros. A consulta fica registrada.</div>' +
       '<div id="rs-msg" style="margin-top:12px;font-size:13px;min-height:18px"></div><div id="rs-out"></div></div>' +
+      '<div class="fb"><div class="fb-title">📋 Colar resposta da FetchBrasil (consulta feita no painel deles)</div>' +
+      '<div style="font-size:12px;color:var(--mut);margin-bottom:8px">Copie todo o texto que o painel devolveu (o que começa com <b>{</b>) e cole aqui. Não faz consulta nem gasta crédito: só transforma o texto em PDF.</div>' +
+      '<textarea id="rs-cola" rows="5" spellcheck="false" placeholder="Cole aqui o JSON da FetchBrasil…" style="width:100%;box-sizing:border-box;font-family:var(--mono);font-size:11.5px;resize:vertical"></textarea>' +
+      '<div class="ll-linha" style="margin-top:8px"><button class="btn-main" id="rs-cola-btn" style="height:38px">📄 Gerar PDF</button>' +
+      '<button id="rs-cola-limpa" style="height:38px">Limpar</button></div>' +
+      '<div id="rs-cola-msg" style="margin-top:10px;font-size:13px;min-height:18px"></div><div id="rs-cola-out"></div></div>' +
       '<div class="fb"><div class="fb-title">Consultas restritas de hoje</div>' +
       '<div style="overflow:auto"><table class="ll-tab"><thead><tr><th>Hora</th><th>Consulta</th><th>Valor</th><th>Motivo</th><th>Resultado</th><th class="ll-quem">Quem</th><th>Custo</th><th></th></tr></thead>' +
       '<tbody id="rs-lista"></tbody></table></div></div>' +
@@ -74,7 +80,57 @@
     $('rs-h-func').addEventListener('change', historico);
     $('rs-h-dia').addEventListener('change', function () { if (this.value) $('rs-h-mes').value = ''; });
     $('rs-h-mes').addEventListener('change', function () { if (this.value) $('rs-h-dia').value = ''; });
+    $('rs-cola-btn').onclick = colar;
+    $('rs-cola-limpa').onclick = function () {
+      $('rs-cola').value = ''; $('rs-cola-msg').innerHTML = ''; $('rs-cola-out').innerHTML = '';
+      if (urlCola) { URL.revokeObjectURL(urlCola); urlCola = null; }
+    };
     return true;
+  }
+
+  // ---- Colar resposta do painel da FetchBrasil → PDF (tudo no navegador) ----
+  var urlCola = null;
+  function acharPdf(o) {
+    if (typeof o === 'string') {
+      var s = o.replace(/\s+/g, '');
+      return (s.length > 1000 && /^JVBER/.test(s)) ? s : null;
+    }
+    if (o && typeof o === 'object') {
+      var ks = Object.keys(o);
+      ks.sort(function (a, b) { return (/pdf/i.test(b) ? 1 : 0) - (/pdf/i.test(a) ? 1 : 0); });
+      for (var i = 0; i < ks.length; i++) { var r = acharPdf(o[ks[i]]); if (r) return r; }
+    }
+    return null;
+  }
+  function colar() {
+    var m = $('rs-cola-msg'), out = $('rs-cola-out'), t = $('rs-cola').value.trim();
+    out.innerHTML = '';
+    if (urlCola) { URL.revokeObjectURL(urlCola); urlCola = null; }
+    if (!t) { m.innerHTML = '<span style="color:var(--warn)">Cole o texto da FetchBrasil primeiro.</span>'; return; }
+    var i = t.indexOf('{'), f = t.lastIndexOf('}'), j;
+    try { j = JSON.parse(i >= 0 && f > i ? t.slice(i, f + 1) : t); }
+    catch (e) { m.innerHTML = '<span style="color:var(--err,#e55)">✗ O texto não está completo. Copie tudo, do primeiro <b>{</b> até o último <b>}</b>.</span>'; return; }
+    var ac = j.api_central || {};
+    if (ac.success === false) { m.innerHTML = '<span style="color:var(--err,#e55)">✗ A FetchBrasil não trouxe o documento: ' + esc(ac.message || ac.error || 'sem detalhe') + '</span>'; return; }
+    var b64 = acharPdf(j);
+    var nome = ((ac.api_utilizada || 'consulta') + '_' + (ac.query_fornecida || '')).replace(/[^A-Za-z0-9_-]+/g, '_').replace(/_+$/, '');
+    var dados = achatar(j, '', []).filter(function (c) { return !/^JVBER/.test(c[1]) || c[1].length < 200; }).slice(0, 400);
+    var h = '<div class="rs-res"><div style="font-weight:700;margin-bottom:8px">' + esc(ac.api_utilizada || 'Resposta') + (ac.query_fornecida ? ' · ' + esc(ac.query_fornecida) : '');
+    if (b64) {
+      var bin;
+      try { bin = atob(b64); } catch (e) { m.innerHTML = '<span style="color:var(--err,#e55)">✗ O PDF dentro do texto está cortado. Copie de novo, completo.</span>'; return; }
+      var bytes = new Uint8Array(bin.length);
+      for (var k = 0; k < bin.length; k++) bytes[k] = bin.charCodeAt(k);
+      urlCola = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
+      h += ' · <a href="' + urlCola + '" target="_blank" style="color:var(--acc)">📄 abrir PDF</a>' +
+        ' · <a href="' + urlCola + '" download="' + esc(nome) + '.pdf" style="color:var(--acc)">⬇ baixar PDF</a>';
+      m.innerHTML = '<span class="ll-ok">PDF gerado</span> <span style="color:var(--mut);font-size:12px">(' + Math.round(bytes.length / 1024) + ' KB · não fica salvo no histórico)</span>';
+      window.open(urlCola, '_blank');
+    } else {
+      m.innerHTML = '<span style="color:var(--warn)">Essa resposta não tem PDF — mostrando os dados abaixo.</span>';
+    }
+    h += '</div>' + (dados.length ? '<table>' + dados.map(function (c) { return '<tr><td class="k">' + esc(c[0]) + '</td><td class="v">' + esc(c[1]) + '</td></tr>'; }).join('') + '</table>' : '');
+    out.innerHTML = h + '</div>';
   }
 
   function catalogo() {
