@@ -589,6 +589,26 @@ def registrar(app, db, login_required):
             return jsonify(ok=False, erro="CEP não encontrado")
         return jsonify(ok=True, ibge=ibge, cidade=nome, logradouro=j.get("logradouro", ""), bairro=j.get("bairro", ""))
 
+    @app.route("/api/comunicado/municipio", methods=["GET"])
+    @login_required
+    def cv_municipio():
+        """Cidade digitada à mão ('Anápolis/GO', 'Anapolis - GO', 'Anápolis GO'; sem UF = GO) -> código IBGE."""
+        q = re.sub(r"\s+", " ", _s(request.args.get("q"))).strip()
+        m = re.match(r"^(.*?)[\s/\-,]+([A-Za-z]{2})$", q)
+        nome, uf = (m.group(1), m.group(2).upper()) if m else (q, "GO")
+        try:
+            ib, nm = ibge_do_municipio(nome, uf)
+        except Exception:
+            ib, nm = None, None
+        if not ib and m:                      # "Santa Rita do Araguaia" não tem UF no fim: tenta GO com o texto todo
+            try:
+                ib, nm = ibge_do_municipio(q, "GO")
+            except Exception:
+                ib, nm = None, None
+        if not ib:
+            return jsonify(ok=False, erro=f"cidade não encontrada: {q} (escreva Cidade/UF, ex.: Anápolis/GO)")
+        return jsonify(ok=True, ibge=ib, cidade=nm)
+
     @app.route("/api/comunicado/ler-atpv", methods=["POST"])
     @login_required
     def cv_ler_atpv():
