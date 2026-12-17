@@ -66,7 +66,7 @@
       '<div class="fg" style="margin:0;min-width:150px"><label>Cidade</label><input id="cv-ccid" readonly tabindex="-1" style="opacity:.8"></div></div></div>' +
       '<div class="cv-bx vn"><div class="cv-t">🤝 Venda</div><div class="cv-g">' +
       campo('cv-data', 'Data da venda (digitar)', 'type="date"') + campo('cv-valor', 'Valor (R$)', 'placeholder="0,00" style="width:130px"') +
-      '<div class="fg" style="margin:0;min-width:170px"><label>Cidade da venda</label><input id="cv-vcid" readonly tabindex="-1" style="opacity:.8" placeholder="(automática)"></div></div></div>' +
+      '<div class="fg" style="margin:0;min-width:200px"><label>Cidade da venda <a href="#" id="cv-vana" style="color:var(--acc);font-weight:400">usar Anápolis/GO</a></label><input id="cv-vcid" placeholder="ex.: Anápolis/GO" title="Pode digitar a cidade (Cidade/UF) e apertar Enter"><div id="cv-vmsg" style="font-size:11px;min-height:13px"></div></div></div></div>' +
       '<button class="btn-main" id="cv-reg" style="height:42px">1. Conferir e registrar na Carven (não cobra)</button>' +
       '<div id="cv-msg" style="margin-top:12px;font-size:13px;min-height:18px"></div><div id="cv-conf"></div></div>' +
       '<div class="fb"><div class="fb-title">Comunicados de hoje</div>' +
@@ -110,6 +110,10 @@
     ['cv-renavam', 'cv-afab', 'cv-amod', 'cv-via', 'cv-crv', 'cv-codseg'].forEach(function (id) { $(id).addEventListener('input', function () { this.value = dig(this.value); }); });
     $('cv-ccep').addEventListener('input', function () { this.value = mCep(this.value); if (dig(this.value).length === 8) cep('c'); });
     $('cv-reg').onclick = registrar;
+    $('cv-vcid').addEventListener('change', function () { cidadeVenda(); });
+    $('cv-vcid').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); cidadeVenda(); } });
+    $('cv-vcid').addEventListener('input', function () { VERR = true; $('cv-vmsg').textContent = 'aperte Enter para conferir'; $('cv-vmsg').style.color = 'var(--warn)'; });
+    $('cv-vana').onclick = function (e) { e.preventDefault(); $('cv-vcid').value = 'Anápolis/GO'; cidadeVenda('Anápolis/GO'); };
     $('cv-h-btn').onclick = historico;
     $('cv-h-func').addEventListener('change', historico);
     $('cv-h-dia').addEventListener('change', function () { if (this.value) $('cv-h-mes').value = ''; });
@@ -117,12 +121,12 @@
     return true;
   }
 
-  var IBGE = { c: null, v: null }, VFIX = false, CFB = null, EXTRA = {}, ATPV = null;
+  var VERR = false, IBGE = { c: null, v: null }, VFIX = false, CFB = null, EXTRA = {}, ATPV = null;
   function limpar() {
     ['cv-placa', 'cv-renavam', 'cv-afab', 'cv-amod', 'cv-crv', 'cv-codseg', 'cv-demis', 'cv-vdoc', 'cv-vnome', 'cv-cdoc', 'cv-cnome',
      'cv-ccep', 'cv-clog', 'cv-cnum', 'cv-ccomp', 'cv-cbai', 'cv-ccid', 'cv-data', 'cv-valor', 'cv-vcid'].forEach(function (id) { if ($(id)) $(id).value = ''; });
     $('cv-via').value = '1'; $('cv-ufemis').value = 'GO';
-    IBGE = { c: null, v: null }; VFIX = false; CFB = null; EXTRA = {}; ATPV = null; atual = null;
+    IBGE = { c: null, v: null }; VFIX = false; CFB = null; EXTRA = {}; ATPV = null; atual = null; VERR = false; if ($('cv-vmsg')) $('cv-vmsg').textContent = '';
     sairCorrecao();
     $('cv-puxou').textContent = ''; $('cv-conf').innerHTML = ''; msg('');
     $('cv-placa').focus();
@@ -147,7 +151,7 @@
       por('cv-cdoc', mDoc(c.cpf || c.cnpj)); por('cv-cnome', c.nome);
       por('cv-ccep', mCep(e.cep)); por('cv-clog', e.logradouro); por('cv-cnum', e.numero); por('cv-ccomp', e.complemento); por('cv-cbai', e.bairro);
       por('cv-data', isoData(vd.data)); por('cv-valor', vd.valor != null ? Number(vd.valor).toLocaleString('pt-BR', { minimumFractionDigits: 2 }) : '');
-      IBGE = { c: e.cidade || null, v: vd.cidade || e.cidade || null }; VFIX = !!(vd.cidade && vd.cidade !== e.cidade); CFB = null; ATPV = null;
+      IBGE = { c: e.cidade || null, v: vd.cidade || e.cidade || null }; VFIX = !!(vd.cidade && vd.cidade !== e.cidade); CFB = null; ATPV = null; VERR = false; $('cv-vmsg').textContent = '';
       try { EXTRA = r.extra ? (typeof r.extra === 'string' ? JSON.parse(r.extra) : r.extra) : {}; } catch (x) { EXTRA = {}; }
       var nc = (r.cidades || {}).comprador, nv = (r.cidades || {}).venda;
       $('cv-ccid').value = nc || ('cód. IBGE ' + (e.cidade || '?')); $('cv-vcid').value = nv || nc || ('cód. IBGE ' + (vd.cidade || '?'));
@@ -214,6 +218,17 @@
       }).catch(function () { $('cv-puxou').textContent = ''; msg('✗ erro ao ler o arquivo', 'erro'); });
     };
     fr.readAsDataURL(arq);
+  }
+  // Cidade da venda digitada à mão (Cidade/UF) -> código IBGE
+  function cidadeVenda(txt) {
+    var el = $('cv-vcid'), m = $('cv-vmsg'), t = (txt != null ? txt : el.value).trim();
+    if (!t) { VERR = false; VFIX = false; IBGE.v = null; m.textContent = 'sem cidade: vai a do comprador'; m.style.color = 'var(--mut)'; return; }
+    VERR = true; m.textContent = 'buscando...'; m.style.color = 'var(--mut)';
+    api('/api/comunicado/municipio?q=' + encodeURIComponent(t)).then(function (j) {
+      if (el.value.trim() !== t && txt == null) return;
+      if (!j.ok) { VERR = true; IBGE.v = null; m.textContent = '✗ ' + (j.erro || 'cidade não encontrada'); m.style.color = 'var(--err,#e55)'; return; }
+      VERR = false; VFIX = true; IBGE.v = j.ibge; el.value = j.cidade; m.textContent = '✓ cidade conferida'; m.style.color = 'var(--ok,#3c6)';
+    }).catch(function () { VERR = true; m.textContent = '✗ erro ao buscar a cidade'; m.style.color = 'var(--err,#e55)'; });
   }
   function cep(q) {
     var el = $('cv-ccep'), cid = $('cv-ccid');
@@ -293,7 +308,7 @@
       comprador: { doc: $('cv-cdoc').value, nome: $('cv-cnome').value, endereco: {
         cep: $('cv-ccep').value, logradouro: $('cv-clog').value, numero: $('cv-cnum').value,
         complemento: $('cv-ccomp').value, bairro: $('cv-cbai').value, cidade_ibge: IBGE.c } },
-      venda: { data: $('cv-data').value, valor: $('cv-valor').value, cidade_ibge: IBGE.v || IBGE.c },
+      venda: { data: $('cv-data').value, valor: $('cv-valor').value, cidade_ibge: VERR ? null : (IBGE.v || IBGE.c) },
       extra: { marca_modelo: EXTRA.marca_modelo || '', chassi: EXTRA.chassi || '' },
       veiculo: { placa: $('cv-placa').value, renavam: $('cv-renavam').value, ano_fabricacao: $('cv-afab').value, ano_modelo: $('cv-amod').value,
         crv: { numero: $('cv-crv').value, codigo_seguranca: $('cv-codseg').value, numero_via: $('cv-via').value,
