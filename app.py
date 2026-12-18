@@ -1512,7 +1512,13 @@ def _zapsign(caminho, payload=None, metodo="GET"):
     })
     try:
         with urllib.request.urlopen(req, timeout=90) as r:
-            return json.loads(r.read().decode("utf-8")), None
+            bruto = r.read().decode("utf-8", "replace").strip()
+            if not bruto:
+                return {}, None          # deu certo e a ZapSign não mandou conteúdo (ex.: place-signatures)
+            try:
+                return json.loads(bruto), None
+            except ValueError:
+                return {"resposta": bruto[:300]}, None   # deu certo (HTTP 2xx), resposta em texto
     except urllib.error.HTTPError as e:
         detalhe = ""
         try:
