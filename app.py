@@ -1684,33 +1684,52 @@ def _assinatura_criar(data):
         return jsonify({"erro": "Para este nível o CPF do cliente é obrigatório. "
                                 "Preencha o campo CPF / CNPJ na aba Vendedor."}), 400
 
-    signer = {"name": nome, "auth_mode": regra["auth_mode"],
-              "send_automatic_email": False, "send_automatic_whatsapp": False}
-    if email.upper() == "NAOINFORMADO@HOTMAIL.COM":
-        email = ""
-    if email:
-        signer["email"] = email
-    elif not regra.get("exige_email"):
-        # cliente sem e-mail: a ZapSign não pede o e-mail na hora de assinar (senão o cliente trava nessa tela)
-        signer["blank_email"] = True
-    if len(fone) >= 10:
-        signer["phone_country"] = "55"
-        signer["phone_number"]  = fone[-11:]
-    if len(cpf) == 11:
-        signer["cpf"] = cpf
-    for chave, valor in regra.get("extras", {}).items():
-        signer[chave] = valor
-    if pj:
-        # A consulta à Receita cruza CPF + nome + nascimento. Com o nome da
-        # empresa no documento ela reprovaria sempre, então fica desligada;
-        # o CPF continua sendo pedido e registrado no comprovante.
-        signer.pop("validate_cpf", None)
-        signer.pop("selfie_validation_type", None)
-        signer["require_cpf"] = True
+    def _mk_signer(nome, email, fone, cpf):
+        pj = len(cpf) == 14
+        signer = {"name": nome, "auth_mode": regra["auth_mode"],
+                  "send_automatic_email": False, "send_automatic_whatsapp": False}
+        if email.upper() == "NAOINFORMADO@HOTMAIL.COM":
+            email = ""
+        if email:
+            signer["email"] = email
+        elif not regra.get("exige_email"):
+            # cliente sem e-mail: a ZapSign não pede o e-mail na hora de assinar (senão o cliente trava nessa tela)
+            signer["blank_email"] = True
+        if len(fone) >= 10:
+            signer["phone_country"] = "55"
+            signer["phone_number"]  = fone[-11:]
+        if len(cpf) == 11:
+            signer["cpf"] = cpf
+        for chave, valor in regra.get("extras", {}).items():
+            signer[chave] = valor
+        if pj:
+            # A consulta à Receita cruza CPF + nome + nascimento. Com o nome da
+            # empresa no documento ela reprovaria sempre, então fica desligada;
+            # o CPF continua sendo pedido e registrado no comprovante.
+            signer.pop("validate_cpf", None)
+            signer.pop("selfie_validation_type", None)
+            signer["require_cpf"] = True
+        return signer
 
+    # Outras pessoas que assinam o MESMO documento (ex.: proprietária + herdeiros):
+    # cada uma recebe o seu link e assina no seu lugar.
+    outros = []
+    for o in (data.get("outros") or [])[:9]:
+        o_nome = (o.get("nome") or "").strip()
+        o_fone = re.sub(r"\D", "", o.get("telefone") or "")
+        o_cpf = re.sub(r"\D", "", o.get("cpf") or "")
+        if not o_nome:
+            continue
+        if regra.get("exige_fone") and len(o_fone) < 10:
+            return jsonify({"erro": "Falta o celular de %s." % o_nome}), 400
+        if regra.get("exige_cpf") and len(o_cpf) not in (11, 14):
+            return jsonify({"erro": "Falta o CPF de %s (este jeito de comprovar confere o CPF na Receita)." % o_nome}), 400
+        outros.append((_mk_signer(o_nome, (o.get("email") or "").strip(), o_fone, o_cpf), o.get("posicao") or {}))
+
+    signer = _mk_signer(nome, email, fone, cpf)
     resp, erro = _zapsign("/docs/", {
         "name": (data.get("titulo") or "Procuração ATPV-e")[:255],
-        "base64_pdf": pdf, "lang": "pt-br", "signers": [signer],
+        "base64_pdf": pdf, "lang": "pt-br", "signers": [signer] + [s_ for s_, _ in outros],
     }, "POST")
     if erro:
         return jsonify({"erro": erro}), 502
@@ -1724,19 +1743,25 @@ def _assinatura_criar(data):
     pos = data.get("posicao_assinatura") or {}
     signer_token = signers[0].get("token", "")
     aviso_posicao = ""
-    if doc_token and signer_token and pos.get("relative_position_bottom") is not None:
+    posicoes = [pos] + [p_ for _, p_ in outros]
+    if doc_token and signer_token and any((p_ or {}).get("relative_position_bottom") is not None for p_ in posicoes):
         try:
-            rubrica = {
-                "page": int(pos.get("page", 0)),
-                "relative_position_bottom": float(pos["relative_position_bottom"]),
-                "relative_position_left":   float(pos.get("relative_position_left", 55)),
-                "relative_size_x":          float(pos.get("relative_size_x", 19.55)),
-                "relative_size_y":          float(pos.get("relative_size_y", 9.42)),
-                "signer_token": signer_token,
-                "type": "signature",
-            }
+            rubricas = []
+            for i, p_ in enumerate(posicoes):
+                tk = (signers[i] if i < len(signers) else {}).get("token", "")
+                if not tk or not p_ or p_.get("relative_position_bottom") is None:
+                    continue
+                rubricas.append({
+                    "page": int(p_.get("page", 0)),
+                    "relative_position_bottom": float(p_["relative_position_bottom"]),
+                    "relative_position_left":   float(p_.get("relative_position_left", 55)),
+                    "relative_size_x":          float(p_.get("relative_size_x", 19.55)),
+                    "relative_size_y":          float(p_.get("relative_size_y", 9.42)),
+                    "signer_token": tk,
+                    "type": "signature",
+                })
             _, erro_pos = _zapsign("/docs/%s/place-signatures/" % doc_token,
-                                   {"rubricas": [rubrica]}, "POST")
+                                   {"rubricas": rubricas}, "POST")
             if erro_pos:
                 # Não é motivo para falhar o envio: a marca invisível no PDF
                 # já orienta a ZapSign, e o cliente assina de qualquer forma.
@@ -1782,6 +1807,8 @@ def _assinatura_criar(data):
 
     return jsonify({"ok": True, "doc_token": doc_token, "status": resp.get("status", ""),
                     "sign_url": sign_url, "signer_nome": signers[0].get("name", nome),
+                    "assinantes": [{"nome": s_.get("name", ""), "sign_url": s_.get("sign_url", ""),
+                                    "token": s_.get("token", "")} for s_ in signers],
                     "nivel": nivel, "nivel_rotulo": regra["rotulo"],
                     "aviso": aviso_posicao})
 

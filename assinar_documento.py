@@ -38,11 +38,16 @@ CREATE TABLE IF NOT EXISTS assin_documentos (
 );
 CREATE INDEX IF NOT EXISTS assin_documentos_token_idx ON assin_documentos (doc_token);
 CREATE INDEX IF NOT EXISTS assin_documentos_criado_idx ON assin_documentos (criado);
+-- documento com várias pessoas assinando: uma linha por pessoa, mesmo doc_token
+ALTER TABLE assin_documentos ADD COLUMN IF NOT EXISTS signer_token TEXT DEFAULT '';
+ALTER TABLE assin_documentos ADD COLUMN IF NOT EXISTS ordem INTEGER DEFAULT 0;
+ALTER TABLE assin_documentos ADD COLUMN IF NOT EXISTS total_assinantes INTEGER DEFAULT 1;
 """
 
 STATUS = {
     'pending':  'Aguardando assinatura',
     'signed':   'Assinado',
+    'assinou':  'Já assinou — falta(m) outro(s)',
     'refused':  'Recusado pelo cliente',
     'deleted':  'Removido na ZapSign',
     'expired':  'Expirado',
@@ -135,6 +140,34 @@ def achar_assinatura(pdf_bytes):
     return melhor[1], melhor[2], n
 
 
+def achar_por_nome(pdf_bytes, nomes):
+    """Para cada nome, acha a linha de assinatura logo acima dele (ex.: assinatura de herdeiros).
+    Devolve uma lista com a posição de cada nome (ou None)."""
+    import pymupdf as fitz
+    doc = fitz.open(stream=pdf_bytes, filetype="pdf")
+    out = []
+    for nome in nomes:
+        nome = " ".join((nome or "").split())
+        achou = None
+        if len(nome) >= 5:
+            for num in range(doc.page_count - 1, -1, -1):
+                pg = doc[num]
+                if pg.rotation:
+                    continue
+                linhas = _linhas_horiz(pg)
+                for r in reversed(pg.search_for(nome)):
+                    cand = [l for l in linhas if r.y0 - 16 <= l[2] <= r.y0 + 2 and l[1] > r.x0 - 5 and l[0] < r.x1 + 5]
+                    if cand:
+                        x0, x1, ly = max(cand, key=lambda l: l[2])
+                        achou = _pos_zapsign(pg, num, x0, x1, ly)
+                        break
+                if achou:
+                    break
+        out.append(achou)
+    doc.close()
+    return out
+
+
 def previa_pagina(pdf_bytes, num):
     """PNG (base64) da página, para mostrar onde a assinatura vai ficar."""
     import base64
@@ -188,8 +221,20 @@ def registrar(app, db, login_required):
         cur.execute("""UPDATE assin_documentos SET status=%s,
                          signed_file = CASE WHEN %s <> '' THEN %s ELSE signed_file END,
                          assinado_em = CASE WHEN %s THEN COALESCE(assinado_em, NOW()) ELSE assinado_em END
-                       WHERE doc_token=%s""",
+                       WHERE doc_token=%s AND COALESCE(signer_token,'') = ''""",
                     (status, arquivo, arquivo, status == 'signed', token))
+        # várias pessoas no mesmo documento: a situação de cada uma
+        for sg in resp.get("signers") or []:
+            tk = sg.get("token") or ""
+            if not tk:
+                continue
+            assinou = (sg.get("status") or "") == "signed"
+            st = 'signed' if status == 'signed' else ('assinou' if assinou else status)
+            cur.execute("""UPDATE assin_documentos SET status=%s,
+                             signed_file = CASE WHEN %s <> '' THEN %s ELSE signed_file END,
+                             assinado_em = CASE WHEN %s THEN COALESCE(assinado_em, NOW()) ELSE assinado_em END
+                           WHERE doc_token=%s AND signer_token=%s""",
+                        (st, arquivo, arquivo, assinou, token, tk))
         return status
 
     def _webhook(cur, token):
@@ -229,7 +274,7 @@ def registrar(app, db, login_required):
             cond += " AND status = 'signed'"
         with db() as cur:
             cur.execute("""SELECT id, criado, criado_por, titulo, arquivo, nome, telefone, cpf, nivel,
-                                  doc_token, sign_url, status, signed_file, assinado_em
+                                  doc_token, sign_url, status, signed_file, assinado_em, ordem, total_assinantes
                            FROM assin_documentos WHERE TRUE""" + cond +
                         " ORDER BY id DESC LIMIT 200", params)
             itens = [_saida(r) for r in cur.fetchall()]
@@ -267,26 +312,57 @@ def registrar(app, db, login_required):
         if not (isinstance(pos, dict) and pos.get("relative_position_bottom") is not None):
             try:                                     # não veio da tela: acha a linha de assinatura sozinho
                 import base64
-                pos = achar_assinatura(base64.b64decode(pdf))[0] or {}
+                pb = base64.b64decode(pdf)
+                pos = achar_por_nome(pb, [nome])[0] or achar_assinatura(pb)[0] or {}
             except Exception:
                 pos = {}
+        outros = []
+        for o in (d.get("outros") or [])[:9]:
+            on = (o.get("nome") or "").strip()
+            if not on:
+                continue
+            of = re.sub(r"\D", "", o.get("telefone") or "")
+            if len(of) < 10:
+                return jsonify({"erro": "O celular (WhatsApp) de %s é obrigatório, com DDD." % on}), 400
+            op = o.get("posicao")
+            if not (isinstance(op, dict) and op.get("relative_position_bottom") is not None):
+                try:
+                    import base64
+                    op = achar_por_nome(base64.b64decode(pdf), [on])[0] or {}
+                except Exception:
+                    op = {}
+            outros.append({"nome": on, "telefone": of, "cpf": re.sub(r"\D", "", o.get("cpf") or ""),
+                           "email": (o.get("email") or "").strip(), "posicao": op})
         resp = criar({"pdf_base64": pdf, "posicao_assinatura": pos, "nome": nome, "telefone": fone, "cpf": cpf,
                       "email": (d.get("email") or "").strip(), "nivel": d.get("nivel") or "selfie",
-                      "titulo": titulo})
+                      "titulo": titulo, "outros": outros})
         if isinstance(resp, tuple):              # erro: (jsonify(...), código)
             return resp
         j = resp.get_json() or {}
         if not j.get("sign_url"):
             return jsonify({"erro": j.get("erro") or "A ZapSign não devolveu o link de assinatura."}), 502
+        ass = j.get("assinantes") or []
+        pessoas = [(nome, fone, cpf)] + [(o["nome"], o["telefone"], o["cpf"]) for o in outros]
+        varios = len(pessoas) > 1
         with db(commit=True) as cur:
-            cur.execute("""INSERT INTO assin_documentos
-                             (criado_por, titulo, arquivo, nome, telefone, cpf, nivel, doc_token, sign_url, status)
-                           VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
-                        (session.get('nome') or session.get('usuario') or '', titulo[:255], arquivo,
-                         j.get("signer_nome") or nome, fone, cpf, j.get("nivel") or '',
-                         j.get("doc_token") or '', j.get("sign_url"), j.get("status") or 'pending'))
-            novo = cur.fetchone()['id']
+            ids = []
+            for i, (pn, pf, pc) in enumerate(pessoas):
+                a = ass[i] if i < len(ass) else {}
+                url = a.get("sign_url") or (j.get("sign_url") if i == 0 else "")
+                cur.execute("""INSERT INTO assin_documentos
+                                 (criado_por, titulo, arquivo, nome, telefone, cpf, nivel, doc_token, sign_url, status,
+                                  signer_token, ordem, total_assinantes)
+                               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
+                            (session.get('nome') or session.get('usuario') or '', titulo[:255], arquivo,
+                             a.get("nome") or pn, pf, pc, j.get("nivel") or '',
+                             j.get("doc_token") or '', url, j.get("status") or 'pending',
+                             (a.get("token") or '') if varios else '', i + 1, len(pessoas)))
+                ids.append(cur.fetchone()['id'])
+            novo = ids[0]
         j["id"] = novo
+        j["pessoas"] = [{"nome": (ass[i].get("nome") if i < len(ass) else "") or p[0], "telefone": p[1],
+                         "sign_url": (ass[i].get("sign_url") if i < len(ass) else "") or "", "id": ids[i]}
+                        for i, p in enumerate(pessoas)]
         j["titulo"] = titulo
         return jsonify(j)
 
@@ -317,7 +393,13 @@ def registrar(app, db, login_required):
                     n = doc.page_count
         except Exception:
             return jsonify({"erro": "Não consegui ler este PDF."}), 400
-        return jsonify({"pos": pos, "rotulo": rotulo, "paginas": n, "pagina": pagina,
+        por_nome = []
+        if d.get("nomes"):
+            try:
+                por_nome = achar_por_nome(b, [str(x or "") for x in d.get("nomes")][:10])
+            except Exception:
+                por_nome = []
+        return jsonify({"pos": pos, "rotulo": rotulo, "paginas": n, "pagina": pagina, "por_nome": por_nome,
                         "png": "data:image/png;base64," + png})
 
     @app.route("/api/assinar-doc/<int:did>/atualizar", methods=["POST"])
@@ -332,7 +414,7 @@ def registrar(app, db, login_required):
                 return jsonify({"erro": "Documento não encontrado."}), 404
             status = _atualizar(cur, r['doc_token'])
             cur.execute("""SELECT id, criado, criado_por, titulo, arquivo, nome, telefone, cpf, nivel,
-                                  doc_token, sign_url, status, signed_file, assinado_em
+                                  doc_token, sign_url, status, signed_file, assinado_em, ordem, total_assinantes
                            FROM assin_documentos WHERE id=%s""", (did,))
             item = _saida(cur.fetchone())
         if status is None:
