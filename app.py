@@ -1765,7 +1765,7 @@ def _assinatura_criar(data):
             if erro_pos:
                 # Não é motivo para falhar o envio: a marca invisível no PDF
                 # já orienta a ZapSign, e o cliente assina de qualquer forma.
-                aviso_posicao = "Documento criado, mas não deu para fixar a posição da assinatura."
+                aviso_posicao = "Documento criado, mas não deu para fixar a posição da assinatura. (%s)" % str(erro_pos)[:300]
         except (TypeError, ValueError):
             aviso_posicao = "Posição da assinatura não pôde ser calculada."
 

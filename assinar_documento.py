@@ -402,6 +402,46 @@ def registrar(app, db, login_required):
         return jsonify({"pos": pos, "rotulo": rotulo, "paginas": n, "pagina": pagina, "por_nome": por_nome,
                         "png": "data:image/png;base64," + png})
 
+    @app.route("/api/assinar-doc/posicionar", methods=["POST"])
+    @login_required
+    def api_assinar_doc_posicionar():
+        """Fixa de novo o lugar da assinatura de cada pessoa num documento já criado na ZapSign."""
+        if not _escritorio():
+            return jsonify({"erro": "Sem permissão"}), 403
+        d = request.get_json(silent=True) or {}
+        token = (d.get("doc_token") or "").strip()
+        posicoes = d.get("posicoes") or []
+        zap = app.config.get('ZAPSIGN')
+        if not token or not zap:
+            return jsonify({"erro": "Documento não informado."}), 400
+        resp, erro = zap("/docs/%s/" % token)
+        if erro or not resp:
+            return jsonify({"erro": erro or "Não consegui consultar a ZapSign."}), 502
+        signers = resp.get("signers") or []
+        rubricas = []
+        for i, p_ in enumerate(posicoes):
+            if not isinstance(p_, dict) or p_.get("relative_position_bottom") is None:
+                continue
+            if p_.get("nome"):       # acha a pessoa pelo nome (mais seguro que pela ordem)
+                achou = [k for k, sg in enumerate(signers)
+                         if " ".join((sg.get("name") or "").upper().split()) == " ".join(str(p_["nome"]).upper().split())]
+                if achou:
+                    i = achou[0]
+            if i >= len(signers):
+                continue
+            rubricas.append({"page": int(p_.get("page", 0)),
+                             "relative_position_bottom": float(p_["relative_position_bottom"]),
+                             "relative_position_left": float(p_.get("relative_position_left", 55)),
+                             "relative_size_x": float(p_.get("relative_size_x", 19.55)),
+                             "relative_size_y": float(p_.get("relative_size_y", 9.42)),
+                             "signer_token": signers[i].get("token", ""), "type": "signature"})
+        if not rubricas:
+            return jsonify({"erro": "Nenhuma posição válida."}), 400
+        _, erro = zap("/docs/%s/place-signatures/" % token, {"rubricas": rubricas}, "POST")
+        if erro:
+            return jsonify({"erro": erro, "rubricas": rubricas}), 502
+        return jsonify({"ok": True, "qtd": len(rubricas)})
+
     @app.route("/api/assinar-doc/<int:did>/atualizar", methods=["POST"])
     @login_required
     def api_assinar_doc_atualizar(did):
