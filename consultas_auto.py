@@ -12,6 +12,7 @@ import json
 import os
 import re
 import time
+import urllib.error
 import urllib.request
 
 from flask import jsonify
@@ -84,6 +85,14 @@ def registrar(app, login_required):
                 headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"})
             with urllib.request.urlopen(req, timeout=40) as r:
                 j = json.loads(r.read().decode("utf-8"))
+        except urllib.error.HTTPError as e:
+            try:
+                corpo = e.read().decode("utf-8", "replace")
+                jj = json.loads(corpo)
+                corpo = jj.get("message") or jj.get("mensagem") or jj.get("erro") or corpo
+            except Exception:
+                corpo = ""
+            return None, f"falha na consulta (API Full HTTP {e.code}): {str(corpo)[:200]}"
         except Exception as e:
             return None, f"falha na consulta: {str(e)[:100]}"
         if str(j.get("status", "")).lower() != "sucesso" or not j.get("dados"):
