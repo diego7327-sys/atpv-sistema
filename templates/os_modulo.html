@@ -2368,16 +2368,43 @@ function osBaixa(rid, aceitar, depois){
 function osBaixasModal(){
   osApi('/api/os-recebimentos/pendentes').then(function(r){
     if(typeof hdrBaixasSet==='function') hdrBaixasSet(r);
+    var lote=r.pode_dar_baixa && r.itens.length>1;
+    OS.baixasLista=r.itens;
     var h='<p class="os-small" style="margin-bottom:10px">Recebimentos informados pelos funcionários. Confira se o dinheiro entrou (PIX no extrato do banco, dinheiro no caixa) antes de dar a baixa.</p>'+
-      '<div class="table-wrap"><table><thead><tr><th>OS</th><th>Cliente / placa</th><th>Data</th><th>Forma / conta</th><th>Informado por</th><th style="text-align:right">Valor</th><th></th></tr></thead><tbody>';
+      (lote?'<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px">'+
+        '<button class="os-b pri" id="osbx-sel" onclick="osBaixaLote(false)" disabled>✓ Dar baixa nos selecionados</button>'+
+        '<button class="os-b" onclick="osBaixaLote(true)">✓✓ Dar baixa em todos ('+r.itens.length+' · '+osR(r.itens.reduce(function(a,x){ return a+x.valor; },0))+')</button></div>':'')+
+      '<div class="table-wrap"><table><thead><tr>'+(lote?'<th style="width:28px"><input type="checkbox" title="Marcar todos" onchange="document.querySelectorAll(\'.osbx-ck\').forEach(function(c){c.checked=this.checked;}.bind(this));osBaixaSelConta()"></th>':'')+
+      '<th>OS</th><th>Cliente / placa</th><th>Data</th><th>Forma / conta</th><th>Informado por</th><th style="text-align:right">Valor</th><th></th></tr></thead><tbody>';
     r.itens.forEach(function(x){
-      h+='<tr><td class="os-num" style="cursor:pointer" onclick="osFechar();osAbrir('+x.numero+',\'recebimentos\')">'+x.numero+'</td><td>'+osEsc(x.cliente_nome||'')+'<div class="os-small">'+osEsc(x.placa||'')+'</div></td><td>'+osEsc(x.quando)+'</td>'+
+      h+='<tr>'+(lote?'<td><input type="checkbox" class="osbx-ck" value="'+x.id+'" onchange="osBaixaSelConta()"></td>':'')+'<td class="os-num" style="cursor:pointer" onclick="osFechar();osAbrir('+x.numero+',\'recebimentos\')">'+x.numero+'</td><td>'+osEsc(x.cliente_nome||'')+'<div class="os-small">'+osEsc(x.placa||'')+'</div></td><td>'+osEsc(x.quando)+'</td>'+
          '<td>'+osRecFormaTxt(x)+'<div class="os-small">'+osEsc(x.conta||'')+(x.nsu?' · NSU '+osEsc(x.nsu):'')+'</div></td><td>'+osEsc(x.user_nome)+'</td><td class="os-money"><b>'+osN(x.valor)+'</b></td>'+
          '<td style="white-space:nowrap">'+(r.pode_dar_baixa?'<button class="os-b pri" onclick="osBaixa('+x.id+',true,osBaixasModal)">✓ Dar baixa</button> <button class="os-b del" onclick="osBaixa('+x.id+',false,osBaixasModal)">Recusar</button>':'')+'</td></tr>';
     });
     if(!r.itens.length) h+='<tr><td colspan="7" class="os-vazio">Nada aguardando baixa.</td></tr>';
     osModal('Recebimentos aguardando baixa', h+'</tbody></table></div>', true);
+    osBaixaSelConta();
     osPainel();
+  }).catch(osErr);
+}
+// baixa em lote: os marcados ou todos de uma vez (um que não der — ex.: valor maior que o devedor — não trava os outros)
+function osBaixaSelConta(){
+  var b=osE('osbx-sel'); if(!b) return; var n=0, t=0;
+  document.querySelectorAll('.osbx-ck').forEach(function(c){ if(c.checked){ n++; var x=(OS.baixasLista||[]).filter(function(y){ return String(y.id)===c.value; })[0]; if(x) t+=x.valor; } });
+  b.disabled=!n; b.textContent=n?'✓ Dar baixa nos selecionados ('+n+' · '+osR(t)+')':'✓ Dar baixa nos selecionados';
+}
+function osBaixaLote(todos){
+  var ids=[];
+  if(todos) ids=(OS.baixasLista||[]).map(function(x){ return x.id; });
+  else document.querySelectorAll('.osbx-ck').forEach(function(c){ if(c.checked) ids.push(+c.value); });
+  if(!ids.length) return osMsg('Marque os recebimentos.','err');
+  var tot=(OS.baixasLista||[]).filter(function(x){ return ids.indexOf(x.id)>=0; }).reduce(function(a,x){ return a+x.valor; },0);
+  if(!confirm('Confirmar que o dinheiro de '+ids.length+' recebimento(s), total '+osR(tot)+', entrou? As OS passam a contar como pagas nesses valores e entram no extrato.')) return;
+  osApi('/api/os-recebimentos/baixa-lote','POST',{ids:ids}).then(function(r){
+    if(r.erros&&r.erros.length) alert('✓ Baixa dada em '+r.baixados+'.\n\nNão deu em '+r.erros.length+':\n'+r.erros.map(function(e){ return '• OS '+(e.os||'?')+': '+e.erro; }).join('\n'));
+    else osMsg('✓ Baixa dada em '+r.baixados+' recebimento(s).');
+    if(typeof hdrBaixas==='function') hdrBaixas();
+    osBaixasModal();
   }).catch(osErr);
 }
 function osReceberModal(){

@@ -3183,6 +3183,57 @@ def registrar(app, db, login_required):
             pm = _perms(cur)
         return jsonify({"itens": out, "pode_dar_baixa": pm['dar_baixa']})
 
+    def _baixa_aceitar(cur, rid):
+        """Dá baixa num recebimento pendente. Devolve None se deu certo ou o texto do erro."""
+        cur.execute("""SELECT r.*, o.numero, o.id AS oid FROM os_recebimentos r
+                       JOIN ordens_servico o ON o.id = r.os_id WHERE r.id = %s FOR UPDATE""", (rid,))
+        r = cur.fetchone()
+        if not r or r['status'] != 'pendente':
+            return "Este recebimento não está aguardando baixa."
+        full = _os_completa(cur, r['numero'], incluir_excluida=True)
+        if float(r['valor']) > full['os']['devedor'] + 0.004:
+            return "Valor maior que o saldo devedor atual (R$ %s)." % _br(full['os']['devedor'])
+        fav = (full['responsavel'] or full['cliente'] or {}).get('nome', '')
+        cartao = (' · %s%s%s' % (r['maquininha'], (' %dx' % r['parcelas']) if (r['parcelas'] or 1) > 1 else '',
+                                 (' · NSU ' + r['nsu']) if r['nsu'] else '')) if r.get('maquininha') else ''
+        lid = _gerar_lancamento(cur, r['oid'], r['numero'], r['quando'], r['valor'], r['conta_id'],
+                                r['centro_id'], r['forma_pgto_id'], ((r['obs'] or '') + cartao).strip(' ·'), fav, r['user_nome'])
+        cur.execute("""UPDATE os_recebimentos SET status='confirmado', lancamento_id=%s, baixa_por=%s,
+                       baixa_em=NOW() WHERE id=%s""", (lid, _eu(), rid))
+        _ocorrencia(cur, r['oid'], 'outras', 'Baixa confirmada por %s: R$ %s (informado por %s)'
+                    % (_eu(), _br(r['valor']), r['user_nome']))
+        _toca(cur, r['oid'])
+        return None
+
+    @app.route("/api/os-recebimentos/baixa-lote", methods=["POST"])
+    @equipe
+    def os_receb_baixa_lote():
+        """Dá baixa em vários recebimentos de uma vez (os selecionados ou todos). Um que não der não trava os outros."""
+        d = request.get_json() or {}
+        ids = [int(x) for x in (d.get("ids") or []) if str(x).isdigit()]
+        if not ids:
+            return jsonify({"erro": "Marque os recebimentos."}), 400
+        ok, erros = [], []
+        with db(commit=True) as cur:
+            if not _perms(cur)['dar_baixa']:
+                return jsonify({"erro": "Só quem tem permissão dá baixa em recebimento."}), 403
+            for rid in ids:
+                cur.execute("SAVEPOINT baixa_lote")
+                try:
+                    erro = _baixa_aceitar(cur, rid)
+                except Exception as e:
+                    erro = "falhou (%s)" % str(e)[:120]
+                if erro:
+                    cur.execute("ROLLBACK TO SAVEPOINT baixa_lote")
+                    cur.execute("""SELECT o.numero FROM os_recebimentos r JOIN ordens_servico o ON o.id = r.os_id
+                                   WHERE r.id = %s""", (rid,))
+                    x = cur.fetchone()
+                    erros.append({"id": rid, "os": x['numero'] if x else None, "erro": erro})
+                else:
+                    cur.execute("RELEASE SAVEPOINT baixa_lote")
+                    ok.append(rid)
+        return jsonify({"ok": True, "baixados": len(ok), "erros": erros})
+
     @app.route("/api/os-recebimentos/<int:rid>/baixa", methods=["POST"])
     @equipe
     def os_receb_baixa(rid):
@@ -3191,30 +3242,21 @@ def registrar(app, db, login_required):
         with db(commit=True) as cur:
             if not _perms(cur)['dar_baixa']:
                 return jsonify({"erro": "Só quem tem permissão dá baixa em recebimento."}), 403
+            if aceitar:
+                erro = _baixa_aceitar(cur, rid)
+                if erro:
+                    return jsonify({"erro": erro}), 400
+                return jsonify({"ok": True})
             cur.execute("""SELECT r.*, o.numero, o.id AS oid FROM os_recebimentos r
                            JOIN ordens_servico o ON o.id = r.os_id WHERE r.id = %s FOR UPDATE""", (rid,))
             r = cur.fetchone()
             if not r or r['status'] != 'pendente':
                 return jsonify({"erro": "Este recebimento não está aguardando baixa."}), 400
-            if aceitar:
-                full = _os_completa(cur, r['numero'], incluir_excluida=True)
-                if float(r['valor']) > full['os']['devedor'] + 0.004:
-                    return jsonify({"erro": "Valor maior que o saldo devedor atual (R$ %s)." % _br(full['os']['devedor'])}), 400
-                fav = (full['responsavel'] or full['cliente'] or {}).get('nome', '')
-                cartao = (' · %s%s%s' % (r['maquininha'], (' %dx' % r['parcelas']) if (r['parcelas'] or 1) > 1 else '',
-                                         (' · NSU ' + r['nsu']) if r['nsu'] else '')) if r.get('maquininha') else ''
-                lid = _gerar_lancamento(cur, r['oid'], r['numero'], r['quando'], r['valor'], r['conta_id'],
-                                        r['centro_id'], r['forma_pgto_id'], ((r['obs'] or '') + cartao).strip(' ·'), fav, r['user_nome'])
-                cur.execute("""UPDATE os_recebimentos SET status='confirmado', lancamento_id=%s, baixa_por=%s,
-                               baixa_em=NOW() WHERE id=%s""", (lid, _eu(), rid))
-                _ocorrencia(cur, r['oid'], 'outras', 'Baixa confirmada por %s: R$ %s (informado por %s)'
-                            % (_eu(), _br(r['valor']), r['user_nome']))
-            else:
-                motivo = (d.get("motivo") or "").strip()
-                cur.execute("""UPDATE os_recebimentos SET status='recusado', baixa_por=%s, baixa_em=NOW(),
-                               recusa_motivo=%s WHERE id=%s""", (_eu(), motivo, rid))
-                _ocorrencia(cur, r['oid'], 'outras', 'Recebimento de R$ %s informado por %s foi RECUSADO por %s%s'
-                            % (_br(r['valor']), r['user_nome'], _eu(), (' — ' + motivo) if motivo else ''))
+            motivo = (d.get("motivo") or "").strip()
+            cur.execute("""UPDATE os_recebimentos SET status='recusado', baixa_por=%s, baixa_em=NOW(),
+                           recusa_motivo=%s WHERE id=%s""", (_eu(), motivo, rid))
+            _ocorrencia(cur, r['oid'], 'outras', 'Recebimento de R$ %s informado por %s foi RECUSADO por %s%s'
+                        % (_br(r['valor']), r['user_nome'], _eu(), (' — ' + motivo) if motivo else ''))
             _toca(cur, r['oid'])
         return jsonify({"ok": True})
 
