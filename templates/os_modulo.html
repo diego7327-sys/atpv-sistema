@@ -364,7 +364,7 @@ input[type=date].os-dt,.fg input[type=date]{color-scheme:dark}
     <div id="os-pend-painel"></div>
     <div class="os-filtros">
       <div class="fg"><label>Localizar</label>
-        <input id="os-q" placeholder="Nº da OS, cliente, CPF/CNPJ, placa, renavam, chassi, protocolo" onkeydown="if(event.key==='Enter')osLista()"></div>
+        <input id="os-q" placeholder="Nº da OS, cliente, CPF/CNPJ, placa, renavam, chassi, protocolo" onkeydown="if(event.key==='Enter')osLista(true)"></div>
       <div class="fg"><label>Situação</label>
         <select id="os-fst" onchange="osLista()">
           <option value="">Todas</option><option value="so_os">Só OS (sem orçamentos)</option><option value="abertas">Abertas (andamento/Detran/disponível)</option>
@@ -1075,21 +1075,31 @@ function osPainel(){
     if(p.recebido_hoje!=null) h+='<div class="os-card"><div class="v" style="color:var(--acc);font-size:16px">'+osR(p.recebido_hoje)+'</div><div class="l">Recebido hoje (com baixa)</div></div>';
     if(p.baixa_pendente_qtd>0) h+='<div class="os-card" style="border-color:rgba(255,165,2,.6)" onclick="osBaixasModal()"><div class="v" style="color:var(--warn);font-size:16px">'+osR(p.baixa_pendente_valor)+'</div><div class="l">⏳ '+p.baixa_pendente_qtd+' aguardando baixa</div></div>';
     var hj=(p.pendencias||[]).filter(function(x){return x.dias===0;}).length;
-    h+='<div class="os-card" onclick="osE(\'os-pend-painel\').scrollIntoView({behavior:\'smooth\'})"><div class="v" style="color:'+(venc?'var(--red)':hj?'var(--warn)':'var(--mut)')+'">'+(p.pendencias||[]).length+'</div><div class="l">'+(osPT()?'Pendências':'Minhas pendências')+(hj?' · '+hj+' hoje':'')+(venc?' · '+venc+' vencidas':'')+'</div></div>';
+    h+='<div class="os-card" onclick="osPendModal()"><div class="v" style="color:'+(venc?'var(--red)':hj?'var(--warn)':'var(--mut)')+'">'+(p.pendencias||[]).length+'</div><div class="l">'+(osPT()?'Pendências':'Minhas pendências')+(hj?' · '+hj+' hoje':'')+(venc?' · '+venc+' vencidas':'')+'</div></div>';
     osE('os-cards').innerHTML=h;
     var pt=p.por_tipo||[], ftp=osE('os-ftp').value;
     osE('os-chips').innerHTML=pt.length?'<span class="lb">Abertas por tipo</span>'+pt.map(function(t){
       var v=t.id==null?'sem':String(t.id);
       return '<button class="os-chip'+(ftp===v?' on':'')+'" onclick="osFiltroTipo(\''+v+'\')">'+osEsc(t.nome)+'<b>'+t.n+'</b></button>'; }).join(''):'';
-    var pd=p.pendencias||[];
+    var pd=p.pendencias||[]; OS.pendUlt=pd;
     if(!pd.length){ osE('os-pend-painel').innerHTML=''; return; }
-    var t='<div class="os-box"><h4>⏰ '+(osPT()?'Pendências de todos':'Minhas pendências')+'</h4><div class="table-wrap" style="margin:0"><table><thead><tr><th>OS</th><th>Dia</th><th>Pendência</th><th>Cliente</th><th>Placa</th>'+(osPT()?'<th>Marcada por</th>':'')+'</tr></thead><tbody>';
+    osE('os-pend-painel').innerHTML='<div class="os-box"><h4>⏰ '+(osPT()?'Pendências de todos':'Minhas pendências')+'</h4>'+osPendTabela(pd,'')+'</div>';
+  }).catch(osErr);
+}
+function osPendTabela(pd,antes){
+    var t='<div class="table-wrap" style="margin:0"><table><thead><tr><th>OS</th><th>Dia</th><th>Pendência</th><th>Cliente</th><th>Placa</th>'+(osPT()?'<th>Marcada por</th>':'')+'</tr></thead><tbody>';
     pd.forEach(function(x){
       var dd=x.dias<0?'<span class="os-venc">vencida há '+(-x.dias)+' dia(s)</span>':x.dias===0?'<span class="os-hj">hoje</span>':'em '+x.dias+' dia(s)';
-      t+='<tr style="cursor:pointer'+(x.dias===0?';background:rgba(255,198,26,.08)':'')+'" onclick="osAbrir('+x.numero+',\'pendencias\')"><td class="os-num">'+x.numero+'</td><td>'+osBr(x.limite)+'<div class="os-small">'+dd+'</div></td><td style="font-weight:600">'+osEsc(x.descricao||x.tipo||'')+(x.descricao&&x.tipo?'<div class="os-small">'+osEsc(x.tipo)+'</div>':'')+'</td><td>'+osEsc(x.cliente_nome||'')+'</td><td>'+osEsc(x.placa||'')+'</td>'+(osPT()?'<td>'+osEsc(x.user_nome||'')+'</td>':'')+'</tr>';
+      t+='<tr style="cursor:pointer'+(x.dias===0?';background:rgba(255,198,26,.08)':'')+'" onclick="'+antes+'osAbrir('+x.numero+',\'pendencias\')"><td class="os-num">'+x.numero+'</td><td>'+osBr(x.limite)+'<div class="os-small">'+dd+'</div></td><td style="font-weight:600">'+osEsc(x.descricao||x.tipo||'')+(x.descricao&&x.tipo?'<div class="os-small">'+osEsc(x.tipo)+'</div>':'')+'</td><td>'+osEsc(x.cliente_nome||'')+'</td><td>'+osEsc(x.placa||'')+'</td>'+(osPT()?'<td>'+osEsc(x.user_nome||'')+'</td>':'')+'</tr>';
     });
-    osE('os-pend-painel').innerHTML=t+'</tbody></table></div></div>';
-  }).catch(osErr);
+    return t+'</tbody></table></div>';
+}
+function osPendModal(){
+  var abrir=function(pd){
+    var tit=(osPT()?'⏰ Pendências de todos':'⏰ Minhas pendências')+' ('+pd.length+')';
+    osModal(tit, pd.length?osPendTabela(pd,'osFechar();'):'<div class="os-small" style="padding:14px">Nenhuma pendência aberta.</div>', true);
+  };
+  osApi('/api/os/painel').then(function(p){ OS.pendUlt=p.pendencias||[]; abrir(OS.pendUlt); }).catch(function(){ abrir(OS.pendUlt||[]); });
 }
 function osFiltroTipo(v){
   var sel=osE('os-ftp'); sel.value = sel.value===v ? '' : v;
@@ -1100,7 +1110,7 @@ function osFiltroSt(s){ osE('os-fst').value=s; osE('os-fdev').checked=false; osL
 function osFiltroDev(){ osE('os-fst').value=''; osE('os-fdev').checked=true; osLista(); }
 
 // ── lista ──
-function osLista(){
+function osLista(abrir){
   var p=new URLSearchParams();
   var q=osE('os-q').value.trim(); if(q) p.set('q',q);
   if(osE('os-fst').value) p.set('status',osE('os-fst').value);
@@ -1110,7 +1120,7 @@ function osLista(){
   if(osE('os-fdev').checked) p.set('devedor','1');
   if(osE('os-flix') && osE('os-flix').checked) p.set('lixeira','1');
   osApi('/api/os?'+p.toString()).then(function(d){
-    if(q && d.itens.length===1 && /^\d+$/.test(q) && String(d.itens[0].numero)===q){ osAbrir(d.itens[0].numero); return; }
+    if(abrir===true && q && d.itens.length===1 && /^\d+$/.test(q) && String(d.itens[0].numero)===q){ osAbrir(d.itens[0].numero); return; }
     var h='';
     d.itens.forEach(function(o){
       h+='<tr class="'+(o.devedor>0.004&&o.status!=='cancelada'?'os-tr-dev':'')+'" onclick="osAbrir('+o.numero+')"><td class="os-num">'+o.numero+(o.pend_abertas&&osPT()?' <span title="pendências abertas" style="color:var(--warn)">⏰'+o.pend_abertas+'</span>':'')+'</td>'+
