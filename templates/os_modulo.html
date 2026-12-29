@@ -2686,7 +2686,16 @@ var OS_REQS=[
   {id:'proc', nome:'Procuração (serviços)', sub:'DETRAN, JARI, DNIT, GOINFRA, PRF, SMT, SEFAZ e CIRETRANs + termo de endereço', vei:true,
    campos:[['servicos','Serviços de (digite) *']]}
 ];
+function osReqOrc(){
+  if(OS.atual && OS.atual.os && OS.atual.os.status==='orcamento'){ osMsg('Isto ainda é um ORÇAMENTO. Aprove o orçamento (gerar OS) antes de gerar requerimentos.','err'); return true; }
+  return false;
+}
 function osAbaReq(){
+  if(OS.atual && OS.atual.os.status==='orcamento'){
+    osE('os-aba-corpo').innerHTML='<div class="os-box"><h4>📝 Requerimentos</h4><div style="margin:0 0 12px;padding:12px 14px;border-radius:10px;background:rgba(255,165,2,.1);border:1px solid rgba(255,165,2,.4);color:var(--warn);font-size:14px">🔒 Este é um <b>ORÇAMENTO</b>. Requerimentos, declarações, procurações e ATPV-e só podem ser gerados depois que ele virar <b>Ordem de Serviço</b>.</div>'+
+      '<button class="os-b pri" onclick="osConverter()">✓ Aprovar orçamento → gerar OS</button></div>';
+    return;
+  }
   var d=OS.atual, falta=osReqFalta(d,false), faltaV=osReqFalta(d,true).filter(function(x){ return falta.indexOf(x)<0; });
   var h='<div class="os-box"><h4>Requerimentos, declarações e procuração — saem preenchidos com os dados desta OS</h4>'+
     (falta.length||faltaV.length?'<div class="alert" style="display:block;margin:0 0 12px;background:rgba(255,165,2,.1);border:1px solid rgba(255,165,2,.4);color:var(--warn)">⚠ Falta no cadastro: <b>'+falta.concat(faltaV).join(', ')+'</b>. O DETRAN recusa requerimento incompleto — <a href="#" onclick="OS.aba=\'cadastro\';osRender();return false" style="color:var(--acc2)">completar no Cadastro →</a></div>':'')+
@@ -2698,6 +2707,7 @@ function osAbaReq(){
 }
 // Procuração ATPV-e a partir desta OS: leva cliente (vendedor) e veículo para a tela do ATPV-e
 function osReqAtpv(){
+  if(osReqOrc()) return;
   var d=OS.atual, c=d.cliente||{}, v=d.veiculo||{};
   if(typeof atpvDaOS!=='function'){ osErr('Tela do ATPV-e não carregada. Atualize a página.'); return; }
   atpvDaOS({os:d.os.numero, cliente:c, veiculo:v});
@@ -2709,6 +2719,7 @@ function osReqFalta(d,vei){
   return f;
 }
 function osReqAbrir(id){
+  if(osReqOrc()) return;
   var m=OS_REQS.filter(function(x){ return x.id===id; })[0], c=(OS.atual.cliente||{});
   var h='<p class="os-small" style="margin:-4px 0 12px">'+osEsc(m.sub)+'</p>';
   if(m.checks) h+='<div class="fg"><label>Marque</label><div style="display:flex;gap:16px;flex-wrap:wrap">'+m.checks.map(function(k){
@@ -2740,6 +2751,7 @@ function osReqDados(){
     local:(cfg.cidade||'ANÁPOLIS/GO').toUpperCase(), localTxt:(function(c){ c=(c||'ANÁPOLIS/GO').toLowerCase().replace(/(^|[\s\/-])([a-zà-ú])/g,function(m,p1,p2){ return p1+p2.toUpperCase(); }); return c.replace(/\/([a-z]{2})$/i,function(m,u){ return '/'+u.toUpperCase(); }); })(cfg.cidade), dataExt:Number(p[2])+' de '+MES[Number(p[1])-1]+' de '+p[0], cfg:cfg};
 }
 function osReqGerar(id, modo){
+  if(osReqOrc()) return;
   var m=OS_REQS.filter(function(x){ return x.id===id; })[0];
   var C={}; m.campos.forEach(function(k){ C[k[0]]=(osE('rq-'+k[0]).value||'').trim().toUpperCase(); });
   if(C.email!=null) C.email=C.email.toLowerCase();
