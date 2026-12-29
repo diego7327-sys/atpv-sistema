@@ -1131,6 +1131,7 @@ function osLista(abrir){
          '<td class="os-money">'+osN(o.total)+'</td><td class="os-money">'+osN(o.pago)+'</td>'+
          '<td class="os-money '+(o.devedor>0.004?'os-dev':'os-ok')+'">'+osN(o.devedor)+'</td></tr>';
     });
+    if(d.ocultas_devedor) h+='<tr><td colspan="9" style="padding:12px;background:rgba(255,165,2,.08);color:var(--warn)">⚠ <b>'+d.ocultas_devedor+'</b> OS/orçamento(s) com essa busca não aparecem porque está marcado <b>Só com saldo devedor</b>. <button class="os-b" onclick="osE(\'os-fdev\').checked=false;osLista()">Mostrar todas</button></td></tr>';
     osE('os-tbody').innerHTML=h||'<tr><td colspan="9" class="os-vazio">Nenhuma OS encontrada.</td></tr>';
     osE('os-tfoot').innerHTML=d.itens.length?'<tr class="os-soma"><td colspan="6">'+(d.total-(d.orcamentos||0))+' OS'+(d.orcamentos?' · '+d.orcamentos+' orçamento(s) fora da soma':'')+(d.total>=300?' (mostrando as 300 mais recentes)':'')+
       ' · honorários '+osR(d.soma.honorario)+(d.soma.lucro!==undefined?' · lucro 🔒 '+osR(d.soma.lucro):'')+'</td><td class="os-money">'+osN(d.soma.total)+'</td><td class="os-money">'+osN(d.soma.pago)+'</td><td class="os-money os-dev">'+osN(d.soma.devedor)+'</td></tr>':'';

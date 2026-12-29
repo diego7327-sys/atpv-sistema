@@ -1731,7 +1731,7 @@ def registrar(app, db, login_required):
                    "lower(v.chassi) LIKE %s", "lower(o.protocolo) LIKE %s"]
             params += ['%' + q + '%', '%' + q + '%', '%' + q.replace('-', '') + '%',
                        '%' + q + '%', '%' + q + '%']
-            if dig:
+            if dig and re.fullmatch(r'[\d\s.\-/]+', q):   # só busca nº/CPF/renavam se digitou só números (placa tem números e não pode puxar CPF)
                 sub += ["o.numero::text = %s", "regexp_replace(c.cpf_cnpj,'\\D','','g') LIKE %s",
                         "v.renavam LIKE %s"]
                 params += [dig, '%' + dig + '%', '%' + dig + '%']
@@ -1754,7 +1754,9 @@ def registrar(app, db, login_required):
         with db() as cur:
             cur.execute(sql, params)
             itens = [_os_saida(r) for r in cur.fetchall()]
+        ocultas = []
         if a.get("devedor") == "1":
+            ocultas = [x for x in itens if not x['devedor'] > 0.004]
             itens = [x for x in itens if x['devedor'] > 0.004]
         so_os = [x for x in itens if x.get('status') != 'orcamento']   # orçamento não é serviço garantido: fica fora das somas
         soma = {k: round(sum(x[k] for x in so_os), 2) for k in ('total', 'pago', 'devedor', 'custo', 'honorario', 'lucro')}
@@ -1763,7 +1765,8 @@ def registrar(app, db, login_required):
                 _sem_lucro_os(x)
             for k in ('custo', 'lucro'):
                 soma.pop(k, None)
-        return jsonify({"itens": itens, "total": len(itens), "orcamentos": len(itens) - len(so_os), "soma": soma})
+        return jsonify({"itens": itens, "total": len(itens), "orcamentos": len(itens) - len(so_os), "soma": soma,
+                        "ocultas_devedor": len(ocultas) if q else 0})
 
     @app.route("/api/os/painel", methods=["GET"])
     @equipe
