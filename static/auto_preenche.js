@@ -16,7 +16,8 @@
   ];
   var PLACA_GRUPOS = [
     { placa: 'nv-placa', chassi: 'nv-chassi', modelo: 'nv-modelo', cor: 'nv-cor',
-      ano_fab: 'nv-ano_fab', ano_mod: 'nv-ano_mod' },                // Ordem de Serviço
+      ano_fab: 'nv-ano_fab', ano_mod: 'nv-ano_mod', renavam: 'nv-renavam', combustivel: 'nv-combustivel',
+      municipio: 'nv-municipio' },                                   // Ordem de Serviço
     { placa: 've_placa', chassi: 've_chassi', modelo: 've_modelo', ano: 've_ano' }  // ATPV - veículo
   ];
   var consultando = {};
@@ -79,6 +80,7 @@
         var d = j.dados;
         por(g.chassi, d.chassi); por(g.modelo, d.modelo); por(g.cor, d.cor);
         por(g.ano_fab, d.ano_fab); por(g.ano_mod, d.ano_mod);
+        if (g.renavam) por(g.renavam, d.renavam); if (g.combustivel) por(g.combustivel, d.combustivel); if (g.municipio) por(g.municipio, d.municipio);
         if (g.ano && d.ano_fab) por(g.ano, d.ano_fab + (d.ano_mod ? '/' + d.ano_mod : ''));
         aviso(g.placa, '✓ Dados do veículo preenchidos - confira.', '#2fbf71');
       }).catch(function () {
