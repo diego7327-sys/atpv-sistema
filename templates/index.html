@@ -2323,12 +2323,21 @@ function adArquivo(inp){
   var rd=new FileReader();
   rd.onload=function(){
     AD.pdf=String(rd.result).split(',')[1]||''; AD.arquivo=f.name;
-    info.innerHTML='✓ '+adEsc(f.name)+' ('+Math.max(1,Math.round(f.size/1024))+' KB)';
-    var t=document.getElementById('ad-titulo');
-    if(!t.value) t.value=f.name.replace(/\.pdf$/i,'').replace(/[_]+/g,' ').replace(/\s+/g,' ').trim();
+    info.innerHTML='✓ '+adEsc(f.name)+' ('+Math.max(1,Math.round(f.size/1024))+' KB) <button type="button" class="btn-sec" style="margin-left:8px;padding:3px 10px;font-size:12px;color:var(--red);border-color:rgba(255,71,87,.45)" onclick="adRemoverArq()">✕ Remover arquivo</button>';
+    var t=document.getElementById('ad-titulo'), auto=f.name.replace(/\.pdf$/i,'').replace(/[_]+/g,' ').replace(/\s+/g,' ').trim();
+    if(!t.value || t.value===AD.tituloAuto){ t.value=auto; AD.tituloAuto=auto; }
     adAvaliar(); adPrevia();
   };
   rd.readAsDataURL(f);
+}
+function adRemoverArq(){
+  var inp=document.getElementById('ad-arq'), t=document.getElementById('ad-titulo');
+  inp.value=''; AD.pdf=''; AD.arquivo=''; AD.pos=null; AD.manual={};
+  if(t.value && t.value===AD.tituloAuto) t.value='';
+  AD.tituloAuto='';
+  document.getElementById('ad-arq-info').textContent='';
+  adPrevia(); adAvaliar();
+  showAlert('Arquivo removido. Escolha o PDF certo.','ok');
 }
 function adAvaliar(){
   var n=(AD.niveis||[]).filter(function(x){ return x.id===document.getElementById('ad-nivel').value; })[0]||{};
