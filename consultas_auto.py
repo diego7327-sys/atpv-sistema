@@ -61,6 +61,23 @@ def _achar(obj, *nomes):
     return None
 
 
+def _txt(obj, *nomes):
+    """Primeiro valor de TEXTO/número (não objeto) com um destes nomes, em qualquer nível.
+    A API Full passou a mandar {"chassi": {"dados": {"chassi": "9BM..."}, "error": false}} (dez/2026)."""
+    alvo = {n.lower() for n in nomes}
+    pilha = [obj]
+    while pilha:
+        o = pilha.pop(0)
+        if isinstance(o, dict):
+            for k, v in o.items():
+                if k.lower() in alvo and isinstance(v, (str, int, float)) and not isinstance(v, bool) and str(v).strip():
+                    return str(v).strip()
+            pilha.extend(v for v in o.values() if isinstance(v, (dict, list)))
+        elif isinstance(o, list):
+            pilha.extend(o)
+    return ""
+
+
 def _desc(v):
     """Texto de um campo que pode vir como texto ou como objeto ({descricao, bruto, valor, numero...})."""
     if isinstance(v, dict):
@@ -121,13 +138,18 @@ def registrar(app, login_required):
         marca = _desc(d.get("marca"))
         nome_modelo = modelo.get("bruto") or " ".join(x for x in (marca, _desc(modelo)) if x)
         if not nome_modelo:
-            nome_modelo = _desc(_achar(d, "marcaModelo", "marca_modelo", "modeloVeiculo", "modelo"))
+            nome_modelo = _txt(d, "marcamodelo", "marcaModelo", "marca_modelo", "modeloVeiculo") or " ".join(
+                x for x in (_txt(d, "marca"), _txt(d, "modelo")) if x)
+        mun, ufv = _txt(d, "municipio"), _txt(d, "uf")
         return {
-            "chassi": _desc(_achar(d, "chassi", "numeroChassi", "numero_chassi")),
+            "chassi": _txt(d, "chassi", "numeroChassi", "numero_chassi"),
+            "renavam": _txt(d, "renavam"),
             "modelo": nome_modelo or "",
-            "cor": _desc(d.get("cor")) or _desc(_achar(d, "cor")),
-            "ano_fab": _desc(modelo.get("anoFabricacao") or _achar(d, "anoFabricacao", "ano_fabricacao", "anoFab")),
-            "ano_mod": _desc(modelo.get("anoModelo") or _achar(d, "anoModelo", "ano_modelo", "anoMod")),
+            "cor": _txt(d, "cor") or _desc(d.get("cor")),
+            "ano_fab": _txt(modelo, "anoFabricacao") or _txt(d, "anoFabricacao", "ano_fabricacao", "anoFab", "ano"),
+            "ano_mod": _txt(modelo, "anoModelo") or _txt(d, "anoModelo", "ano_modelo", "anoMod"),
+            "combustivel": _txt(d, "combustivel").upper(),
+            "municipio": (f"{mun.upper()}/{ufv}" if mun and ufv else mun.upper()),
             "uf": _uf_registro(d),          # UF de registro atual (vazio se a consulta não trouxer com certeza)
             "uf_placa": _uf(d),             # UF da placa/emplacamento (origem) — só informação
         }, None
