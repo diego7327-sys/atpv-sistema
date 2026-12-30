@@ -62,9 +62,18 @@ def _achar(obj, *nomes):
 
 
 def _desc(v):
+    """Texto de um campo que pode vir como texto ou como objeto ({descricao, bruto, valor, numero...})."""
     if isinstance(v, dict):
-        return v.get("descricao") or v.get("bruto") or ""
-    return v or ""
+        for k in ("descricao", "bruto", "valor", "numero", "nome", "texto", "codigo"):
+            if v.get(k) not in (None, "", [], {}):
+                return _desc(v.get(k))
+        for x in v.values():
+            if isinstance(x, (str, int, float)) and str(x).strip():
+                return str(x)
+        return ""
+    if isinstance(v, list):
+        return _desc(v[0]) if v else ""
+    return "" if v is None else str(v)
 
 
 def registrar(app, login_required):
@@ -111,17 +120,30 @@ def registrar(app, login_required):
         modelo = d.get("modelo") if isinstance(d.get("modelo"), dict) else {}
         marca = _desc(d.get("marca"))
         nome_modelo = modelo.get("bruto") or " ".join(x for x in (marca, _desc(modelo)) if x)
+        if not nome_modelo:
+            nome_modelo = _desc(_achar(d, "marcaModelo", "marca_modelo", "modeloVeiculo", "modelo"))
         return {
-            "chassi": _achar(d, "chassi") or "",
+            "chassi": _desc(_achar(d, "chassi", "numeroChassi", "numero_chassi")),
             "modelo": nome_modelo or "",
             "cor": _desc(d.get("cor")) or _desc(_achar(d, "cor")),
-            "ano_fab": str(modelo.get("anoFabricacao") or _achar(d, "anoFabricacao") or ""),
-            "ano_mod": str(modelo.get("anoModelo") or _achar(d, "anoModelo") or ""),
+            "ano_fab": _desc(modelo.get("anoFabricacao") or _achar(d, "anoFabricacao", "ano_fabricacao", "anoFab")),
+            "ano_mod": _desc(modelo.get("anoModelo") or _achar(d, "anoModelo", "ano_modelo", "anoMod")),
             "uf": _uf_registro(d),          # UF de registro atual (vazio se a consulta não trouxer com certeza)
             "uf_placa": _uf(d),             # UF da placa/emplacamento (origem) — só informação
         }, None
 
     app.config['AUTO_PLACA'] = consultar_placa
+
+    @app.route("/api/auto/placa-bruto/<placa>", methods=["GET"])
+    @login_required
+    def auto_placa_bruto(placa):
+        """Só admin: o JSON que a API Full devolveu para a placa (do cache de 24h; consulta se não tiver)."""
+        from flask import session
+        if session.get("perfil") != "admin":
+            return jsonify(ok=False, erro="só admin"), 403
+        placa = re.sub(r"[^A-Z0-9]", "", str(placa or "").upper())
+        d, erro = _chamar("agregados-propria", "placa", placa)
+        return jsonify(ok=not erro, erro=erro, dados=d)
 
     @app.route("/api/auto/placa/<placa>", methods=["GET"])
     @login_required
